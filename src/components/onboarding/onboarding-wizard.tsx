@@ -613,10 +613,20 @@ export function OnboardingWizard() {
               </h3>
               <p className="text-xs text-charcoal-muted leading-relaxed">
                 {authModalMode === "register"
-                  ? "Create an account to securely save your digital work profile. No OTP or SMS required."
+                  ? "Create an account to securely save your verified digital work profile."
                   : "Sign in with your email or mobile number and password to complete your profile registration."}
               </p>
             </div>
+
+            {/* Quick link to Phone Verification Signup */}
+            {authModalMode === "register" && (
+              <div className="p-2.5 bg-forest/5 border border-forest/15 rounded-xs text-xs flex items-center justify-between gap-2">
+                <span className="text-charcoal-muted">Want phone verification badge?</span>
+                <Link href="/signup" className="font-semibold text-forest underline hover:text-forest-700 shrink-0">
+                  Full Phone Signup →
+                </Link>
+              </div>
+            )}
 
             {/* Mode Switcher */}
             <div className="flex border-b border-forest/15">

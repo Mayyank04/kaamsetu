@@ -358,9 +358,14 @@ export function InstitutionalHeader() {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            <Button variant="ghost" size="sm" asChild className="min-h-[40px] text-xs text-forest hover:bg-forest/5 font-bold">
-              <Link href="/login">Sign In</Link>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" asChild className="min-h-[40px] text-xs text-forest hover:bg-forest/5 font-bold">
+                <Link href="/login">Sign In</Link>
+              </Button>
+              <Button size="sm" asChild className="min-h-[40px] text-xs bg-forest hover:bg-forest-600 text-ivory font-bold px-3.5 shadow-xs">
+                <Link href="/signup">Sign Up</Link>
+              </Button>
+            </div>
           )}
         </div>
 
@@ -527,11 +532,18 @@ export function InstitutionalHeader() {
                   Sign Out
                 </Button>
               ) : (
-                <Button variant="outline" className="w-full min-h-[44px] justify-center text-sm" asChild>
-                  <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
-                    Sign In
-                  </Link>
-                </Button>
+                <div className="flex flex-col gap-2">
+                  <Button variant="outline" className="w-full min-h-[44px] justify-center text-sm font-semibold border-forest/30 text-forest" asChild>
+                    <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
+                      Sign In
+                    </Link>
+                  </Button>
+                  <Button className="w-full min-h-[44px] justify-center text-sm bg-forest hover:bg-forest-600 text-ivory font-bold shadow-xs" asChild>
+                    <Link href="/signup" onClick={() => setMobileMenuOpen(false)}>
+                      Sign Up (Verify Mobile)
+                    </Link>
+                  </Button>
+                </div>
               )}
             </div>
           </div>
