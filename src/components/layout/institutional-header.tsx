@@ -245,7 +245,7 @@ export function InstitutionalHeader() {
               <button
                 type="button"
                 className="min-h-[40px] flex items-center gap-1.5 px-3 rounded-sm border border-forest/20 bg-card hover:bg-forest/5 text-xs text-forest font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
-                aria-label="Select interface language"
+                aria-label="Select vernacular language"
               >
                 <Globe className="w-4 h-4 text-forest/80" />
                 <span className="font-bold">
@@ -423,7 +423,7 @@ export function InstitutionalHeader() {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-charcoal flex items-center gap-1.5">
                   <Globe className="w-4 h-4 text-forest" />
-                  Language (39 Languages)
+                  Language / भाषा / ভাষা (39 Languages)
                 </span>
                 <button
                   type="button"
