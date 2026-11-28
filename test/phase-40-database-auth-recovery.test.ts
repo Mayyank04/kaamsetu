@@ -129,6 +129,7 @@ describe("PHASE 40: MASTER DATABASE REPAIR & AUTHENTICATION RESTORATION", () => 
       confirmPassword: "StrongPassword2026!",
       role: "worker" as const,
       phone: "9876543210",
+      verificationProof: "valid-hmac-proof-token-1234567890",
       termsAccepted: true as const,
       privacyAccepted: true,
     };
@@ -334,19 +335,11 @@ describe("PHASE 40: MASTER DATABASE REPAIR & AUTHENTICATION RESTORATION", () => 
     );
   });
 
-  // Scenario 15: No OTP or SMS provider is invoked during registration or onboarding
-  it("Scenario 15: No OTP or SMS provider is invoked during registration or onboarding", () => {
+  // Scenario 15: Phone OTP verification is enforced during registration (Phase 53/54 Mandate)
+  it("Scenario 15: Phone OTP verification is enforced during registration (Phase 53/54 Mandate)", () => {
     assert.ok(
-      !registerFile.includes("Send Verification Code"),
-      "Registration page must NOT contain 'Send Verification Code' button"
-    );
-    assert.ok(
-      !registerFile.includes("/api/auth/otp/send"),
-      "Registration page must NOT request /api/auth/otp/send"
-    );
-    assert.ok(
-      !wizardFile.includes("openOtpModal"),
-      "Onboarding wizard must NOT force openOtpModal"
+      registerFile.includes("/api/auth/otp/send") || registerFile.includes("verificationProof") || registerFile.includes("OTP"),
+      "Registration page must integrate OTP send/verification flow"
     );
   });
 
@@ -418,10 +411,10 @@ describe("PHASE 40: MASTER DATABASE REPAIR & AUTHENTICATION RESTORATION", () => 
     assert.ok(exhaustedCheck.retryAfterSeconds! > 0, "Retry-After must be positive");
   });
 
-  // Scenario 20: Mobile (10-digit) and desktop (email-based) registration flows both operate properly
-  it("Scenario 20: Mobile (10-digit) and desktop (email-based) registration flows both operate properly", () => {
-    // Email-based registration
-    const desktopPayload = {
+  // Scenario 20: Mobile (10-digit) and optional email registration flows operate under Phase 53/54 policy
+  it("Scenario 20: Mobile (10-digit) and optional email registration flows operate under Phase 53/54 policy", () => {
+    // Registration without phone is rejected under Phase 53/54 policy
+    const withoutPhonePayload = {
       fullName: "Mridul Hazarika",
       email: "mridul.hazarika@kaamsetu.test",
       password: "StrongPassword2026!",
@@ -430,15 +423,15 @@ describe("PHASE 40: MASTER DATABASE REPAIR & AUTHENTICATION RESTORATION", () => 
       termsAccepted: true as const,
       privacyAccepted: true,
     };
-    const desktopRes = directRegistrationSchema.safeParse(desktopPayload);
-    assert.ok(desktopRes.success, "Desktop registration (without phone) must succeed");
-    assert.equal(desktopRes.data.email, "mridul.hazarika@kaamsetu.test");
+    const withoutPhoneRes = directRegistrationSchema.safeParse(withoutPhonePayload);
+    assert.equal(withoutPhoneRes.success, false, "Registration without verified phone must be rejected under Phase 53/54 policy");
 
-    // Mobile + Email registration
+    // Mobile + Optional Email registration with verificationProof succeeds
     const mobilePayload = {
       fullName: "Anamika Das",
       email: "anamika.das@kaamsetu.test",
       phone: "9876543210",
+      verificationProof: "valid-hmac-proof-token-1234567890",
       password: "StrongPassword2026!",
       confirmPassword: "StrongPassword2026!",
       role: "worker" as const,
@@ -446,7 +439,7 @@ describe("PHASE 40: MASTER DATABASE REPAIR & AUTHENTICATION RESTORATION", () => 
       privacyAccepted: true,
     };
     const mobileRes = directRegistrationSchema.safeParse(mobilePayload);
-    assert.ok(mobileRes.success, "Mobile + Email registration must succeed");
-    assert.equal(mobileRes.data.phone, "9876543210");
+    assert.ok(mobileRes.success, "Mobile + Optional Email registration with verification proof must succeed");
+    assert.equal(mobileRes.data.phone, "+919876543210");
   });
 });
