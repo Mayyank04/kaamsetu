@@ -36,9 +36,21 @@ import {
   EyeOff,
   Loader2,
   UserCheck,
+  FlaskConical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/use-auth";
+import { normalizePhoneNumber } from "@/lib/utilities/phone";
+
+const COUNTRY_CODES = [
+  { code: "+91", label: "India (+91)" },
+  { code: "+977", label: "Nepal (+977)" },
+  { code: "+880", label: "Bangladesh (+880)" },
+  { code: "+971", label: "UAE (+971)" },
+  { code: "+65", label: "Singapore (+65)" },
+  { code: "+44", label: "UK (+44)" },
+  { code: "+1", label: "US/Canada (+1)" },
+];
 
 type Step = 1 | 2 | 3 | 4;
 
@@ -68,21 +80,62 @@ export function OnboardingWizard() {
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [draftRestored, setDraftRestored] = React.useState(false);
 
-  // Direct Account Creation Modal for unauthenticated artisans (NO OTP)
+  // Direct Account Creation Modal for unauthenticated artisans
   const [showDirectAuthModal, setShowDirectAuthModal] = React.useState(false);
   const [authModalMode, setAuthModalMode] = React.useState<"register" | "login">("register");
   const [pendingSubmission, setPendingSubmission] = React.useState<ApprovedProfileSubmission | null>(null);
 
   // Direct Auth Form State
   const [authFullName, setAuthFullName] = React.useState("");
-  const [authEmail, setAuthEmail] = React.useState("");
+  const [authCountryCode, setAuthCountryCode] = React.useState("+91");
   const [authPhone, setAuthPhone] = React.useState("");
+  const [authNormalizedPhone, setAuthNormalizedPhone] = React.useState("");
+  const [authEmail, setAuthEmail] = React.useState("");
+  const [authLoginIdentifier, setAuthLoginIdentifier] = React.useState("");
   const [authPassword, setAuthPassword] = React.useState("");
   const [authConfirmPassword, setAuthConfirmPassword] = React.useState("");
   const [authShowPassword, setAuthShowPassword] = React.useState(false);
   const [authTermsAccepted, setAuthTermsAccepted] = React.useState(false);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+
+  // Phone Verification Workflow State inside modal
+  // "idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified"
+  const [authPhoneState, setAuthPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
+  const [authVerificationProof, setAuthVerificationProof] = React.useState<string | null>(null);
+  const [authIsSandbox, setAuthIsSandbox] = React.useState(true);
+  const [authSandboxCode, setAuthSandboxCode] = React.useState<string | null>("123456");
+  const [authOtp, setAuthOtp] = React.useState("");
+  const [authPhoneError, setAuthPhoneError] = React.useState<string | null>(null);
+  const [authOtpError, setAuthOtpError] = React.useState<string | null>(null);
+  const [authResendCooldown, setAuthResendCooldown] = React.useState(0);
+  const [authCopiedOtp, setAuthCopiedOtp] = React.useState(false);
+
+  // Countdown timer for OTP resend cooldown
+  React.useEffect(() => {
+    if (authResendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setAuthResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [authResendCooldown]);
+
+  // Support direct test navigation to auth modal via URL query param
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get("auth") === "register" || urlParams.get("openAuth") === "true") {
+        setShowDirectAuthModal(true);
+        setAuthModalMode("register");
+      } else if (urlParams.get("auth") === "login") {
+        setShowDirectAuthModal(true);
+        setAuthModalMode("login");
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   const i18n = ONBOARDING_I18N[language] || ONBOARDING_I18N.en;
 
@@ -245,18 +298,148 @@ export function OnboardingWizard() {
     await executeSave(approved);
   };
 
-  // Direct Auth Modal Submit (Register or Login without OTP)
+  // Copy testing OTP to clipboard and pre-fill input
+  const handleCopyAuthOtp = () => {
+    const code = authSandboxCode || "123456";
+    if (navigator?.clipboard) {
+      navigator.clipboard.writeText(code).catch(() => {});
+    }
+    setAuthOtp(code);
+    setAuthCopiedOtp(true);
+    setTimeout(() => setAuthCopiedOtp(false), 2500);
+  };
+
+  // User clicks "Verify Phone Number" inside the modal
+  const handleSendAuthOtp = async () => {
+    setAuthError(null);
+    setAuthPhoneError(null);
+    setAuthOtpError(null);
+
+    const rawPhoneInput = authPhone.trim().startsWith("+") ? authPhone.trim() : `${authCountryCode}${authPhone.trim()}`;
+    const phoneCheck = normalizePhoneNumber(rawPhoneInput, authCountryCode);
+
+    if (!authPhone.trim() || !phoneCheck.valid) {
+      setAuthPhoneError(phoneCheck.error || "Please enter a valid mobile number.");
+      return;
+    }
+
+    setAuthPhoneState("sending_otp");
+    try {
+      const res = await fetch("/api/auth/otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: phoneCheck.e164,
+          role: "worker",
+          fullName: authFullName.trim() || "Prospective Artisan",
+          intent: "registration",
+          termsAccepted: true,
+          privacyAccepted: true,
+        }),
+      });
+
+      const data = await res.json();
+
+      // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
+      if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
+        setAuthNormalizedPhone(phoneCheck.e164);
+        setAuthIsSandbox(data.isSandbox !== false);
+        setAuthSandboxCode(data.sandboxCode || "123456");
+        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
+          setAuthResendCooldown(data.retryAfterSeconds);
+        }
+        setAuthPhoneState("otp_sent");
+        setAuthOtp("");
+        return;
+      }
+
+      if (!res.ok || !data.success) {
+        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
+          setAuthResendCooldown(data.retryAfterSeconds);
+        }
+        throw new Error(data.message || "Failed to send verification code. Please check your number.");
+      }
+
+      setAuthNormalizedPhone(phoneCheck.e164);
+      setAuthIsSandbox(data.isSandbox !== false);
+      setAuthSandboxCode(data.sandboxCode || "123456");
+      setAuthResendCooldown(data.retryAfterSeconds || 45);
+      setAuthPhoneState("otp_sent");
+      setAuthOtp("");
+    } catch (err: unknown) {
+      setAuthPhoneState("idle");
+      setAuthPhoneError(err instanceof Error ? err.message : "Failed to initiate phone verification.");
+    }
+  };
+
+  // User submits OTP code inside the modal
+  const handleConfirmAuthOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setAuthError(null);
+    setAuthOtpError(null);
+
+    const cleanOtp = authOtp.replace(/\D/g, "");
+    if (cleanOtp.length !== 6) {
+      setAuthOtpError("Please enter the 6-digit verification code.");
+      return;
+    }
+
+    setAuthPhoneState("verifying_otp");
+    try {
+      const res = await fetch("/api/auth/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: authNormalizedPhone,
+          otp: cleanOtp,
+          role: "worker",
+          fullName: authFullName.trim() || "Prospective Artisan",
+          intent: "registration",
+          deferAccountCreation: true,
+          termsAccepted: true,
+          privacyAccepted: true,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.verificationProof) {
+        throw new Error(data.message || "Invalid verification code. Please check and try again.");
+      }
+
+      setAuthVerificationProof(data.verificationProof);
+      setAuthPhoneState("verified");
+    } catch (err: unknown) {
+      setAuthPhoneState("otp_sent");
+      setAuthOtpError(err instanceof Error ? err.message : "Verification failed. Please check the code.");
+    }
+  };
+
+  // Change phone number action inside the modal
+  const handleChangeAuthPhone = () => {
+    setAuthPhoneState("idle");
+    setAuthVerificationProof(null);
+    setAuthOtp("");
+    setAuthOtpError(null);
+    setAuthPhoneError(null);
+  };
+
+  // Direct Auth Modal Submit (Register with Phone Verification or Sign In)
   const handleDirectAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
 
     if (authModalMode === "register") {
       if (!authFullName.trim() || authFullName.trim().length < 2) {
-        setAuthError("Full name must be at least 2 characters.");
+        setAuthError("Full legal name must be at least 2 characters.");
         return;
       }
-      if (!authEmail.trim() || !authEmail.includes("@")) {
-        setAuthError("Please enter a valid email address.");
+      if (authPhoneState !== "verified" || !authVerificationProof) {
+        setAuthError("Please verify your mobile number before creating your account.");
+        return;
+      }
+      const cleanOptionalEmail = authEmail.trim().toLowerCase();
+      if (cleanOptionalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanOptionalEmail)) {
+        setAuthError("Please enter a valid email address, or leave this blank.");
         return;
       }
       if (!authPassword || authPassword.length < 8) {
@@ -279,11 +462,12 @@ export function OnboardingWizard() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             fullName: authFullName.trim(),
-            email: authEmail.trim().toLowerCase(),
+            phone: authNormalizedPhone,
+            email: cleanOptionalEmail || undefined,
             password: authPassword,
             confirmPassword: authConfirmPassword,
-            phone: authPhone.trim() ? authPhone.trim() : undefined,
             role: "worker",
+            verificationProof: authVerificationProof,
             termsAccepted: true,
             privacyAccepted: true,
           }),
@@ -309,8 +493,9 @@ export function OnboardingWizard() {
       }
     } else {
       // Login mode
-      if (!authEmail.trim()) {
-        setAuthError("Please enter your email or mobile number.");
+      const identifier = authLoginIdentifier.trim() || authPhone.trim() || authEmail.trim();
+      if (!identifier) {
+        setAuthError("Please enter your mobile number or email.");
         return;
       }
       if (!authPassword) {
@@ -324,7 +509,7 @@ export function OnboardingWizard() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            identifier: authEmail.trim(),
+            identifier,
             password: authPassword,
           }),
         });
@@ -588,15 +773,17 @@ export function OnboardingWizard() {
         </div>
       )}
 
-      {/* DIRECT AUTHENTICATION MODAL (Triggered when unauthenticated artisan approves Step 3 — ZERO OTP) */}
+      {/* UNIFIED AUTHENTICATION & PROFILE PERSISTENCE MODAL */}
       {showDirectAuthModal && (
-        <div className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-4 animate-in fade-in overflow-y-auto">
-          <div className="bg-card w-full max-w-md rounded-md border border-forest/20 p-4 sm:p-6 shadow-sovereign-md space-y-4 relative my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-3 sm:p-4 animate-in fade-in overflow-y-auto">
+          <div className="bg-card w-full max-w-lg rounded-md border border-forest/20 p-4 sm:p-6 shadow-sovereign-md space-y-4 relative my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <button
               type="button"
               onClick={() => {
                 setShowDirectAuthModal(false);
                 setAuthError(null);
+                setAuthPhoneError(null);
+                setAuthOtpError(null);
               }}
               className="absolute right-4 top-4 text-charcoal-muted hover:text-forest transition-colors p-1"
               aria-label="Close"
@@ -611,10 +798,10 @@ export function OnboardingWizard() {
               <h3 className="font-serif text-xl sm:text-2xl font-bold text-forest">
                 {authModalMode === "register" ? "Save Your Skill Profile" : "Sign In to Save Profile"}
               </h3>
-              <p className="text-xs text-charcoal-muted leading-relaxed">
+              <p className="text-xs text-charcoal-muted leading-relaxed max-w-sm mx-auto">
                 {authModalMode === "register"
-                  ? "Create an account to securely save your digital work profile. No OTP or SMS required."
-                  : "Sign in with your email or mobile number and password to complete your profile registration."}
+                  ? "Create an account to securely save your verified digital work profile."
+                  : "Sign in with your mobile number or email and password to complete your profile registration."}
               </p>
             </div>
 
@@ -625,6 +812,8 @@ export function OnboardingWizard() {
                 onClick={() => {
                   setAuthModalMode("register");
                   setAuthError(null);
+                  setAuthPhoneError(null);
+                  setAuthOtpError(null);
                 }}
                 className={`flex-1 py-2 text-xs font-semibold text-center border-b-2 transition-colors ${
                   authModalMode === "register"
@@ -639,6 +828,11 @@ export function OnboardingWizard() {
                 onClick={() => {
                   setAuthModalMode("login");
                   setAuthError(null);
+                  setAuthPhoneError(null);
+                  setAuthOtpError(null);
+                  if (!authLoginIdentifier) {
+                    setAuthLoginIdentifier(authPhone.trim() || authEmail.trim());
+                  }
                 }}
                 className={`flex-1 py-2 text-xs font-semibold text-center border-b-2 transition-colors ${
                   authModalMode === "login"
@@ -658,15 +852,16 @@ export function OnboardingWizard() {
               </div>
             )}
 
-            <form onSubmit={handleDirectAuthSubmit} className="space-y-3.5">
+            <form onSubmit={handleDirectAuthSubmit} className="space-y-3.5 text-left">
               {authModalMode === "register" ? (
                 <>
-                  {/* Full Name */}
-                  <div className="space-y-1 text-left">
-                    <label className="text-xs font-medium text-charcoal block">
-                      Full Legal Name
+                  {/* 1. Full Legal Name (Required) */}
+                  <div className="space-y-1">
+                    <label htmlFor="onboarding-auth-name" className="text-xs font-semibold text-charcoal block">
+                      Full Legal Name <span className="text-red-500">*</span>
                     </label>
                     <input
+                      id="onboarding-auth-name"
                       type="text"
                       required
                       value={authFullName}
@@ -676,46 +871,234 @@ export function OnboardingWizard() {
                     />
                   </div>
 
-                  {/* Email Address */}
-                  <div className="space-y-1 text-left">
-                    <label className="text-xs font-medium text-charcoal block">
-                      Email Address
+                  {/* 2. Mobile Number (Required) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="onboarding-auth-phone" className="text-xs font-semibold text-charcoal block">
+                        Mobile Number <span className="text-red-500">*</span>
+                      </label>
+                      {authPhoneState === "verified" && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-xs border border-emerald-200">
+                          <Check className="w-3 h-3 text-emerald-600" />
+                          <span>✓ Phone number verified</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <select
+                        aria-label="Country calling code"
+                        disabled={authPhoneState === "verified"}
+                        value={authCountryCode}
+                        onChange={(e) => setAuthCountryCode(e.target.value)}
+                        className="w-28 sm:w-32 h-10 px-2 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest shrink-0 disabled:opacity-75 disabled:bg-surface/50"
+                      >
+                        {COUNTRY_CODES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="relative flex-1">
+                        <input
+                          id="onboarding-auth-phone"
+                          type="tel"
+                          disabled={authPhoneState === "verified"}
+                          value={authPhone}
+                          onChange={(e) => {
+                            setAuthPhone(e.target.value);
+                            setAuthPhoneError(null);
+                          }}
+                          placeholder="98765 43210"
+                          maxLength={14}
+                          className="w-full h-10 px-3 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest disabled:opacity-75 disabled:bg-surface/50"
+                        />
+                        {authPhoneState === "verified" && (
+                          <Lock className="w-3.5 h-3.5 text-forest absolute right-3 top-3 pointer-events-none" />
+                        )}
+                      </div>
+                    </div>
+
+                    {authPhoneError && (
+                      <p className="text-[11px] text-red-600 font-medium">{authPhoneError}</p>
+                    )}
+
+                    {/* 3. Verify Phone Number Button (Directly below mobile field) */}
+                    {authPhoneState === "idle" && (
+                      <Button
+                        type="button"
+                        onClick={handleSendAuthOtp}
+                        className="w-full h-10 text-xs font-semibold bg-forest hover:bg-forest-600 text-ivory rounded-xs transition-colors shadow-xs"
+                      >
+                        Verify Phone Number
+                      </Button>
+                    )}
+
+                    {authPhoneState === "sending_otp" && (
+                      <Button
+                        type="button"
+                        disabled
+                        className="w-full h-10 text-xs font-semibold bg-forest/80 text-ivory rounded-xs flex items-center justify-center gap-1.5"
+                      >
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Sending verification code...</span>
+                      </Button>
+                    )}
+
+                    {authPhoneState === "verified" && (
+                      <div className="flex items-center justify-between text-xs pt-0.5">
+                        <span className="text-[11px] text-emerald-700">Mobile number locked for identity verification.</span>
+                        <button
+                          type="button"
+                          onClick={handleChangeAuthPhone}
+                          className="text-[11px] font-medium text-forest hover:underline"
+                        >
+                          Change number
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4 & 5. Inline OTP Input Section (Appears INSIDE THIS SAME FORM only after requesting OTP) */}
+                  {(authPhoneState === "otp_sent" || authPhoneState === "verifying_otp") && (
+                    <div className="p-3 bg-forest/5 border border-forest/20 rounded-xs space-y-2.5 animate-in fade-in duration-200">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-forest">
+                          <ShieldCheck className="w-4 h-4 text-forest" />
+                          <span>Verify your phone number</span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-xs border border-amber-300">
+                          <FlaskConical className="w-3 h-3 text-amber-700" />
+                          <span>Sandbox testing mode</span>
+                        </span>
+                      </div>
+
+                      <p className="text-[11px] text-charcoal-muted leading-tight">
+                        Enter the 6-digit verification code sent to{" "}
+                        <span className="font-mono font-semibold text-charcoal">{authNormalizedPhone || authPhone}</span>.
+                      </p>
+
+                      {/* Sandbox Testing Code Callout */}
+                      {authIsSandbox && (
+                        <div className="flex items-center justify-between p-2 rounded-xs bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-medium">Test verification code:</span>
+                            <span className="font-mono font-bold text-forest text-sm tracking-wider">
+                              {authSandboxCode || "123456"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleCopyAuthOtp}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-white border border-amber-300 rounded-xs text-amber-900 hover:bg-amber-100 transition-colors"
+                          >
+                            {authCopiedOtp ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span>Copied!</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3 text-amber-800" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+
+                      {/* 6-Digit OTP Field */}
+                      <div className="space-y-1">
+                        <input
+                          id="onboarding-auth-otp"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          value={authOtp}
+                          onChange={(e) => {
+                            setAuthOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+                            setAuthOtpError(null);
+                          }}
+                          placeholder="123456"
+                          className="w-full h-10 text-center font-mono text-base tracking-widest bg-surface border border-forest/30 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                        />
+                        {authOtpError && (
+                          <p className="text-[11px] text-red-600 font-medium">{authOtpError}</p>
+                        )}
+                      </div>
+
+                      {/* Verify OTP Button */}
+                      <Button
+                        type="button"
+                        onClick={handleConfirmAuthOtp}
+                        disabled={authPhoneState === "verifying_otp" || authOtp.replace(/\D/g, "").length !== 6}
+                        className="w-full h-10 text-xs font-semibold bg-forest hover:bg-forest-600 text-ivory rounded-xs transition-colors shadow-xs flex items-center justify-center gap-1.5"
+                      >
+                        {authPhoneState === "verifying_otp" ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Verifying OTP...</span>
+                          </>
+                        ) : (
+                          <span>Verify OTP</span>
+                        )}
+                      </Button>
+
+                      {/* Secondary Actions: Resend & Change Phone */}
+                      <div className="flex items-center justify-between text-xs pt-0.5">
+                        <button
+                          type="button"
+                          disabled={authResendCooldown > 0 || authPhoneState === "verifying_otp"}
+                          onClick={handleSendAuthOtp}
+                          className="text-[11px] text-forest hover:underline disabled:text-charcoal-muted disabled:no-underline flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>
+                            {authResendCooldown > 0
+                              ? `Resend code in ${authResendCooldown}s`
+                              : "Resend OTP"}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleChangeAuthPhone}
+                          className="text-[11px] text-charcoal-muted hover:text-forest hover:underline"
+                        >
+                          Change phone
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 6. Email Address (Optional) */}
+                  <div className="space-y-1">
+                    <label htmlFor="onboarding-auth-email" className="text-xs font-semibold text-charcoal block">
+                      Email Address (Optional)
                     </label>
                     <input
+                      id="onboarding-auth-email"
                       type="email"
-                      required
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
-                      placeholder="ramesh@example.com"
+                      placeholder="Enter your email address"
                       className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
                     />
+                    <p className="text-[11px] text-charcoal-muted leading-tight">
+                      Add an email for account recovery and notifications. You can skip this.
+                    </p>
                   </div>
 
-                  {/* Optional Mobile Number */}
-                  <div className="space-y-1 text-left">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-medium text-charcoal">
-                        Mobile Number (Optional contact detail)
-                      </label>
-                      <span className="text-[10px] text-charcoal-muted">No OTP required</span>
-                    </div>
-                    <input
-                      type="tel"
-                      value={authPhone}
-                      onChange={(e) => setAuthPhone(e.target.value)}
-                      placeholder="9876543210"
-                      maxLength={10}
-                      className="w-full h-10 px-3 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
-                    />
-                  </div>
-
-                  {/* Password */}
-                  <div className="space-y-1 text-left">
-                    <label className="text-xs font-medium text-charcoal block">
-                      Password (min 8 characters)
+                  {/* 7. Password (min 8 characters) */}
+                  <div className="space-y-1">
+                    <label htmlFor="onboarding-auth-password" className="text-xs font-semibold text-charcoal block">
+                      Password (min 8 characters) <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
                       <input
+                        id="onboarding-auth-password"
                         type={authShowPassword ? "text" : "password"}
                         required
                         value={authPassword}
@@ -728,18 +1111,20 @@ export function OnboardingWizard() {
                         onClick={() => setAuthShowPassword(!authShowPassword)}
                         className="absolute right-2.5 top-2.5 text-charcoal-muted hover:text-forest"
                         tabIndex={-1}
+                        aria-label={authShowPassword ? "Hide password" : "Show password"}
                       >
                         {authShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
                     </div>
                   </div>
 
-                  {/* Confirm Password */}
-                  <div className="space-y-1 text-left">
-                    <label className="text-xs font-medium text-charcoal block">
-                      Confirm Password
+                  {/* 8. Confirm Password */}
+                  <div className="space-y-1">
+                    <label htmlFor="onboarding-auth-confirm" className="text-xs font-semibold text-charcoal block">
+                      Confirm Password <span className="text-red-500">*</span>
                     </label>
                     <input
+                      id="onboarding-auth-confirm"
                       type={authShowPassword ? "text" : "password"}
                       required
                       value={authConfirmPassword}
@@ -749,7 +1134,7 @@ export function OnboardingWizard() {
                     />
                   </div>
 
-                  {/* Consent */}
+                  {/* 9. Consent */}
                   <div className="pt-1 text-left space-y-1">
                     <div className="flex items-start gap-2">
                       <input
@@ -773,36 +1158,38 @@ export function OnboardingWizard() {
                         .
                       </label>
                     </div>
-                    {authError && authError.includes("Terms of Service") && (
-                      <p id="onboarding-consent-error" role="alert" className="text-[11px] text-red-600 font-medium pl-6 animate-in fade-in">
-                        Please accept the Terms of Service and Privacy Policy to continue.
-                      </p>
-                    )}
                   </div>
                 </>
               ) : (
                 <>
                   {/* Login Form */}
                   <div className="space-y-1 text-left">
-                    <label className="text-xs font-medium text-charcoal block">
-                      Email or Mobile Number
+                    <label htmlFor="onboarding-login-identifier" className="text-xs font-semibold text-charcoal block">
+                      Mobile Number or Email <span className="text-red-500">*</span>
                     </label>
                     <input
+                      id="onboarding-login-identifier"
                       type="text"
                       required
-                      value={authEmail}
-                      onChange={(e) => setAuthEmail(e.target.value)}
+                      value={authLoginIdentifier}
+                      onChange={(e) => setAuthLoginIdentifier(e.target.value)}
                       placeholder="ramesh@example.com or 9876543210"
                       className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
                     />
                   </div>
 
                   <div className="space-y-1 text-left">
-                    <label className="text-xs font-medium text-charcoal block">
-                      Password
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="onboarding-login-password" className="text-xs font-semibold text-charcoal block">
+                        Password <span className="text-red-500">*</span>
+                      </label>
+                      <Link href="/auth/forgot-password" target="_blank" className="text-[11px] text-forest hover:underline">
+                        Forgot password?
+                      </Link>
+                    </div>
                     <div className="relative">
                       <input
+                        id="onboarding-login-password"
                         type={authShowPassword ? "text" : "password"}
                         required
                         value={authPassword}
@@ -815,6 +1202,7 @@ export function OnboardingWizard() {
                         onClick={() => setAuthShowPassword(!authShowPassword)}
                         className="absolute right-2.5 top-2.5 text-charcoal-muted hover:text-forest"
                         tabIndex={-1}
+                        aria-label={authShowPassword ? "Hide password" : "Show password"}
                       >
                         {authShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -823,6 +1211,7 @@ export function OnboardingWizard() {
                 </>
               )}
 
+              {/* 10. Submission Button */}
               <Button
                 type="submit"
                 disabled={authLoading}
