@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { VendorProfile, VendorDashboardData } from "@/types/vendor";
 import { useTranslation } from "@/lib/i18n/i18n-context";
 import { Button } from "@/components/ui/button";
@@ -309,8 +310,14 @@ export function VendorDashboardView({ initialVendor }: VendorDashboardViewProps)
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {vendor.businessImages.map((imgUrl, i) => (
               <div key={i} className="relative rounded border border-forest/20 overflow-hidden h-28 bg-forest/5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={imgUrl} alt={`Storefront ${i + 1}`} className="w-full h-full object-cover" />
+                <Image
+                  src={imgUrl}
+                  alt={`Storefront photo ${i + 1}`}
+                  fill
+                  sizes="(max-width: 640px) 50vw, 25vw"
+                  className="object-cover"
+                  unoptimized={imgUrl.startsWith("data:") || imgUrl.startsWith("blob:")}
+                />
               </div>
             ))}
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import {
   INDIAN_BUSINESS_CATEGORIES,
   BusinessCategory,
@@ -871,8 +872,14 @@ export function DynamicVendorForm({ initialData, onSuccess }: DynamicVendorFormP
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {businessImages.map((url, idx) => (
             <div key={idx} className="relative group rounded border border-forest/20 overflow-hidden h-24 bg-forest/5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={url} alt={`Photo ${idx + 1}`} className="w-full h-full object-cover" />
+              <Image
+                src={url}
+                alt={`Photo ${idx + 1}`}
+                fill
+                sizes="(max-width: 640px) 50vw, 25vw"
+                className="object-cover"
+                unoptimized={url.startsWith("blob:") || url.startsWith("data:")}
+              />
               <button
                 type="button"
                 onClick={() => handleRemoveImage(idx)}

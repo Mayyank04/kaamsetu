@@ -21,23 +21,29 @@ export async function GET(request: NextRequest) {
           message: `Category with slug '${slug}' not found`,
         });
       }
-      return createSuccessResponse(category, { found: true });
+      const res = createSuccessResponse(category, { found: true });
+      res.headers.set("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+      return res;
     }
 
     if (query) {
       const matching = searchCategories(query);
-      return createSuccessResponse(matching, {
+      const res = createSuccessResponse(matching, {
         total: matching.length,
         query,
       });
+      res.headers.set("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+      return res;
     }
 
     const categories = getAllCategories();
-    return createSuccessResponse(categories, {
+    const res = createSuccessResponse(categories, {
       total: categories.length,
       rolloutClassification: "CLASS_B_CONTROLLED_ROLLOUT",
       authorizedZones: ["Guwahati Urban", "Shillong Urban"],
     });
+    res.headers.set("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+    return res;
   } catch (error) {
     return handleApiError(error);
   }

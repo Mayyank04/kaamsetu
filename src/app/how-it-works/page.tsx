@@ -418,6 +418,63 @@ export default function HowItWorksPage() {
           </table>
         </div>
 
+        {/* 6. Frequently Asked Questions */}
+        <div className="space-y-6 pt-12 border-t border-forest/15">
+          <div className="space-y-2 text-center max-w-xl mx-auto">
+            <Badge variant="outline" className="text-xs bg-forest/5 text-forest border-forest/20">
+              Common Questions
+            </Badge>
+            <h2 className="text-2xl sm:text-3xl font-bold text-forest">
+              Frequently Asked Questions
+            </h2>
+            <p className="text-xs sm:text-sm text-charcoal-muted">
+              Everything you need to know about verification, pricing, and platform governance.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl mx-auto text-left">
+            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
+              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-forest shrink-0" />
+                How does KAAMSETU verify craft without degrees?
+              </h3>
+              <p className="text-xs text-charcoal-muted leading-relaxed">
+                KAAMSETU uses a 4-phase verification protocol: 1) Voice attestation in your native language, 2) Algorithmic skill classification, 3) Peer reference endorsements from prior clients or site supervisors, and 4) Optional DigiLocker identity and vocational certificate linkage.
+              </p>
+            </div>
+
+            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
+              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-forest shrink-0" />
+                Does KAAMSETU charge commission on wages?
+              </h3>
+              <p className="text-xs text-charcoal-muted leading-relaxed">
+                No. A permanent constitutional invariant of KAAMSETU is platform_commission_amount = ₹0.00. 100% of agreed compensation is paid directly between the client and the artisan.
+              </p>
+            </div>
+
+            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
+              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-forest shrink-0" />
+                What is KAAMSCORE?
+              </h3>
+              <p className="text-xs text-charcoal-muted leading-relaxed">
+                KAAMSCORE is a multi-dimensional reputation score (out of 1000) reflecting verified tenure, peer recommendations, voice attestation precision, and validated identity credentials.
+              </p>
+            </div>
+
+            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
+              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
+                <Users className="w-4 h-4 text-forest shrink-0" />
+                Where is KAAMSETU currently operating?
+              </h3>
+              <p className="text-xs text-charcoal-muted leading-relaxed">
+                Digital skill profile generation and search is available nationwide across all 36 States and Union Territories. Active commercial dispatch and pilot services are authorized in Guwahati Urban and Shillong Urban under CLASS_B_CONTROLLED_ROLLOUT.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="pt-6 flex flex-col sm:flex-row justify-center gap-4">
           <Button variant="default" size="lg" asChild className="bg-forest hover:bg-forest-500 text-ivory">
             <Link href="/onboarding">

@@ -33,13 +33,15 @@ export async function GET(request: NextRequest) {
 
     const districts = GeographicAuthorizationService.getDistrictsForState(stateName);
 
-    return createSuccessResponse(districts, {
+    const res = createSuccessResponse(districts, {
       state: stateObj.name,
       code: stateObj.code,
       capital: stateObj.capital,
       isUnionTerritory: stateObj.isUnionTerritory,
       totalDistricts: districts.length,
     });
+    res.headers.set("Cache-Control", "public, s-maxage=86400, stale-while-revalidate=604800");
+    return res;
   } catch (error) {
     return handleApiError(error);
   }
