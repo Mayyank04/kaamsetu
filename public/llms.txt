@@ -1,0 +1,39 @@
+# KAAMSETU (कामसेतु) — Digital Skill Identity & Workforce Platform
+
+> Every skill deserves to be seen, even without a degree.
+
+KAAMSETU is a sovereign digital skill recognition, portable identity, and workforce discovery platform engineered for skilled craftspersons, artisans, and technicians across India.
+
+## Core Mission & Constitutional Principles
+- **Zero Platform Commission:** Permanent invariant `platform_commission_amount = ₹0.00` on artisan wages. Direct peer-to-peer economic exchange between workers and clients.
+- **Dignified Skill Recognition:** Cryptographically verifiable skill passports replacing unverified CVs and predatory intermediaries.
+- **39 Indian Languages Supported:** Full voice recognition, native script, English transliteration, and text-to-speech across 39 regional languages.
+- **Controlled Pilot Rollout:** Authorized operational dispatch in Guwahati Urban (Assam) and Shillong Urban (Meghalaya) under `CLASS_B_CONTROLLED_ROLLOUT` governance. Nationwide digital skill profile creation and discovery across all 36 States and Union Territories.
+
+## Key Public Directory & Marketplace
+- **Home:** https://kaamsetu-neon.vercel.app/
+- **Find Professionals:** https://kaamsetu-neon.vercel.app/find-professionals
+- **Explore Trades & Categories:** https://kaamsetu-neon.vercel.app/explore
+- **Universal Multilingual Translator:** https://kaamsetu-neon.vercel.app/translate
+- **How KAAMSETU Works:** https://kaamsetu-neon.vercel.app/how-it-works
+- **About the Platform:** https://kaamsetu-neon.vercel.app/about
+- **Worker Registration & Onboarding:** https://kaamsetu-neon.vercel.app/onboarding
+
+## Recognized Trade Categories
+1. Electrical & Solar Installation (slug: electrical-solar)
+2. Plumbing & Sanitation (slug: plumbing-sanitation)
+3. Carpentry & Woodcraft (slug: carpentry-woodcraft)
+4. Masonry & Construction (slug: masonry-construction)
+5. Painting & Wall Finishing (slug: painting-finishing)
+6. Appliance & HVAC Repair (slug: appliance-repair)
+7. Automotive & EV Mechanics (slug: automotive-mechanics)
+8. Tailoring, Weaving & Textiles (slug: tailoring-textiles)
+9. Metal Fabrication & Welding (slug: welding-fabrication)
+10. Gardening, Landscaping & Arboriculture (slug: gardening-landscaping)
+11. Domestic & Commercial Deep Cleaning (slug: cleaning-housekeeping)
+12. Handcrafted Goods, Pottery & Bamboo (slug: handcrafted-goods)
+
+## Verification & Trust Architecture
+- **Verified Phone Identity:** Two-way cryptographic phone verification prevents duplicate registrations (one account per unique verified phone number).
+- **KAAMSCORE:** Transparent multidimensional skill scoring based on verified tenure, peer evaluations, voice assessments, and DigiLocker credentials.
+- **Privacy-Preserving:** No raw national identity documents (Aadhaar) stored in plaintext; all identities verified via irreversible cryptographic salted hashes.

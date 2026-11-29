@@ -21,12 +21,14 @@ export async function GET(request: NextRequest) {
       states = states.filter((s) => s.isUnionTerritory);
     }
 
-    return createSuccessResponse(states, {
+    const res = createSuccessResponse(states, {
       total: states.length,
       nationwide_coverage: true,
       total_states: 28,
       total_union_territories: 8,
     });
+    res.headers.set("Cache-Control", "public, s-maxage=86400, stale-while-revalidate=604800");
+    return res;
   } catch (error) {
     return handleApiError(error);
   }

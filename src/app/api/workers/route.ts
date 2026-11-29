@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
       offset,
     });
 
-    return createSuccessResponse(workers, {
+    const response = createSuccessResponse(workers, {
       total: workers.length,
       filters: {
         search,
@@ -86,6 +86,8 @@ export async function GET(request: NextRequest) {
         availability,
       },
     });
+    response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

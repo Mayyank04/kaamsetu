@@ -2,7 +2,11 @@ import { test, describe } from "node:test";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import { normalizePhoneNumber } from "@/lib/utilities/phone";
+import { NextRequest } from "next/server";
+import { POST as sendOtpRoute } from "../src/app/api/auth/otp/send/route";
+import { POST as verifyOtpRoute } from "../src/app/api/auth/otp/verify/route";
+import { POST as registerRoute } from "../src/app/api/auth/register/route";
+import { POST as loginRoute } from "../src/app/api/auth/login/route";
 
 describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verification", () => {
   const wizardPath = path.join(process.cwd(), "src/components/onboarding/onboarding-wizard.tsx");
@@ -60,12 +64,13 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
 
   describe("2. End-to-End Registration Flow via APIs", () => {
     const testPhone = "98" + Math.floor(10000000 + Math.random() * 90000000).toString();
+    const testIp = `192.168.10.${Math.floor(10 + Math.random() * 200)}`;
     let verificationProof: string;
 
     test("2.1 Request OTP for registration via /api/auth/otp/send", async () => {
-      const res = await fetch("http://localhost:3000/api/auth/otp/send", {
+      const req = new NextRequest("http://localhost:3000/api/auth/otp/send", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testIp },
         body: JSON.stringify({
           phone: `+91${testPhone}`,
           role: "worker",
@@ -76,6 +81,7 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
         }),
       });
 
+      const res = await sendOtpRoute(req);
       const data = await res.json();
       assert.ok(data.success, "OTP request must succeed");
       assert.strictEqual(data.isSandbox, true, "Sandbox mode must be active in local dev");
@@ -83,9 +89,9 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
     });
 
     test("2.2 Verify OTP with deferAccountCreation: true via /api/auth/otp/verify", async () => {
-      const res = await fetch("http://localhost:3000/api/auth/otp/verify", {
+      const req = new NextRequest("http://localhost:3000/api/auth/otp/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testIp },
         body: JSON.stringify({
           phone: `+91${testPhone}`,
           otp: "123456",
@@ -98,6 +104,7 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
         }),
       });
 
+      const res = await verifyOtpRoute(req);
       const data = await res.json();
       assert.ok(data.success, "OTP verify must succeed");
       assert.ok(data.verificationProof, "Must return cryptographic verification proof");
@@ -105,9 +112,9 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
     });
 
     test("2.3 Create account WITHOUT email via /api/auth/register", async () => {
-      const res = await fetch("http://localhost:3000/api/auth/register", {
+      const req = new NextRequest("http://localhost:3000/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testIp },
         body: JSON.stringify({
           fullName: "Ramesh Sharma",
           phone: `+91${testPhone}`,
@@ -120,6 +127,7 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
         }),
       });
 
+      const res = await registerRoute(req);
       const data = await res.json();
       assert.strictEqual(res.status, 201, "Registration must succeed with HTTP 201");
       assert.ok(data.success, "Registration without email must succeed");
@@ -128,10 +136,9 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
     });
 
     test("2.4 Duplicate registration attempt with same phone or reused proof is rejected", async () => {
-      // Replaying the verification proof for duplicate registration is securely rejected
-      const regRes = await fetch("http://localhost:3000/api/auth/register", {
+      const req = new NextRequest("http://localhost:3000/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testIp },
         body: JSON.stringify({
           fullName: "Duplicate User",
           phone: `+91${testPhone}`,
@@ -144,24 +151,26 @@ describe("PHASE 54.1: Unified Onboarding Modal Registration & Phone OTP Verifica
         }),
       });
 
-      const regData = await regRes.json();
+      const res = await registerRoute(req);
+      const data = await res.json();
       assert.ok(
-        regRes.status === 409 || regRes.status === 401,
-        `Expected 409 Conflict or 401 Unauthorized, got ${regRes.status}`
+        res.status === 409 || res.status === 401,
+        `Expected 409 Conflict or 401 Unauthorized, got ${res.status}`
       );
-      assert.strictEqual(regData.success, false);
+      assert.strictEqual(data.success, false);
     });
 
     test("2.5 User can sign in using verified phone number and password via /api/auth/login", async () => {
-      const res = await fetch("http://localhost:3000/api/auth/login", {
+      const req = new NextRequest("http://localhost:3000/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-forwarded-for": testIp },
         body: JSON.stringify({
           identifier: testPhone,
           password: "KaamsetuPassword2026!",
         }),
       });
 
+      const res = await loginRoute(req);
       const data = await res.json();
       assert.strictEqual(res.status, 200, "Sign in must return HTTP 200");
       assert.ok(data.success, "Sign in with phone must succeed");

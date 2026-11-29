@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/use-auth";
 import { I18nProvider } from "@/lib/i18n/i18n-context";
 import { PwaRegister } from "@/components/pwa/pwa-register";
+import { WebVitalsReporter } from "@/components/monitoring/web-vitals-reporter";
 import "./globals.css";
 
 // Self-hosted typography: Plus_Jakarta_Sans and Indic Noto fonts (Noto_Sans_Devanagari, Noto_Sans_Bengali, Noto_Sans_Tamil, Noto_Sans_Telugu)
@@ -101,6 +102,41 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+const rootJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://kaamsetu-neon.vercel.app/#organization",
+      "name": "KAAMSETU",
+      "alternateName": "कामसेतु",
+      "url": "https://kaamsetu-neon.vercel.app",
+      "logo": "https://kaamsetu-neon.vercel.app/icons/icon-512.svg",
+      "description":
+        "Sovereign skill identity and workforce platform for skilled craftspersons and artisans across India.",
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://kaamsetu-neon.vercel.app/#website",
+      "url": "https://kaamsetu-neon.vercel.app",
+      "name": "KAAMSETU",
+      "description": "Every skill deserves to be seen, even without a degree.",
+      "publisher": {
+        "@id": "https://kaamsetu-neon.vercel.app/#organization",
+      },
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": {
+          "@type": "EntryPoint",
+          "urlTemplate":
+            "https://kaamsetu-neon.vercel.app/find-professionals?search={search_term_string}",
+        },
+        "query-input": "required name=search_term_string",
+      },
+    },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -112,6 +148,10 @@ export default function RootLayout({
       className={`${plusJakarta.variable} ${notoDevanagari.variable} ${notoBengali.variable} ${notoTamil.variable} ${notoTelugu.variable}`}
     >
       <body className="min-h-screen flex flex-col bg-background text-foreground font-sans antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(rootJsonLd) }}
+        />
         <I18nProvider>
           <AuthProvider>
             <InstitutionalHeader />
@@ -121,6 +161,7 @@ export default function RootLayout({
             <Toaster />
             <PwaRegister />
             <PlatformRuntimeBridge />
+            <WebVitalsReporter />
           </AuthProvider>
         </I18nProvider>
       </body>
