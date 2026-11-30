@@ -1,5 +1,6 @@
 export type KaamScoreTierName =
   | "Sovereign Master"
+  | "Institution Verified"
   | "Institutional Verified"
   | "Apprentice Verified"
   | "Provisional";

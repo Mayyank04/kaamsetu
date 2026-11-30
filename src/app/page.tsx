@@ -12,7 +12,9 @@ import {
   Languages,
   MapPin,
   Lock,
+  ChevronDown,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SovereignCard } from "@/components/identity/sovereign-card";
 import { ProfessionalCard } from "@/components/identity/professional-card";
@@ -24,6 +26,7 @@ export default function HomePage() {
   const { t } = useTranslation();
   const [selectedTradeSlug, setSelectedTradeSlug] = React.useState<string>("all");
   const [searchQuery, setSearchQuery] = React.useState<string>("");
+  const [showAllTrades, setShowAllTrades] = React.useState<boolean>(false);
 
   const filteredProfessions = PROFESSIONS_DATA.filter((p) => {
     if (selectedTradeSlug !== "all" && p.slug !== selectedTradeSlug) return false;
@@ -37,6 +40,11 @@ export default function HomePage() {
     }
     return true;
   });
+
+  const DEFAULT_VISIBLE_TRADES = 12;
+  const displayedProfessions = showAllTrades
+    ? filteredProfessions
+    : filteredProfessions.slice(0, DEFAULT_VISIBLE_TRADES);
 
   return (
     <div className="space-y-16 sm:space-y-20 pb-16 sm:pb-24 overflow-x-hidden">
@@ -225,7 +233,7 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {filteredProfessions.map((prof) => (
+          {displayedProfessions.map((prof) => (
             <Link
               key={prof.id}
               href={`/explore?category=${prof.slug}`}
@@ -258,6 +266,26 @@ export default function HomePage() {
             </Link>
           ))}
         </div>
+
+        {filteredProfessions.length > DEFAULT_VISIBLE_TRADES && (
+          <div className="flex justify-center pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowAllTrades(!showAllTrades)}
+              className="min-h-[44px] border-forest/25 text-forest hover:bg-forest/5 hover:border-forest/40 font-semibold px-6 text-sm"
+              aria-expanded={showAllTrades}
+            >
+              {showAllTrades ? "Show Fewer Trades" : "Show All Trades"}
+              <ChevronDown
+                className={cn(
+                  "ml-2 h-4 w-4 transition-transform duration-200",
+                  showAllTrades && "rotate-180"
+                )}
+              />
+            </Button>
+          </div>
+        )}
       </section>
 
       {/* 4. ILLUSTRATIVE PROFESSIONALS */}
@@ -300,7 +328,7 @@ export default function HomePage() {
               Your wages stay yours. Your records stay yours.
             </h2>
             <p className="text-sm sm:text-base text-ivory/85 leading-relaxed max-w-2xl">
-              Brokers frequently take 30% to 45% of a worker&apos;s wage just for an introduction. KAAMSETU charges zero commission on worker wages and protects raw Aadhaar privacy through cryptographic hashes.
+              Brokers frequently take 30% to 45% of a worker&apos;s wage just for an introduction. KAAMSETU charges zero commission on worker wages and keeps your Aadhaar details private with secure digital verification.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">

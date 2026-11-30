@@ -60,7 +60,7 @@ export function maskMobile(phone: string): string {
  * Returns tier metadata based on the numeric KAAMSCORE (300 - 900 scale).
  */
 export function getKaamScoreTier(score: number): {
-  tier: "Sovereign Master" | "Institutional Verified" | "Apprentice Verified" | "Provisional";
+  tier: "Sovereign Master" | "Institution Verified" | "Institutional Verified" | "Apprentice Verified" | "Provisional";
   level: number;
   color: string;
   badgeBg: string;
@@ -79,7 +79,7 @@ export function getKaamScoreTier(score: number): {
   }
   if (score >= 700) {
     return {
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       color: "#3E665B",
       badgeBg: "bg-sage/15",
