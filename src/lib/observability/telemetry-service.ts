@@ -52,6 +52,17 @@ export function sanitizeLogMetadata(metadata: Record<string, any>): Record<strin
       continue;
     }
 
+    // Check for Email addresses
+    if (keyLower.includes("email") && typeof val === "string") {
+      const parts = val.split("@");
+      if (parts.length === 2 && parts[0].length > 0) {
+        sanitized[key] = `${parts[0].slice(0, 2)}***@${parts[1]}`;
+      } else {
+        sanitized[key] = "[REDACTED_EMAIL]";
+      }
+      continue;
+    }
+
     // Recursively sanitize nested objects
     if (val && typeof val === "object" && !Array.isArray(val)) {
       sanitized[key] = sanitizeLogMetadata(val);
