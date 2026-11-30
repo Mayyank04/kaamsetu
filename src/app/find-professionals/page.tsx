@@ -145,7 +145,7 @@ export default function FindProfessionalsPage() {
             kaamScore: {
               totalScore: w.kaamscore || w.kaamScore?.totalScore || 750,
               level: w.kaamscore_level || 3,
-              tier: w.kaamscore >= 820 ? "Sovereign Master" : "Institutional Verified",
+              tier: w.kaamscore >= 820 ? "Sovereign Master" : "Institution Verified",
             },
             bio: w.bio || "",
           }));

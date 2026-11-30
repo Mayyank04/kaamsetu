@@ -130,23 +130,15 @@ export function InstitutionalHeader() {
               {t.header?.bannerSub || "0% Commission on Worker Earnings"}
             </span>
           </div>
-          <div className="flex items-center gap-4 text-ivory/90 text-xs shrink-0">
+          <div className="flex items-center text-ivory/90 text-xs shrink-0">
             <span className="bg-sand/20 text-sand px-2 py-0.5 rounded-xs font-medium">
               {t.header?.controlledNotice || "Dispatch Pilot: Guwahati & Shillong"}
             </span>
-            {!isAuthenticated && (
-              <Link
-                href="/login"
-                className="text-sand underline underline-offset-4 hover:text-sand-300 font-semibold"
-              >
-                {t.header?.signIn || "Sign In"}
-              </Link>
-            )}
           </div>
         </div>
       </div>
 
-      <div className="container mx-auto flex h-16 sm:h-18 items-center justify-between px-4 sm:px-6 lg:px-8 gap-3">
+      <div className="container mx-auto flex h-16 sm:h-18 items-center justify-between px-4 sm:px-6 lg:px-4 xl:px-6 2xl:px-8 gap-2.5 xl:gap-3">
         {/* Brand Logo */}
         <Link href="/" className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-sm">
           <div className="flex h-10 w-10 items-center justify-center rounded-sm bg-forest text-sand font-extrabold text-sm border border-forest-700">
@@ -168,7 +160,7 @@ export function InstitutionalHeader() {
         </Link>
 
         {/* Desktop Navigation Links */}
-        <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-5 xl:gap-6 text-sm font-semibold text-charcoal">
+        <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-3.5 xl:gap-4 2xl:gap-6 text-sm font-semibold text-charcoal">
           {primaryNavLinks.map((link) => {
             const isActive = pathname === link.href;
             return (
@@ -222,13 +214,13 @@ export function InstitutionalHeader() {
         </nav>
 
         {/* Right Actions & User Menu */}
-        <div className="hidden md:flex items-center gap-2 lg:gap-2.5 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 xl:gap-2 2xl:gap-2.5 shrink-0">
           {/* Accessibility: Text Size Toggle */}
           <button
             type="button"
             onClick={() => setTextSize(textSize === "normal" ? "large" : "normal")}
             className={cn(
-              "min-h-[40px] px-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest",
+              "min-h-[40px] px-2 sm:px-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest",
               textSize === "large"
                 ? "border-forest bg-forest text-ivory"
                 : "border-forest/20 bg-card hover:bg-forest/5 text-forest"
@@ -244,14 +236,14 @@ export function InstitutionalHeader() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="min-h-[40px] flex items-center gap-1.5 px-3 rounded-sm border border-forest/20 bg-card hover:bg-forest/5 text-xs text-forest font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                className="min-h-[40px] flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3 rounded-sm border border-forest/20 bg-card hover:bg-forest/5 text-xs text-forest font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                 aria-label="Select vernacular language"
               >
-                <Globe className="w-4 h-4 text-forest/80" />
+                <Globe className="w-4 h-4 text-forest/80 shrink-0" />
                 <span className="font-bold">
                   {SUPPORTED_LOCALES_METADATA.find((m) => m.code === locale)?.nativeName || "English"}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-forest/60" />
+                <ChevronDown className="w-3.5 h-3.5 text-forest/60 shrink-0" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60 max-h-80 overflow-y-auto p-1.5">
@@ -285,18 +277,19 @@ export function InstitutionalHeader() {
             variant="outline"
             size="sm"
             onClick={() => setIsTranslationDialogOpen(true)}
-            className="hidden lg:inline-flex min-h-[40px] border-forest/20 text-forest hover:bg-forest/5 text-xs"
+            className="hidden lg:inline-flex min-h-[40px] border-forest/20 text-forest hover:bg-forest/5 text-xs px-2.5 xl:px-3"
             title="Open Universal Content & Voice Translator"
+            aria-label="Open Universal Content & Voice Translator"
           >
-            <Languages className="mr-1.5 h-4 w-4 text-forest" />
-            <span>Translate</span>
+            <Languages className="h-4 w-4 text-forest shrink-0" />
+            <span className="hidden 2xl:inline ml-1.5">Translate</span>
           </Button>
 
           {!isAuthenticated && (
-            <Button variant="default" size="sm" asChild className="min-h-[40px] bg-forest text-ivory hover:bg-forest-500 text-xs">
+            <Button variant="default" size="sm" asChild className="min-h-[40px] bg-forest text-ivory hover:bg-forest-500 text-xs px-2.5 xl:px-3">
               <Link href="/onboarding">
-                <Mic className="mr-1.5 h-4 w-4 text-sand" />
-                {t.header?.register || "Create Profile"}
+                <Mic className="mr-1 xl:mr-1.5 h-4 w-4 text-sand shrink-0" />
+                <span>{t.header?.register || "Create Profile"}</span>
               </Link>
             </Button>
           )}
@@ -358,12 +351,9 @@ export function InstitutionalHeader() {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" asChild className="min-h-[40px] text-xs text-forest hover:bg-forest/5 font-bold">
+            <div className="flex items-center gap-1.5 xl:gap-2">
+              <Button variant="ghost" size="sm" asChild className="min-h-[40px] text-xs text-forest hover:bg-forest/5 font-bold px-2.5 xl:px-3">
                 <Link href="/login">Sign In</Link>
-              </Button>
-              <Button size="sm" asChild className="min-h-[40px] text-xs bg-forest hover:bg-forest-600 text-ivory font-bold px-3.5 shadow-xs">
-                <Link href="/signup">Sign Up</Link>
               </Button>
             </div>
           )}

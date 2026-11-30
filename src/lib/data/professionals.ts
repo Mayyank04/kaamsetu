@@ -195,7 +195,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Pioneering commercial truck diesel-to-EV retrofits, fleet telematics calibration, and heavy hydraulic systems overhaul.",
     kaamScore: {
       totalScore: 815,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       percentileRank: 95,
       trajectory: "rising",
@@ -275,7 +275,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Consulting urban rooftop micro-farms, closed-loop hydroponic systems, and pesticide-free heirloom produce.",
     kaamScore: {
       totalScore: 798,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       percentileRank: 93,
       trajectory: "rising",
@@ -354,7 +354,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Specialized in APDCL-compliant residential wiring, high-load inverter backup installations, and water-logged ground safety earthing across Kamrup Metro.",
     kaamScore: {
       totalScore: 818,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 4,
       percentileRank: 95,
       trajectory: "rising",
@@ -512,7 +512,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Expert in deep borewell pump automation, multi-story overhead water tank distribution manifolds, and anti-backflow monsoon drainage.",
     kaamScore: {
       totalScore: 805,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 4,
       percentileRank: 94,
       trajectory: "rising",
@@ -862,7 +862,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Punctual, thorough residential deep cleaner in Shillong specializing in pine-smoke degreasing and damp-resistant carpet hygiene.",
     kaamScore: {
       totalScore: 795,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 4,
       percentileRank: 93,
       trajectory: "rising",
@@ -906,7 +906,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Certified HVAC and home appliance repairman handling inverter split ACs, double-door refrigerators, and automated RO filtration units.",
     kaamScore: {
       totalScore: 812,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 4,
       percentileRank: 94,
       trajectory: "rising",
@@ -950,7 +950,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Mobile hill-road motorcycle & Maruti mechanics specialist operating around Police Bazar and Laitumkhrah.",
     kaamScore: {
       totalScore: 755,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       percentileRank: 89,
       trajectory: "stable",
@@ -1038,7 +1038,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Skilled civil mason and master wall painter experienced in weatherproofing exterior surfaces against heavy northeastern monsoons.",
     kaamScore: {
       totalScore: 785,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       percentileRank: 92,
       trajectory: "stable",
@@ -1082,7 +1082,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Reliable, owner-operated commercial mini truck transit supporting residential relocations, shop merchandise, and building supplies.",
     kaamScore: {
       totalScore: 790,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 4,
       percentileRank: 93,
       trajectory: "rising",
@@ -1126,7 +1126,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Master seamstress in Laitumkhrah creating bespoke traditional Khasi ceremonial Jainsems, wedding gowns, and daily alterations.",
     kaamScore: {
       totalScore: 740,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       percentileRank: 87,
       trajectory: "stable",
@@ -1170,7 +1170,7 @@ export const FEATURED_PROFESSIONALS: (WorkerProfile & {
     bio: "Multi-skilled specialist providing domestic CCTV surveillance setups, smartphone remote viewing configuration, and lawn landscaping.",
     kaamScore: {
       totalScore: 780,
-      tier: "Institutional Verified",
+      tier: "Institution Verified",
       level: 3,
       percentileRank: 91,
       trajectory: "rising",

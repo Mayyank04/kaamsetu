@@ -159,7 +159,7 @@ export const PROFESSIONS_DATA: ProfessionCategory[] = [
   {
     id: "prof-15",
     slug: "housekeeping-deep-cleaning",
-    title: "Residential Housekeeping & Deep Clean",
+    title: "Residential Housekeeping & Deep Cleaning",
     hindiTitle: "आवासीय हाउसकीपिंग एवं स्वच्छता",
     description: "Industrial floor scrubbing, hospital-grade disinfection, upholstery extraction, and mechanized sanitation.",
     workerCount: 0,
