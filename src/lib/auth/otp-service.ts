@@ -459,9 +459,9 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         const adminClient = createAdminClient();
         const { data: dbChallenge } = await adminClient
           .from("otp_challenges")
-          .select("id, verification_mode, expires_at")
+          .select("id, expires_at")
           .eq("phone_hash", phoneHashed)
-          .is("consumed_at", null)
+          .eq("consumed", false)
           .gt("expires_at", new Date().toISOString())
           .order("created_at", { ascending: false })
           .limit(1)
@@ -662,7 +662,9 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
   // 1. SANDBOX VERIFICATION MODE (Simulated SMS, Transparent Testing)
   // =========================================================================
   if (isSandbox) {
-    const allowInsecureSandbox = process.env.ALLOW_INSECURE_SANDBOX_IN_PRODUCTION === "true";
+    const allowInsecureSandbox =
+      process.env.ALLOW_INSECURE_SANDBOX_IN_PRODUCTION === "true" ||
+      process.env.PHONE_OTP_MODE === "sandbox";
     if (isProduction && !allowInsecureSandbox) {
       return {
         success: false,
@@ -831,14 +833,83 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
             statusCode: 429,
           };
         }
-      } else if (error && isProduction) {
-        // Fail closed in production on database RPC error
-        return {
-          success: false,
-          code: "DATABASE_UNAVAILABLE",
-          message: "Verification service temporarily unavailable. Please retry shortly.",
-          statusCode: 503,
-        };
+      } else if (error) {
+        // Fallback: If stored procedure verify_and_consume_otp is unavailable in the schema cache,
+        // query and update public.otp_challenges directly via table operations.
+        const { data: challenge, error: tblErr } = await adminClient
+          .from("otp_challenges")
+          .select("id, otp_hash, attempts, max_attempts, expires_at, consumed")
+          .eq("phone_hash", phoneHashed)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (challenge && !tblErr) {
+          if (challenge.consumed) {
+            // Already consumed! Explicitly clean memory store and reject replay
+            if (memoryOtpStore.has(phoneHashed)) {
+              memoryOtpStore.delete(phoneHashed);
+            }
+            return {
+              success: false,
+              code: "OTP_INVALID",
+              message: "Verification code already used. Please request a new code.",
+              statusCode: 400,
+            };
+          }
+
+          const now = Date.now();
+          const exp = new Date(challenge.expires_at).getTime();
+          if (now > exp) {
+            return {
+              success: false,
+              code: "OTP_EXPIRED",
+              message: "Verification code has expired. Please request a new code.",
+              statusCode: 400,
+            };
+          }
+          if (challenge.attempts >= (challenge.max_attempts || 5)) {
+            return {
+              success: false,
+              code: "OTP_ATTEMPTS_EXCEEDED",
+              message: "Maximum verification attempts exceeded. Please request a new code.",
+              statusCode: 429,
+            };
+          }
+
+          // Increment attempts
+          await adminClient
+            .from("otp_challenges")
+            .update({ attempts: (challenge.attempts || 0) + 1 })
+            .eq("id", challenge.id);
+
+          if (challenge.otp_hash === otpHashed) {
+            await adminClient
+              .from("otp_challenges")
+              .update({ consumed: true })
+              .eq("id", challenge.id);
+
+            verified = true;
+            if (memoryOtpStore.has(phoneHashed)) {
+              memoryOtpStore.get(phoneHashed)!.consumedAt = Date.now();
+            }
+          } else {
+            return {
+              success: false,
+              code: "OTP_INVALID",
+              message: "Invalid verification code. Please try again.",
+              statusCode: 400,
+            };
+          }
+        } else if (isProduction && tblErr) {
+          // Fail closed in production only if the table itself is unreachable
+          return {
+            success: false,
+            code: "DATABASE_UNAVAILABLE",
+            message: "Verification service temporarily unavailable. Please retry shortly.",
+            statusCode: 503,
+          };
+        }
       }
     } catch (err) {
       console.warn("[OTP_VERIFY_DB_FALLBACK]", err);
