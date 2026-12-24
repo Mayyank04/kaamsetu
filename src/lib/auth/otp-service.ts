@@ -944,8 +944,8 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
       isSandbox: true,
       sandboxCode: otpCode,
       challengeToken,
-      retryAfterSeconds: 45,
-      nextAllowedAt: new Date(Date.now() + 45000).toISOString(),
+      retryAfterSeconds: 60,
+      nextAllowedAt: new Date(Date.now() + 60000).toISOString(),
       statusCode: 200,
     };
   }

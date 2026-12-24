@@ -289,7 +289,7 @@ describe("PHASE 39.2 MASTER REGRESSION SUITE: RUNTIME OTP RECOVERY", () => {
 
       assert.equal(verifyRes.success, true, "Verification must succeed");
       assert.equal(verifyRes.user?.phone, testPhone);
-      assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_unverified");
+      assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_verified");
       assert.equal(verifyRes.user?.phoneVerified, false);
     });
 

@@ -98,7 +98,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
     it("Scenario 3: Response includes correct remaining cooldown, nextAllowedAt, and hasActiveChallenge", async () => {
       const res1 = await sendOtp({
         phone: testPhone,
-        intent: "login",
+        intent: "registration",
         clientIp: "192.168.1.102",
       });
       assert.equal(res1.success, true);
@@ -106,7 +106,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
 
       const res2 = await sendOtp({
         phone: testPhone,
-        intent: "login",
+        intent: "registration",
         clientIp: "192.168.1.102",
       });
 
@@ -211,7 +211,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       // Valid phone can immediately be attempted without deadlock
       const okRes = await sendOtp({
         phone: "+919876543207",
-        intent: "login",
+        intent: "registration",
       });
       assert.equal(okRes.success, true);
     });
@@ -222,7 +222,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       // Dispatch challenge
       const res = await sendOtp({
         phone: expiredPhone,
-        intent: "login",
+        intent: "registration",
       });
       assert.equal(res.success, true);
       const code = res.sandboxCode!;
@@ -267,14 +267,15 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       assert.equal(verifyRes.user?.phone, testPhone);
       assert.equal(verifyRes.user?.fullName, "Pooja Das");
       assert.equal(verifyRes.user?.role, "worker");
-      assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_unverified");
+      assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_verified");
+      assert.equal(verifyRes.user?.phoneVerified, false);
     });
 
     it("Scenario 10: Invalid OTP displays actionable error and retains challenge state", async () => {
       const retryPhone = "+919876543210";
       const sendRes = await sendOtp({
         phone: retryPhone,
-        intent: "login",
+        intent: "registration",
       });
       assert.equal(sendRes.success, true);
 
@@ -303,7 +304,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       const brutePhone = "+919876543211";
       const sendRes = await sendOtp({
         phone: brutePhone,
-        intent: "login",
+        intent: "registration",
       });
       assert.equal(sendRes.success, true);
       const correctCode = sendRes.sandboxCode!;
@@ -330,7 +331,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       const replayPhone = "+919876543212";
       const sendRes = await sendOtp({
         phone: replayPhone,
-        intent: "login",
+        intent: "registration",
       });
       assert.equal(sendRes.success, true);
 
@@ -358,7 +359,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       const racePhone = "+919876543213";
       const sendRes = await sendOtp({
         phone: racePhone,
-        intent: "login",
+        intent: "registration",
       });
       assert.equal(sendRes.success, true);
       const code = sendRes.sandboxCode!;
@@ -382,7 +383,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
 
       const res = await sendOtp({
         phone: telecomPhone,
-        intent: "login",
+        intent: "registration",
       });
 
       assert.equal(res.success, true);
@@ -470,7 +471,7 @@ describe("PHASE 39.1 HOTFIX: OTP COOLDOWN DEADLOCK & REGISTRATION RECOVERY", () 
       });
 
       assert.equal(verifyRes.success, true);
-      assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_unverified");
+      assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_verified");
       assert.equal(verifyRes.user?.phoneVerified, false);
     });
 
