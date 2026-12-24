@@ -103,8 +103,11 @@ export default function FindProfessionalsPage() {
     { label: "Shillong Urban", value: "Shillong" },
   ];
 
-  // Fetch or filter workers directly from backend API (never fabricate results on error)
-  const fetchWorkers = React.useCallback(async () => {
+  const requestSeqRef = React.useRef(0);
+
+  // Fetch or filter workers directly from backend API (never fabricate results on error, cancel stale requests)
+  const fetchWorkers = React.useCallback(async (signal?: AbortSignal) => {
+    const seq = ++requestSeqRef.current;
     setIsLoading(true);
     setFetchError(null);
     try {
@@ -117,12 +120,14 @@ export default function FindProfessionalsPage() {
       if (minExperience > 0) params.set("minExp", String(minExperience));
       if (availabilityFilter !== "all") params.set("availability", availabilityFilter);
 
-      const res = await fetch(`/api/workers?${params.toString()}`);
+      const res = await fetch(`/api/workers?${params.toString()}`, { signal });
+      if (seq !== requestSeqRef.current) return;
       if (!res.ok) {
         throw new Error(`Directory search returned HTTP ${res.status}. Please try again.`);
       }
 
       const json = await res.json();
+      if (seq !== requestSeqRef.current) return;
       if (!json.data || !Array.isArray(json.data)) {
         throw new Error("Directory returned an unexpected response.");
       }
@@ -171,6 +176,8 @@ export default function FindProfessionalsPage() {
 
       setWorkers(mapped);
     } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== requestSeqRef.current) return;
       // Never show fabricated professionals as search results when the API fails
       setWorkers([]);
       setFetchError(
@@ -179,7 +186,9 @@ export default function FindProfessionalsPage() {
           : "Unable to load professionals right now. Check your connection and try again."
       );
     } finally {
-      setIsLoading(false);
+      if (seq === requestSeqRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [searchQuery, selectedCategory, selectedSubcategory, selectedCity, phoneFilter, minExperience, availabilityFilter, sortBy]);
 
@@ -195,12 +204,16 @@ export default function FindProfessionalsPage() {
     if (initialCity) setSelectedCity(initialCity);
   }, []);
 
-  // Debounced search trigger
+  // Debounced search trigger with AbortController to discard stale out-of-order responses
   React.useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetchWorkers();
+      fetchWorkers(controller.signal);
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [fetchWorkers]);
 
   // Active Category details

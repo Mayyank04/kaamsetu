@@ -18,6 +18,31 @@ import { getRateLimitHmacSecret } from "@/lib/security/rate-limiter";
 
 export const DEMO_ACCOUNT_COOKIE = "kaamsetu_demo_account";
 export const DEMO_PROFILE_COOKIE = "kaamsetu_demo_profile";
+export const DEMO_APPLICATIONS_COOKIE = "kaamsetu_demo_apps";
+
+export interface DemoOpportunityApplicationRecord {
+  id: string;
+  opportunity_id: string;
+  user_id: string;
+  worker_profile_id: string | null;
+  applicant_name: string;
+  note: string | null;
+  status: "applied" | "shortlisted" | "withdrawn";
+  age_eligible_confirmed: boolean;
+  worker_consent_given: boolean;
+  applied_at: string;
+}
+
+export interface DemoAbuseReportRecord {
+  id: string;
+  reporter_user_id: string;
+  target_type: string;
+  target_id: string;
+  reason: string;
+  details: string | null;
+  status: "submitted";
+  created_at: string;
+}
 
 export interface DemoAccountRecord {
   id: string;
@@ -81,6 +106,8 @@ interface PersistedDemoData {
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
   bookings: Record<string, Booking>;
   consumedProofJtis: Record<string, number>;
+  opportunityApplications: Record<string, DemoOpportunityApplicationRecord>;
+  abuseReports: Record<string, DemoAbuseReportRecord>;
 }
 
 const STORE_FILE_PATH = path.join(os.tmpdir(), "kaamsetu-isolated-demo-store.json");
@@ -166,6 +193,8 @@ function createEmptyStore(): PersistedDemoData {
     workerProfiles: {},
     bookings: {},
     consumedProofJtis: {},
+    opportunityApplications: {},
+    abuseReports: {},
   };
 }
 
@@ -181,6 +210,8 @@ function getMemoryContainer(): PersistedDemoData {
           workerProfiles: parsed.workerProfiles || {},
           bookings: parsed.bookings || {},
           consumedProofJtis: parsed.consumedProofJtis || {},
+          opportunityApplications: parsed.opportunityApplications || {},
+          abuseReports: parsed.abuseReports || {},
         };
       } catch {
         g.__kaamsetu_isolated_demo_store = createEmptyStore();
@@ -373,6 +404,37 @@ export const localDemoStore = {
     const store = getMemoryContainer();
     store.consumedProofJtis[jti] = expSec;
     flushToDisk(store);
+  },
+
+  findOpportunityApplication(userId: string, opportunityId: string): DemoOpportunityApplicationRecord | null {
+    const store = getMemoryContainer();
+    for (const app of Object.values(store.opportunityApplications)) {
+      if (app.user_id === userId && app.opportunity_id === opportunityId && app.status !== "withdrawn") {
+        return app;
+      }
+    }
+    return null;
+  },
+
+  saveOpportunityApplication(app: DemoOpportunityApplicationRecord): DemoOpportunityApplicationRecord {
+    const store = getMemoryContainer();
+    store.opportunityApplications[app.id] = app;
+    flushToDisk(store);
+    return app;
+  },
+
+  listUserOpportunityApplications(userId: string): DemoOpportunityApplicationRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.opportunityApplications)
+      .filter((a) => a.user_id === userId)
+      .sort((a, b) => Date.parse(b.applied_at) - Date.parse(a.applied_at));
+  },
+
+  saveAbuseReport(report: DemoAbuseReportRecord): DemoAbuseReportRecord {
+    const store = getMemoryContainer();
+    store.abuseReports[report.id] = report;
+    flushToDisk(store);
+    return report;
   },
 
   reset(): void {

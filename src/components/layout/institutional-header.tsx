@@ -82,7 +82,7 @@ export function InstitutionalHeader() {
 
   const primaryNavLinks = React.useMemo(() => {
     const base = [
-      { href: "/", label: t.header?.home || "Home" },
+      { href: "/find-work", label: "Find Work" },
       { href: "/find-professionals", label: t.header?.findProfessionals || "Find Professionals" },
       { href: "/translate", label: "Translator" },
       { href: "/how-it-works", label: t.header?.howItWorks || "How It Works" },

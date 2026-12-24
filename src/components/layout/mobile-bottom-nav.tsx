@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Search, Languages, LayoutDashboard, UserCheck } from "lucide-react";
+import { Home, Briefcase, Search, Languages, LayoutDashboard, UserCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/use-auth";
 import { useTranslation } from "@/lib/i18n/i18n-context";
@@ -37,6 +37,12 @@ export function MobileBottomNav() {
       active: pathname === "/",
     },
     {
+      href: "/find-work",
+      label: "Work",
+      icon: Briefcase,
+      active: pathname.startsWith("/find-work"),
+    },
+    {
       href: "/find-professionals",
       label: "Find",
       icon: Search,
@@ -67,7 +73,7 @@ export function MobileBottomNav() {
       aria-label="Mobile Primary Navigation"
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-forest/15 safe-area-bottom"
     >
-      <div className="grid grid-cols-4 h-16">
+      <div className="grid grid-cols-5 h-16">
         {items.map((item) => {
           const Icon = item.icon;
           return (
