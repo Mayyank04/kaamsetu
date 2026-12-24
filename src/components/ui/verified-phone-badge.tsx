@@ -35,7 +35,7 @@ export function VerifiedPhoneBadge({
   }
 
   const isReal = status === "sms_verified";
-  const isSandbox = status === "sandbox_verified";
+  const isSandbox = status === "sandbox_verified" || status === "sandbox_unverified";
 
   if (!isReal && !isSandbox) {
     return null;

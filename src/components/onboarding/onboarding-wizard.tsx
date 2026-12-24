@@ -311,6 +311,7 @@ export function OnboardingWizard() {
 
   // User clicks "Verify Phone Number" inside the modal
   const handleSendAuthOtp = async () => {
+    if (authPhoneState === "sending_otp" || authPhoneState === "verifying_otp") return;
     setAuthError(null);
     setAuthPhoneError(null);
     setAuthOtpError(null);
@@ -343,8 +344,9 @@ export function OnboardingWizard() {
       // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
       if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
         setAuthNormalizedPhone(phoneCheck.e164);
-        setAuthIsSandbox(data.isSandbox !== false);
-        setAuthSandboxCode(data.sandboxCode || "123456");
+        const serverSandbox = data.isSandbox === true;
+        setAuthIsSandbox(serverSandbox);
+        setAuthSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
         if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
           setAuthResendCooldown(data.retryAfterSeconds);
         }
@@ -361,8 +363,9 @@ export function OnboardingWizard() {
       }
 
       setAuthNormalizedPhone(phoneCheck.e164);
-      setAuthIsSandbox(data.isSandbox !== false);
-      setAuthSandboxCode(data.sandboxCode || "123456");
+      const serverSandbox = data.isSandbox === true;
+      setAuthIsSandbox(serverSandbox);
+      setAuthSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
       setAuthResendCooldown(data.retryAfterSeconds || 45);
       setAuthPhoneState("otp_sent");
       setAuthOtp("");
@@ -909,6 +912,12 @@ export function OnboardingWizard() {
                           onChange={(e) => {
                             setAuthPhone(e.target.value);
                             setAuthPhoneError(null);
+                            if (authPhoneState === "otp_sent") {
+                              setAuthPhoneState("idle");
+                              setAuthOtp("");
+                              setAuthOtpError(null);
+                              setAuthVerificationProof(null);
+                            }
                           }}
                           placeholder="98765 43210"
                           maxLength={14}
@@ -968,24 +977,32 @@ export function OnboardingWizard() {
                           <ShieldCheck className="w-4 h-4 text-forest" />
                           <span>Verify your phone number</span>
                         </div>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-xs border border-amber-300">
-                          <FlaskConical className="w-3 h-3 text-amber-700" />
-                          <span>Sandbox testing mode</span>
-                        </span>
+                        {authIsSandbox ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-xs border border-amber-300">
+                            <FlaskConical className="w-3 h-3 text-amber-700" />
+                            <span>Sandbox testing mode</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-xs border border-emerald-200">
+                            <ShieldCheck className="w-3 h-3 text-emerald-700" />
+                            <span>SMS verification</span>
+                          </span>
+                        )}
                       </div>
 
                       <p className="text-[11px] text-charcoal-muted leading-tight">
-                        Enter the 6-digit verification code sent to{" "}
-                        <span className="font-mono font-semibold text-charcoal">{authNormalizedPhone || authPhone}</span>.
+                        {authIsSandbox
+                          ? <>Enter the 6-digit test code for <span className="font-mono font-semibold text-charcoal">{authNormalizedPhone || authPhone}</span>.</>
+                          : <>Enter the 6-digit SMS verification code sent to <span className="font-mono font-semibold text-charcoal">{authNormalizedPhone || authPhone}</span>.</>}
                       </p>
 
-                      {/* Sandbox Testing Code Callout */}
-                      {authIsSandbox && (
+                      {/* Sandbox Testing Code Callout (only shown when server explicitly returned a sandboxCode) */}
+                      {authIsSandbox && authSandboxCode && (
                         <div className="flex items-center justify-between p-2 rounded-xs bg-amber-50 border border-amber-200 text-xs text-amber-950">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[11px] font-medium">Test verification code:</span>
                             <span className="font-mono font-bold text-forest text-sm tracking-wider">
-                              {authSandboxCode || "123456"}
+                              {authSandboxCode}
                             </span>
                           </div>
                           <button

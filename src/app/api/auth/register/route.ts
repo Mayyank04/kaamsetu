@@ -17,11 +17,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { directRegistrationSchema } from "@/schemas/auth.schema";
 import { validatePasswordStrength } from "@/lib/auth/password";
-import { signSessionToken, consumePhoneVerificationProof } from "@/lib/auth/otp-service";
+import { signSessionToken, consumePhoneVerificationProofAsync } from "@/lib/auth/otp-service";
 import { validateIndianMobile } from "@/lib/utilities/phone";
-import { checkRegistrationRateLimit } from "@/lib/security/auth-rate-limiter";
+import { checkPersistentRegistrationRateLimit } from "@/lib/security/auth-rate-limiter";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isConfigured, env } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  hashDemoPassword,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 import { AppRole } from "@/types/database.types";
 import * as crypto from "crypto";
 
@@ -36,7 +42,7 @@ export async function POST(request: NextRequest) {
     const forwardedFor = request.headers.get("x-forwarded-for");
     const clientIp = forwardedFor ? forwardedFor.split(",")[0].trim() : "127.0.0.1";
 
-    const rateCheck = checkRegistrationRateLimit(clientIp);
+    const rateCheck = await checkPersistentRegistrationRateLimit(clientIp);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -123,8 +129,8 @@ export async function POST(request: NextRequest) {
     const legacyClean10 = indianCheck.valid ? indianCheck.clean10 : normalizedPhone;
     const optionalEmail = data.email ? data.email.toLowerCase().trim() : null;
 
-    // 4b. Cryptographically verify server-issued OTP proof (never trust client booleans)
-    const proofResult = consumePhoneVerificationProof(data.verificationProof, normalizedPhone);
+    // 4b. Cryptographically verify server-issued OTP proof (atomic & serverless-safe)
+    const proofResult = await consumePhoneVerificationProofAsync(data.verificationProof, normalizedPhone);
     if (!proofResult.valid) {
       return NextResponse.json(
         {
@@ -149,19 +155,37 @@ export async function POST(request: NextRequest) {
       .slice(0, 16)}@phone.kaamsetu.internal`;
 
     const nowIso = new Date().toISOString();
-    let userId: string;
+    const isStrictLiveProduction =
+      process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+    let userId: string = "";
+    let usedLocalDemoFallback = false;
 
     // 5. Database & Supabase Auth Execution
     if (isConfigured.supabase) {
       const adminClient = createAdminClient();
 
-      // Preliminary Schema Readiness Probe
+      // Preliminary Schema & Connectivity Readiness Probe
       const { error: schemaProbeErr } = await adminClient
         .from("profiles")
         .select("id")
         .limit(0);
 
-      if (schemaProbeErr) {
+      if (schemaProbeErr && isNetworkOrConnectivityError(schemaProbeErr)) {
+        if (isStrictLiveProduction) {
+          console.error(`[REGISTER_DB_UNREACHABLE] Supabase unreachable in live production (Correlation: ${correlationId})`);
+          return NextResponse.json(
+            {
+              success: false,
+              code: "DATABASE_UNAVAILABLE",
+              message: "Account registration database is temporarily unavailable. Please try again shortly.",
+              correlationId,
+            },
+            { status: 503 }
+          );
+        }
+        // In local development or isolated demo mode, fall back to isolated local demo persistence
+        usedLocalDemoFallback = true;
+      } else if (schemaProbeErr) {
         const isMissingTable =
           schemaProbeErr.code === "PGRST205" ||
           schemaProbeErr.message?.toLowerCase().includes("schema cache") ||
@@ -184,6 +208,8 @@ export async function POST(request: NextRequest) {
           );
         }
       }
+
+      if (!usedLocalDemoFallback) {
 
       // Check for duplicate phone across canonical E.164 and legacy 10-digit representations
       const { data: existingPhone, error: phoneLookupErr } = await adminClient
@@ -443,9 +469,12 @@ export async function POST(request: NextRequest) {
           console.warn("[REGISTER_CONTRACTOR_SCAFFOLD_WARNING]", contractorErr);
         }
       }
-    } else {
+      }
+    }
+
+    if (!isConfigured.supabase || usedLocalDemoFallback) {
       // Production without Supabase configuration must fail closed
-      if (process.env.NODE_ENV === "production") {
+      if (isStrictLiveProduction || !isDemoPersistenceAllowed()) {
         return NextResponse.json(
           {
             success: false,
@@ -457,9 +486,9 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Offline unit test / development mock fallback with duplicate enforcement
+      // Isolated local/demo persistence with strict phone & email uniqueness and scrypt password hashing
       const phoneKey = `phone:${normalizedPhone}`;
-      if (localFallbackAccounts.has(phoneKey)) {
+      if (localFallbackAccounts.has(phoneKey) || localDemoStore.findAccountByPhone(normalizedPhone)) {
         return NextResponse.json(
           {
             success: false,
@@ -470,7 +499,7 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
-      if (optionalEmail && localFallbackAccounts.has(optionalEmail)) {
+      if (optionalEmail && (localFallbackAccounts.has(optionalEmail) || localDemoStore.findAccountByEmail(optionalEmail))) {
         return NextResponse.json(
           {
             success: false,
@@ -483,21 +512,27 @@ export async function POST(request: NextRequest) {
       }
 
       userId = crypto.randomUUID();
-      const mockRecord = {
+      const passwordHash = hashDemoPassword(data.password);
+      const demoRecord = {
         id: userId,
         email: optionalEmail,
         email_verified: false,
         full_name: data.fullName,
         phone: normalizedPhone,
         role: assignedRole,
-        account_status: "active",
+        password_hash: passwordHash,
+        account_status: "active" as const,
         phone_verification_status: phoneStatus,
         verification_method: verifiedMethod,
         phone_verified: isPhoneVerified,
+        is_demo_account: true,
+        created_at: nowIso,
+        updated_at: nowIso,
       };
-      localFallbackAccounts.set(phoneKey, mockRecord);
+      localDemoStore.saveAccount(demoRecord);
+      localFallbackAccounts.set(phoneKey, demoRecord);
       if (optionalEmail) {
-        localFallbackAccounts.set(optionalEmail, mockRecord);
+        localFallbackAccounts.set(optionalEmail, demoRecord);
       }
     }
 
@@ -549,9 +584,12 @@ export async function POST(request: NextRequest) {
     );
 
     // 8. Set secure HttpOnly session cookie across root path
+    const isSecureOrigin =
+      process.env.NODE_ENV === "production" &&
+      (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
     response.cookies.set("kaamsetu_session", sessionToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isSecureOrigin,
       sameSite: "lax",
       maxAge: 60 * 60 * 24 * 14, // 14 days
       path: "/",

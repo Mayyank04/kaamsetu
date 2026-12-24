@@ -5,6 +5,11 @@ import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
 import { requireAuthenticatedUser, AuthError } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 import { z } from "zod";
 
 const statusTransitionSchema = z.object({
@@ -39,7 +44,14 @@ export async function PATCH(
 
     const targetStatus = normalizeStatus(status);
 
-    // In production with live Supabase, enforce strict participant ownership and lifecycle
+    let bookingRecord: {
+      customer_id: string;
+      status: string;
+      worker_user_id?: string | null;
+      worker_profile_id?: string | null;
+    } | null = null;
+
+    // Resolve booking from Supabase or isolated local demo store
     if (isConfigured.supabase) {
       const supabase = await createServerSupabaseClient();
       const { data: booking, error: fetchErr } = await supabase
@@ -51,59 +63,91 @@ export async function PATCH(
         .eq("id", id)
         .single();
 
-      if (fetchErr || !booking) {
-        return NextResponse.json(
-          { success: false, message: "Booking record not found." },
-          { status: 404 }
-        );
+      if (!fetchErr && booking) {
+        bookingRecord = {
+          customer_id: booking.customer_id,
+          status: booking.status,
+          worker_user_id: booking.worker_profile?.user_id || null,
+          worker_profile_id: booking.worker_profile_id,
+        };
+      } else if (isDemoPersistenceAllowed() && (!booking || isNetworkOrConnectivityError(fetchErr))) {
+        const localBk = localDemoStore.getBookingById(id);
+        if (localBk) {
+          const localWp = localDemoStore.findWorkerProfileBySlugOrId(localBk.worker_profile_id);
+          bookingRecord = {
+            customer_id: localBk.customer_id,
+            status: localBk.status,
+            worker_user_id: localWp?.user_id || null,
+            worker_profile_id: localBk.worker_profile_id,
+          };
+        }
       }
-
-      const isCustomer = booking.customer_id === user.id;
-      const isAssignedWorker = booking.worker_profile?.user_id === user.id;
-
-      if (!isCustomer && !isAssignedWorker && user.role !== "admin") {
-        throw new AuthError("Forbidden: You are not an authorized participant for this booking.", 403);
+    } else if (isDemoPersistenceAllowed()) {
+      const localBk = localDemoStore.getBookingById(id);
+      if (localBk) {
+        const localWp = localDemoStore.findWorkerProfileBySlugOrId(localBk.worker_profile_id);
+        bookingRecord = {
+          customer_id: localBk.customer_id,
+          status: localBk.status,
+          worker_user_id: localWp?.user_id || null,
+          worker_profile_id: localBk.worker_profile_id,
+        };
       }
+    }
 
-      const currentStatus = booking.status as BookingStatus;
+    if (!bookingRecord) {
+      return NextResponse.json(
+        { success: false, message: "Booking record not found." },
+        { status: 404 }
+      );
+    }
 
-      // Prevent modifications to terminal states
-      if (currentStatus === "completed") {
-        return NextResponse.json(
-          { success: false, message: "Completed bookings cannot be modified or reopened." },
-          { status: 400 }
-        );
-      }
+    const isCustomer = bookingRecord.customer_id === user.id;
+    const isAssignedWorker =
+      bookingRecord.worker_user_id === user.id ||
+      (Boolean(user.workerProfileId) && bookingRecord.worker_profile_id === user.workerProfileId);
 
-      if (currentStatus === "cancelled") {
-        return NextResponse.json(
-          { success: false, message: "Cancelled bookings cannot be reopened. Please submit a new booking request." },
-          { status: 400 }
-        );
-      }
+    if (!isCustomer && !isAssignedWorker && user.role !== "admin") {
+      throw new AuthError("Forbidden: You are not an authorized participant for this booking.", 403);
+    }
 
-      // Enforce role-based lifecycle transitions
-      if (targetStatus === "confirmed" && !isAssignedWorker && user.role !== "admin") {
-        return NextResponse.json(
-          { success: false, message: "Only the assigned worker can accept this booking." },
-          { status: 403 }
-        );
-      }
+    const currentStatus = bookingRecord.status as BookingStatus;
 
-      if (targetStatus === "in_progress" && !isAssignedWorker && user.role !== "admin") {
-        return NextResponse.json(
-          { success: false, message: "Only the assigned worker can mark work in progress." },
-          { status: 403 }
-        );
-      }
+    // Prevent modifications to terminal states
+    if (currentStatus === "completed") {
+      return NextResponse.json(
+        { success: false, message: "Completed bookings cannot be modified or reopened." },
+        { status: 400 }
+      );
+    }
 
-      // Customer can confirm completion or cancel
-      if (targetStatus === "completed" && !isAssignedWorker && !isCustomer && user.role !== "admin") {
-        return NextResponse.json(
-          { success: false, message: "Only booking participants can finalize completion." },
-          { status: 403 }
-        );
-      }
+    if (currentStatus === "cancelled") {
+      return NextResponse.json(
+        { success: false, message: "Cancelled bookings cannot be reopened. Please submit a new booking request." },
+        { status: 400 }
+      );
+    }
+
+    // Enforce role-based lifecycle transitions
+    if (targetStatus === "confirmed" && !isAssignedWorker && user.role !== "admin") {
+      return NextResponse.json(
+        { success: false, message: "Only the assigned worker can accept this booking." },
+        { status: 403 }
+      );
+    }
+
+    if (targetStatus === "in_progress" && !isAssignedWorker && user.role !== "admin") {
+      return NextResponse.json(
+        { success: false, message: "Only the assigned worker can mark work in progress." },
+        { status: 403 }
+      );
+    }
+
+    if (targetStatus === "completed" && !isAssignedWorker && !isCustomer && user.role !== "admin") {
+      return NextResponse.json(
+        { success: false, message: "Only booking participants can finalize completion." },
+        { status: 403 }
+      );
     }
 
     const updated = await updateBookingStatus(

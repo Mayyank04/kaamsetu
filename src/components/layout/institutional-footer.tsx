@@ -62,13 +62,13 @@ export function InstitutionalFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/explore" className="hover:text-sand transition-colors">
-                  Sovereign QR Credential Check
+                <Link href="/find-professionals" className="hover:text-sand transition-colors">
+                  Find Professionals
                 </Link>
               </li>
               <li>
                 <Link href="/explore" className="hover:text-sand transition-colors">
-                  32 National Trade Classifications
+                  Browse Trade Categories
                 </Link>
               </li>
             </ul>

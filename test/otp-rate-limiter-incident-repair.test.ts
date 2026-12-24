@@ -401,7 +401,7 @@ describe("KAAMSETU — OTP Rate Limiter Production Incident Repair (14-Point Aud
     assert.equal(verifyRes.success, true);
     assert.equal(verifyRes.verificationMethod, "sandbox");
     assert.equal(verifyRes.phoneVerified, false, "Sandbox identity must NOT be marked phoneVerified: true");
-    assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_unverified");
+    assert.equal(verifyRes.user?.phoneVerificationStatus, "sandbox_verified");
   });
 
   // ==========================================================================

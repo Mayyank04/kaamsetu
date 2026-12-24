@@ -48,7 +48,10 @@ export async function GET() {
   const hasHmacSecret = Boolean(
     process.env.RATE_LIMIT_HMAC_SECRET && process.env.RATE_LIMIT_HMAC_SECRET.length >= 32
   );
-  const mode = process.env.AUTH_VERIFICATION_MODE || "production";
+  const mode = process.env.PHONE_OTP_MODE || process.env.AUTH_VERIFICATION_MODE || "sms";
+  const deploymentEnv =
+    process.env.KAAMSETU_DEPLOYMENT_ENV ||
+    (process.env.NODE_ENV === "production" ? "production" : "local");
 
   checks.push({
     name: "supabase_url",
@@ -79,8 +82,54 @@ export async function GET() {
         operational: false,
         code: "CONFIG_INCOMPLETE",
         message: "Supabase server credentials are not fully configured in the environment.",
+        deploymentEnv,
         mode,
         checks,
+        missingTables,
+        missingColumns,
+        missingRpcs,
+        timestamp: new Date().toISOString(),
+      },
+      { status: 503 }
+    );
+  }
+
+  // Fast connectivity probe (3s timeout) to prevent hanging when remote Supabase host is paused/unreachable
+  try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/$/, "");
+    const probeRes = await fetch(`${supabaseUrl}/rest/v1/`, {
+      method: "GET",
+      headers: {
+        apikey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
+        Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY!}`,
+      },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!probeRes.ok && probeRes.status >= 500) {
+      throw new Error(`PostgREST returned HTTP ${probeRes.status}`);
+    }
+  } catch (probeErr: unknown) {
+    return NextResponse.json(
+      {
+        status: "DEGRADED",
+        operational: false,
+        code: "DATABASE_CONNECTION_ERROR",
+        message:
+          "Supabase database host is unreachable (DNS failure, paused project, or network timeout). Verify your Supabase project status and NEXT_PUBLIC_SUPABASE_URL.",
+        details: probeErr instanceof Error ? probeErr.message : String(probeErr),
+        deploymentEnv,
+        mode,
+        checks: [
+          ...checks,
+          {
+            name: "supabase_connectivity",
+            type: "config",
+            available: false,
+            status: "ERROR",
+            failureCategory: "DATABASE_CONNECTION_ERROR",
+            details: probeErr instanceof Error ? probeErr.message : String(probeErr),
+          },
+        ],
         missingTables,
         missingColumns,
         missingRpcs,

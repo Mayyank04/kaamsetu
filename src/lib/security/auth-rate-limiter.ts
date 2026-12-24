@@ -5,6 +5,8 @@
  */
 
 import * as crypto from "crypto";
+import { checkRateLimit, hashRateLimitKey } from "@/lib/security/rate-limiter";
+import { isConfigured } from "@/lib/env";
 
 interface RateLimitRecord {
   count: number;
@@ -173,4 +175,64 @@ export function checkRegistrationRateLimit(ipAddress: string): RateLimitCheckRes
   });
 
   return { allowed: true, remainingAttempts: MAX_REGISTRATIONS - 1 };
+}
+
+/**
+ * Serverless-persistent registration rate limiter backed by PostgreSQL RPC when available,
+ * falling back cleanly to sliding-window memory limiter in local/demo environments.
+ */
+export async function checkPersistentRegistrationRateLimit(
+  ipAddress: string
+): Promise<RateLimitCheckResult> {
+  const localCheck = checkRegistrationRateLimit(ipAddress);
+  if (!localCheck.allowed) return localCheck;
+
+  if (isConfigured.supabase && process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo") {
+    try {
+      const key = hashRateLimitKey("register:ip", ipAddress);
+      const dbRes = await checkRateLimit(key, 10, 3600, 3600);
+      if (!dbRes.allowed) {
+        return {
+          allowed: false,
+          remainingAttempts: 0,
+          retryAfterSeconds: dbRes.remainingSeconds || 3600,
+          reason: dbRes.reason || "Registration limit reached for this network. Please retry later.",
+        };
+      }
+    } catch {
+      // Fail safely without leaking raw IP or crashing
+    }
+  }
+
+  return localCheck;
+}
+
+/**
+ * Serverless-persistent login rate limiter backed by PostgreSQL RPC in production.
+ */
+export async function checkPersistentLoginRateLimit(
+  identifier: string,
+  ipAddress: string
+): Promise<RateLimitCheckResult> {
+  const localCheck = checkLoginRateLimit(identifier, ipAddress);
+  if (!localCheck.allowed) return localCheck;
+
+  if (isConfigured.supabase && process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo") {
+    try {
+      const key = hashRateLimitKey("login:attempt", `${ipAddress}:${identifier.toLowerCase().trim()}`);
+      const dbRes = await checkRateLimit(key, 10, 900, 900);
+      if (!dbRes.allowed) {
+        return {
+          allowed: false,
+          remainingAttempts: 0,
+          retryAfterSeconds: dbRes.remainingSeconds || 900,
+          reason: dbRes.reason || "Too many login attempts. Please retry later.",
+        };
+      }
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  return localCheck;
 }

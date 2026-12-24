@@ -4,6 +4,7 @@ import { handleApiError, createSuccessResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { OnboardingService } from "@/server/services/onboarding.service";
+import { isIsolatedDemoEnvironment } from "@/lib/env";
 
 export async function POST(request: NextRequest) {
   try {
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
       message,
       registryId: savedRecord.registryId,
       slug: savedRecord.slug,
-      isDemo: false,
+      isDemo: isIsolatedDemoEnvironment(),
     });
   } catch (error) {
     return handleApiError(error);

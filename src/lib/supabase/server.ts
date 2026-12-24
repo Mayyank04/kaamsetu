@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { env } from "@/lib/env";
+import { resilientSupabaseFetch } from "@/lib/supabase/resilient-fetch";
 
 /**
  * Creates a server-side Supabase client for Server Components,
@@ -16,6 +17,7 @@ export async function createServerSupabaseClient() {
       env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-kaamsetu.supabase.co",
       env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key",
       {
+        global: { fetch: resilientSupabaseFetch },
         cookies: {
           getAll() {
             return [];
@@ -30,6 +32,7 @@ export async function createServerSupabaseClient() {
     env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-kaamsetu.supabase.co",
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key",
     {
+      global: { fetch: resilientSupabaseFetch },
       cookies: {
         getAll() {
           return cookieStore.getAll();

@@ -9,8 +9,9 @@ import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorizati
 import { calculateKaamScore } from "@/lib/scoring/kaamscore";
 import { signCredentialPayload, CanonicalCredentialPayload } from "@/lib/crypto/credential-signer";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { AuthorizationError, DatabaseError } from "@/lib/errors/app-error";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 
 export class OnboardingService {
   /**
@@ -125,6 +126,8 @@ export class OnboardingService {
     };
 
     // 5. Database Persistence whenever Supabase is configured
+    const isStrictLiveProduction =
+      process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
     if (isConfigured.supabase) {
       try {
         const supabase = createAdminClient();
@@ -135,8 +138,8 @@ export class OnboardingService {
           .eq("is_active", true);
 
         if (occErr) {
-          if (process.env.NODE_ENV !== "production") {
-            console.warn("[OnboardingService] Supabase occupations query bypassed in non-production:", occErr.message);
+          if (!isStrictLiveProduction) {
+            console.warn("[OnboardingService] Supabase occupations query bypassed in local/demo mode:", occErr.message);
           } else {
             throw new DatabaseError(`Failed to query occupations: ${occErr.message}`);
           }
@@ -156,7 +159,7 @@ export class OnboardingService {
             data.category.toLowerCase().includes(o.slug)
           ) || validOccupations[0];
 
-        if (!matchedOcc && process.env.NODE_ENV === "production") {
+        if (!matchedOcc && isStrictLiveProduction) {
           throw new DatabaseError("No active occupation category found.");
         }
 
@@ -221,8 +224,8 @@ export class OnboardingService {
           }
 
           if (updateErr) {
-            if (process.env.NODE_ENV !== "production") {
-              console.warn("[OnboardingService] Worker profile update error in non-production:", updateErr.message);
+            if (!isStrictLiveProduction) {
+              console.warn("[OnboardingService] Worker profile update error in local/demo mode:", updateErr.message);
             } else {
               throw new DatabaseError(`Worker profile update error: ${updateErr.message}`);
             }
@@ -259,8 +262,8 @@ export class OnboardingService {
           }
 
           if (insertErr || !inserted) {
-            if (process.env.NODE_ENV !== "production") {
-              console.warn("[OnboardingService] Database persistence failed in non-production (fallback to local mock ID):", insertErr?.message);
+            if (!isStrictLiveProduction) {
+              console.warn("[OnboardingService] Database persistence bypassed in local/demo mode:", insertErr?.message);
               targetWorkerProfileId = `wp-local-${Date.now()}`;
             } else {
               throw new DatabaseError(`Database persistence failed: ${insertErr?.message}`);
@@ -354,13 +357,62 @@ export class OnboardingService {
       }
     } catch (err: unknown) {
       if (err instanceof DatabaseError || err instanceof AuthorizationError) throw err;
-      if (process.env.NODE_ENV !== "production") {
-        console.warn("[OnboardingService] Non-production database exception bypassed:", err);
+      if (!isStrictLiveProduction) {
+        console.warn("[OnboardingService] Local/demo database exception bypassed");
       } else {
         throw new DatabaseError(err instanceof Error ? err.message : "Database error during onboarding profile persistence.");
       }
     }
   }
+
+    // In local dev / isolated demo mode, persist the profile locally so it survives page refreshes,
+    // respects unpublished privacy, and appears in directory search when published.
+    if (isDemoPersistenceAllowed()) {
+      const existingAcc = localDemoStore.findAccountById(user.id);
+      const categorySlug = (data.category || "other")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      localDemoStore.saveWorkerProfile({
+        id: savedRecord.id,
+        user_id: user.id,
+        registry_id: savedRecord.registryId,
+        slug: savedRecord.slug,
+        full_name: savedRecord.fullName,
+        occupation: savedRecord.occupation,
+        category: savedRecord.category,
+        category_slug: categorySlug,
+        headline: savedRecord.headline,
+        bio: savedRecord.bio,
+        years_experience: savedRecord.yearsExperience ?? 0,
+        daily_rate_min: savedRecord.dailyRateEstimate.min,
+        daily_rate_max: savedRecord.dailyRateEstimate.max,
+        city: savedRecord.city,
+        state: savedRecord.state,
+        district: savedRecord.district,
+        locality: savedRecord.locality,
+        pincode: savedRecord.pincode || "781001",
+        languages: savedRecord.languages || ["Hindi"],
+        skills: savedRecord.skills || [],
+        equipment_handled: savedRecord.equipmentHandled || [],
+        kaamscore: savedRecord.kaamScore.totalScore,
+        kaamscore_level: savedRecord.kaamScore.level,
+        is_published: savedRecord.isPublished,
+        availability_status: "available",
+        phone_verification_status: existingAcc?.phone_verification_status || "sandbox_verified",
+        is_dispatch_eligible: savedRecord.isDispatchEligible,
+        profile_type: savedRecord.profileType || "service_professional",
+        business_name: savedRecord.businessName || null,
+        vendor_type: savedRecord.vendorType || null,
+        stall_type: savedRecord.stallType || null,
+        operating_hours: savedRecord.operatingHours || null,
+        product_catalog: savedRecord.productCatalog || [],
+        delivery_available: savedRecord.deliveryAvailable,
+        contact_preference: savedRecord.contactPreference,
+        created_at: savedRecord.createdAt,
+        updated_at: savedRecord.createdAt,
+      });
+    }
 
     return savedRecord;
   }
