@@ -218,9 +218,10 @@ export function InstitutionalHeader() {
           {/* Accessibility: Text Size Toggle */}
           <button
             type="button"
+            aria-pressed={textSize === "large"}
             onClick={() => setTextSize(textSize === "normal" ? "large" : "normal")}
             className={cn(
-              "min-h-[40px] px-2 sm:px-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest",
+              "min-h-[44px] min-w-[44px] px-2 sm:px-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest",
               textSize === "large"
                 ? "border-forest bg-forest text-ivory"
                 : "border-forest/20 bg-card hover:bg-forest/5 text-forest"
@@ -236,7 +237,7 @@ export function InstitutionalHeader() {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="min-h-[40px] flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3 rounded-sm border border-forest/20 bg-card hover:bg-forest/5 text-xs text-forest font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                className="min-h-[44px] flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3 rounded-sm border border-forest/20 bg-card hover:bg-forest/5 text-xs text-forest font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
                 aria-label="Select vernacular language"
               >
                 <Globe className="w-4 h-4 text-forest/80 shrink-0" />

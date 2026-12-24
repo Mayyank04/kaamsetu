@@ -70,10 +70,18 @@ const notoTelugu = localFont({
   display: "swap",
 });
 
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_APP_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "https://www.kaamsetu.cv")
+).replace(/\/$/, "");
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "KAAMSETU | India's Skill Identity & Workforce Platform",
   description:
-    "Every skill deserves to be seen, even without a degree. Digital skill profiles, multilingual voice translation, and direct work discovery across India.",
+    "Your skills deserve more opportunities. Find work, connect with local professionals, and build a digital identity for your skills across India.",
   keywords: [
     "KAAMSETU",
     "Digital Skill Identity",
@@ -107,29 +115,28 @@ const rootJsonLd = {
   "@graph": [
     {
       "@type": "Organization",
-      "@id": "https://kaamsetu-neon.vercel.app/#organization",
+      "@id": `${SITE_URL}/#organization`,
       "name": "KAAMSETU",
       "alternateName": "कामसेतु",
-      "url": "https://kaamsetu-neon.vercel.app",
-      "logo": "https://kaamsetu-neon.vercel.app/icons/icon-512.svg",
+      "url": SITE_URL,
+      "logo": `${SITE_URL}/icons/icon-512.svg`,
       "description":
-        "Sovereign skill identity and workforce platform for skilled craftspersons and artisans across India.",
+        "Digital skill identity and work discovery platform for skilled craftspersons and artisans across India.",
     },
     {
       "@type": "WebSite",
-      "@id": "https://kaamsetu-neon.vercel.app/#website",
-      "url": "https://kaamsetu-neon.vercel.app",
+      "@id": `${SITE_URL}/#website`,
+      "url": SITE_URL,
       "name": "KAAMSETU",
       "description": "Every skill deserves to be seen, even without a degree.",
       "publisher": {
-        "@id": "https://kaamsetu-neon.vercel.app/#organization",
+        "@id": `${SITE_URL}/#organization`,
       },
       "potentialAction": {
         "@type": "SearchAction",
         "target": {
           "@type": "EntryPoint",
-          "urlTemplate":
-            "https://kaamsetu-neon.vercel.app/find-professionals?search={search_term_string}",
+          "urlTemplate": `${SITE_URL}/find-professionals?search={search_term_string}`,
         },
         "query-input": "required name=search_term_string",
       },
@@ -148,6 +155,12 @@ export default function RootLayout({
       className={`${plusJakarta.variable} ${notoDevanagari.variable} ${notoBengali.variable} ${notoTamil.variable} ${notoTelugu.variable}`}
     >
       <body className="min-h-screen flex flex-col bg-background text-foreground font-sans antialiased">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2.5 focus:rounded-sm focus:bg-forest focus:text-ivory focus:font-semibold focus:text-sm focus:shadow-sovereign-md"
+        >
+          Skip to main content
+        </a>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(rootJsonLd) }}
@@ -155,7 +168,9 @@ export default function RootLayout({
         <I18nProvider>
           <AuthProvider>
             <InstitutionalHeader />
-            <main className="flex-1 pb-20 md:pb-0">{children}</main>
+            <main id="main-content" tabIndex={-1} className="flex-1 pb-20 md:pb-0 focus:outline-none">
+              {children}
+            </main>
             <InstitutionalFooter />
             <MobileBottomNav />
             <Toaster />

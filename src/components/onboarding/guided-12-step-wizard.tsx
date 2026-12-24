@@ -300,7 +300,7 @@ export function Guided12StepWizard({
       locality: cityVillage.trim(),
       pincode: undefined,
       headline: `${yearsExperience} years experienced ${resolvedTradeName} in ${district}, ${state}`,
-      bio: toolsDescription.trim() || `${resolvedTradeName} specializing in verified craftsmanship across ${district}.`,
+      bio: toolsDescription.trim() || `${resolvedTradeName} offering skilled work across ${district}.`,
       skills: skills.length > 0 ? skills : [resolvedTradeName],
       equipmentHandled: toolsDescription.trim() ? [toolsDescription.trim()] : [],
       languages: [selectedLanguage || "en"],
@@ -308,6 +308,7 @@ export function Guided12StepWizard({
       dailyRateMax: 1200,
       hasVoiceAttestation: false,
       allowNonDispatchProfile: true,
+      isPublished: true,
     };
 
     onComplete(submission);
@@ -349,13 +350,20 @@ export function Guided12StepWizard({
 
       {/* Progress Header */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-charcoal-muted">
+        <div className="flex items-center justify-between text-xs text-charcoal-muted" aria-live="polite">
           <span className="font-bold uppercase tracking-wider text-forest">
             Step {currentStep} of 12: {stepTitles[currentStep - 1]}
           </span>
           <span className="font-mono text-[11px]">{Math.round((currentStep / 12) * 100)}% Complete</span>
         </div>
-        <div className="w-full bg-forest/10 h-2 rounded-full overflow-hidden">
+        <div
+          role="progressbar"
+          aria-valuenow={currentStep}
+          aria-valuemin={1}
+          aria-valuemax={12}
+          aria-label={`Onboarding progress: step ${currentStep} of 12`}
+          className="w-full bg-forest/10 h-2 rounded-full overflow-hidden"
+        >
           <div
             className="bg-forest h-full transition-all duration-300 rounded-full"
             style={{ width: `${(currentStep / 12) * 100}%` }}
@@ -387,7 +395,7 @@ export function Guided12StepWizard({
                       setLocale(lang.code);
                     }}
                     className={cn(
-                      "p-3 rounded-sm border text-left transition-all",
+                      "min-h-[48px] p-3 rounded-sm border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest",
                       isSelected
                         ? "bg-forest text-ivory border-forest font-bold shadow-xs"
                         : "bg-card text-charcoal border-forest/15 hover:border-forest/40"
