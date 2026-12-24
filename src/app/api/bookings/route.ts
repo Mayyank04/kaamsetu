@@ -3,7 +3,14 @@ import { BookingService } from "@/server/services/booking.service";
 import { handleApiError, createSuccessResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
-import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import {
+  DEMO_BOOKINGS_COOKIE,
+  isDemoPersistenceAllowed,
+  localDemoStore,
+  signDemoCookiePayload,
+  verifyDemoCookiePayload,
+} from "@/lib/demo/local-demo-store";
+import type { Booking } from "@/types/database.types";
 import { z } from "zod";
 
 const createBookingSchema = z.object({
@@ -100,10 +107,35 @@ export async function POST(request: NextRequest) {
       platform_commission_amount: 0.00,
     } as any);
 
-    return createSuccessResponse(booking, {
+    const response = createSuccessResponse(booking, {
       message: "Booking request transmitted to worker. 100% of payment goes directly to the professional with zero commission.",
       platformCommissionAmount: 0.00,
     });
+
+    // Mirror demo booking into signed HttpOnly cookie so serverless cold starts retain bookings
+    if (isDemoPersistenceAllowed() && booking) {
+      const existingCookie =
+        verifyDemoCookiePayload<Booking[]>(
+          "bookings",
+          request.cookies.get(DEMO_BOOKINGS_COOKIE)?.value
+        ) || [];
+      const merged = [booking as unknown as Booking, ...existingCookie.filter((b) => b.id !== (booking as any).id)].slice(0, 10);
+      const signed = signDemoCookiePayload("bookings", merged);
+      if (signed) {
+        const isSecureOrigin =
+          process.env.NODE_ENV === "production" &&
+          (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
+        response.cookies.set(DEMO_BOOKINGS_COOKIE, signed, {
+          httpOnly: true,
+          secure: isSecureOrigin,
+          sameSite: "lax",
+          maxAge: 60 * 60 * 24 * 14,
+          path: "/",
+        });
+      }
+    }
+
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

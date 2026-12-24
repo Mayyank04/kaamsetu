@@ -3,7 +3,15 @@ import { z } from "zod";
 import { requireWorker, requireOwnedWorkerProfile } from "@/lib/auth/server";
 import { handleApiError, createSuccessResponse, AuthorizationError, NotFoundError } from "@/lib/error/handler";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
+import {
+  DEMO_PROFILE_COOKIE,
+  DemoWorkerProfileRecord,
+  isDemoPersistenceAllowed,
+  localDemoStore,
+  signDemoCookiePayload,
+  verifyDemoCookiePayload,
+} from "@/lib/demo/local-demo-store";
 
 const createSkillSchema = z.object({
   worker_profile_id: z.string().optional(),
@@ -19,9 +27,65 @@ export async function POST(request: NextRequest) {
     const data = createSkillSchema.parse(json);
 
     const targetProfileId = data.worker_profile_id || user.workerProfileId;
+    const isStrictLiveProduction =
+      process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+
+    if (isDemoPersistenceAllowed()) {
+      let localWp =
+        (targetProfileId ? localDemoStore.findWorkerProfileBySlugOrId(targetProfileId) : null) ||
+        localDemoStore.findWorkerProfileByUserId(user.id);
+      if (!localWp) {
+        const cookieWp = verifyDemoCookiePayload<DemoWorkerProfileRecord>(
+          "profile",
+          request.cookies.get(DEMO_PROFILE_COOKIE)?.value
+        );
+        if (cookieWp && cookieWp.user_id === user.id) {
+          localWp = localDemoStore.saveWorkerProfile(cookieWp);
+        }
+      }
+      if (localWp) {
+        if (localWp.user_id !== user.id && user.role !== "admin") {
+          throw new AuthorizationError("You can only add skills to your own profile.");
+        }
+        const updatedSkills = localWp.skills.includes(data.name)
+          ? localWp.skills
+          : [...localWp.skills, data.name];
+        const updatedProfile = localDemoStore.saveWorkerProfile({
+          ...localWp,
+          skills: updatedSkills,
+          updated_at: new Date().toISOString(),
+        });
+        const res = createSuccessResponse(
+          {
+            id: `sk-${localWp.id}-${updatedSkills.length - 1}`,
+            name: data.name,
+            category: data.category,
+            isPrimary: false,
+            verificationType: "self_declared",
+            yearsPracticed: data.years_practiced,
+            declaredAt: new Date().toISOString().split("T")[0],
+          },
+          { message: "Self-declared skill saved to your profile.", isDemo: true }
+        );
+        const signed = signDemoCookiePayload("profile", updatedProfile);
+        if (signed) {
+          const isSecureOrigin =
+            process.env.NODE_ENV === "production" &&
+            (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
+          res.cookies.set(DEMO_PROFILE_COOKIE, signed, {
+            httpOnly: true,
+            secure: isSecureOrigin,
+            sameSite: "lax",
+            maxAge: 60 * 60 * 24 * 14,
+            path: "/",
+          });
+        }
+        return res;
+      }
+    }
 
     if (!isConfigured.supabase) {
-      if (process.env.NODE_ENV === "production") {
+      if (isStrictLiveProduction) {
         throw new Error("FATAL DATABASE CONFIGURATION: Supabase is unconfigured in production.");
       }
       return createSuccessResponse(

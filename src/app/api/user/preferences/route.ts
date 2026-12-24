@@ -1,7 +1,18 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getAuthenticatedSession } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
+
+const preferencesUpdateSchema = z.object({
+  preferred_language: z.string().trim().min(2).max(12).optional(),
+  preferred_translation_language: z.string().trim().min(2).max(12).optional(),
+  auto_detect_source: z.boolean().optional(),
+  show_original_by_default: z.boolean().optional(),
+  enable_voice_playback: z.boolean().optional(),
+  text_size: z.enum(["normal", "large"]).optional(),
+  high_contrast: z.boolean().optional(),
+});
 
 export async function GET() {
   try {
@@ -46,7 +57,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const raw = await req.json();
+    const parsed = preferencesUpdateSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: "Invalid preference payload." },
+        { status: 400 }
+      );
+    }
     const {
       preferred_language,
       preferred_translation_language,
@@ -55,7 +73,7 @@ export async function POST(req: Request) {
       enable_voice_playback,
       text_size,
       high_contrast,
-    } = body;
+    } = parsed.data;
     const { user } = await getAuthenticatedSession();
 
     if (!user) {
@@ -97,7 +115,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ success: true, saved: true });
-  } catch (err: any) {
-    return NextResponse.json({ success: true, saved: false, message: err.message });
+  } catch {
+    return NextResponse.json({ success: false, saved: false, message: "Unable to save preferences." }, { status: 400 });
   }
 }

@@ -19,6 +19,7 @@ import { getRateLimitHmacSecret } from "@/lib/security/rate-limiter";
 export const DEMO_ACCOUNT_COOKIE = "kaamsetu_demo_account";
 export const DEMO_PROFILE_COOKIE = "kaamsetu_demo_profile";
 export const DEMO_APPLICATIONS_COOKIE = "kaamsetu_demo_apps";
+export const DEMO_BOOKINGS_COOKIE = "kaamsetu_demo_bookings";
 
 export interface DemoOpportunityApplicationRecord {
   id: string;
