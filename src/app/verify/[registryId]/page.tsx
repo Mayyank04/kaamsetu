@@ -394,7 +394,10 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
             </Link>
           </Button>
 
-          <PrintCredentialButton />
+          <PrintCredentialButton
+            shareUrl={verificationUrl}
+            workerName={worker.fullName}
+          />
         </div>
 
         {/* Legal Trust Assurance Disclaimer */}

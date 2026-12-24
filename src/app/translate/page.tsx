@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function TranslatePage() {
   return (
     <div className="min-h-screen bg-ivory text-charcoal flex flex-col selection:bg-sand/30">
-      <main className="flex-1 container mx-auto px-4 py-6 sm:py-10 max-w-6xl space-y-6">
+      <div className="flex-1 container mx-auto px-4 py-6 sm:py-10 max-w-6xl space-y-6">
         {/* Breadcrumb Navigation */}
         <div className="flex items-center justify-between text-xs text-charcoal-muted">
           <div className="flex items-center gap-2">
@@ -72,14 +72,19 @@ export default function TranslatePage() {
           <div className="p-4 rounded-md bg-card border border-forest/15 shadow-2xs space-y-1.5">
             <div className="flex items-center gap-2 text-forest font-semibold text-xs">
               <Mic className="w-4 h-4 text-forest" />
-              <span>Voice Input & Meaning</span>
+              <span>Voice Input &amp; Meaning</span>
             </div>
             <p className="text-xs text-charcoal-muted leading-relaxed">
               Speak in your vernacular tongue with live editing and confirmation. Independent semantic English meaning ensures full contextual understanding.
             </p>
           </div>
         </div>
-      </main>
+
+        {/* Honest Automated Translation Disclosure */}
+        <p className="text-xs text-charcoal-muted bg-card border border-forest/10 rounded-sm px-4 py-3 leading-relaxed">
+          Note: Translations are generated automatically to help workers and customers communicate across Indian languages. They are not reviewed by a human translator; always confirm final wages, dates, and safety requirements directly.
+        </p>
+      </div>
     </div>
   );
 }

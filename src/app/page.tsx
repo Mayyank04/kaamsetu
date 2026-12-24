@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Mic,
   Search,
+  Briefcase,
   QrCode,
   ArrowRight,
   Wrench,
@@ -54,25 +55,26 @@ export default function HomePage() {
         <div className="container mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             <div className="lg:col-span-7 space-y-6">
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-forest leading-[1.14]">
-                {t.home?.heroTitle || "Every skill deserves to be seen, even without a degree."}
+              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-forest leading-[1.12] text-balance">
+                {t.home?.heroTitle || "Your skills deserve more opportunities."}
               </h1>
 
               <p className="text-base sm:text-lg text-charcoal-muted leading-relaxed max-w-2xl">
                 {t.home?.heroSubtitle ||
-                  "If you work as an electrician, carpenter, mason, plumber, weaver, or repair technician, KAAMSETU helps you record your craft in your own language, keep 100% of what you earn, and share a scannable skill profile with customers."}
+                  "Find work, connect with local professionals, and build a digital identity for your skills. Every skill deserves to be seen, even without a degree."}
               </p>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-2">
+              {/* Three clear primary entry paths */}
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-2">
                 <Button
                   variant="default"
                   size="lg"
                   asChild
-                  className="bg-forest hover:bg-forest-500 text-ivory min-h-[48px] px-7 text-base font-semibold"
+                  className="bg-forest hover:bg-forest-500 text-ivory min-h-[48px] px-6 text-sm sm:text-base font-semibold"
                 >
-                  <Link href="/onboarding">
-                    <Mic className="mr-2 h-5 w-5 text-sand" />
-                    {t.home?.createProfileBtn || "Create Your Skill Profile"}
+                  <Link href="/find-work">
+                    <Briefcase className="mr-2 h-4 w-4 text-sand" aria-hidden="true" />
+                    Find Work
                   </Link>
                 </Button>
 
@@ -80,11 +82,23 @@ export default function HomePage() {
                   variant="secondary"
                   size="lg"
                   asChild
-                  className="bg-sand/35 hover:bg-sand/55 text-forest border border-forest/20 min-h-[48px] px-7 text-base font-semibold"
+                  className="bg-sand/40 hover:bg-sand/60 text-forest border border-forest/20 min-h-[48px] px-6 text-sm sm:text-base font-semibold"
                 >
                   <Link href="/find-professionals">
-                    <Search className="mr-2 h-5 w-5 text-forest" />
-                    {t.home?.findCraftspersonBtn || "Find a Professional"}
+                    <Search className="mr-2 h-4 w-4 text-forest" aria-hidden="true" />
+                    {t.home?.findCraftspersonBtn || "Hire a Professional"}
+                  </Link>
+                </Button>
+
+                <Button
+                  variant="outline"
+                  size="lg"
+                  asChild
+                  className="border-forest/25 hover:bg-forest/5 text-forest min-h-[48px] px-6 text-sm sm:text-base font-semibold"
+                >
+                  <Link href="/onboarding">
+                    <Mic className="mr-2 h-4 w-4 text-forest" aria-hidden="true" />
+                    {t.home?.createProfileBtn || "Create My Skill Profile"}
                   </Link>
                 </Button>
               </div>

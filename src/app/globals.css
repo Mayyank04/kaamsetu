@@ -160,3 +160,25 @@
     scroll-behavior: auto !important;
   }
 }
+
+a {
+  text-underline-offset: 4px;
+}
+
+@media print {
+  header,
+  footer,
+  nav {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #171D1A !important;
+  }
+
+  .sovereign-print-area {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+}
