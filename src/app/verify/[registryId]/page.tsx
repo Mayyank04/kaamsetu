@@ -21,7 +21,14 @@ import { isConfigured } from "@/lib/env";
 import { generateQrDataUrl } from "@/lib/qr/generate";
 import { PrintCredentialButton } from "@/components/verify/print-button";
 import { verifyCredentialSignature, CanonicalCredentialPayload } from "@/lib/crypto/credential-signer";
-import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { cookies } from "next/headers";
+import {
+  DEMO_PROFILE_COOKIE,
+  DemoWorkerProfileRecord,
+  isDemoPersistenceAllowed,
+  localDemoStore,
+  verifyDemoCookiePayload,
+} from "@/lib/demo/local-demo-store";
 
 interface VerifyPageProps {
   params: Promise<{ registryId: string }>;
@@ -119,10 +126,25 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
     }
   }
 
-  // 2. Local / Isolated Demo Mode: Check locally persisted demo worker profiles first, then illustrative fixtures
+  // 2. Local / Isolated Demo Mode: Check locally persisted demo worker profiles first (plus signed cookie mirror)
   let isSandboxOrDemoCard = false;
   if (!worker && isDemoPersistenceAllowed()) {
-    const localWp = localDemoStore.findWorkerProfileBySlugOrId(registryId);
+    let localWp = localDemoStore.findWorkerProfileBySlugOrId(registryId);
+    if (!localWp) {
+      try {
+        const cookieStore = await cookies();
+        const cookieWp = verifyDemoCookiePayload<DemoWorkerProfileRecord>(
+          "profile",
+          cookieStore.get(DEMO_PROFILE_COOKIE)?.value
+        );
+        if (cookieWp && cookieWp.registry_id.toLowerCase() === registryId.toLowerCase()) {
+          localDemoStore.saveWorkerProfile(cookieWp);
+          localWp = cookieWp;
+        }
+      } catch {
+        // Non-request context
+      }
+    }
     if (localWp) {
       worker = {
         registryId: localWp.registry_id,

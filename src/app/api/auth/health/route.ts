@@ -9,7 +9,11 @@
 
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isConfigured } from "@/lib/env";
+import {
+  getDeploymentEnvironment,
+  isConfigured,
+  isSandboxOtpAllowed,
+} from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -48,10 +52,31 @@ export async function GET() {
   const hasHmacSecret = Boolean(
     process.env.RATE_LIMIT_HMAC_SECRET && process.env.RATE_LIMIT_HMAC_SECRET.length >= 32
   );
-  const mode = process.env.PHONE_OTP_MODE || process.env.AUTH_VERIFICATION_MODE || "sms";
-  const deploymentEnv =
-    process.env.KAAMSETU_DEPLOYMENT_ENV ||
-    (process.env.NODE_ENV === "production" ? "production" : "local");
+  const deploymentEnv = getDeploymentEnvironment();
+  const sandboxEligible = isSandboxOtpAllowed();
+  const otpProviderMode = sandboxEligible
+    ? "sandbox"
+    : process.env.PHONE_OTP_MODE || process.env.AUTH_VERIFICATION_MODE || "sms";
+  const mode = otpProviderMode;
+  const providerConfigured = sandboxEligible ? true : isConfigured.twilio;
+
+  const buildSanitizedDiagnostics = (params: {
+    databaseAvailable: boolean;
+    challengeStorageAvailable: boolean;
+    rateLimiterAvailable: boolean;
+    authReady: boolean;
+  }) => ({
+    deploymentEnv,
+    deploymentPurpose: deploymentEnv,
+    mode,
+    otpProviderMode,
+    providerConfigured,
+    databaseAvailable: params.databaseAvailable,
+    challengeStorageAvailable: params.challengeStorageAvailable,
+    rateLimiterAvailable: params.rateLimiterAvailable,
+    sandboxEligible,
+    authReady: params.authReady,
+  });
 
   checks.push({
     name: "supabase_url",
@@ -76,21 +101,28 @@ export async function GET() {
   });
 
   if (!isConfigured.supabase || !hasServiceKey) {
+    const demoReady = deploymentEnv !== "production" && sandboxEligible && hasHmacSecret;
     return NextResponse.json(
       {
-        status: "DEGRADED",
-        operational: false,
-        code: "CONFIG_INCOMPLETE",
-        message: "Supabase server credentials are not fully configured in the environment.",
-        deploymentEnv,
-        mode,
+        status: demoReady ? "DEMO_OPERATIONAL" : "DEGRADED",
+        operational: demoReady,
+        code: demoReady ? "DEMO_SANDBOX_READY" : "CONFIG_INCOMPLETE",
+        message: demoReady
+          ? "Isolated demonstration authentication is operational via signed stateless sandbox storage."
+          : "Supabase server credentials are not fully configured in the environment.",
+        ...buildSanitizedDiagnostics({
+          databaseAvailable: false,
+          challengeStorageAvailable: demoReady,
+          rateLimiterAvailable: demoReady,
+          authReady: demoReady,
+        }),
         checks,
         missingTables,
         missingColumns,
         missingRpcs,
         timestamp: new Date().toISOString(),
       },
-      { status: 503 }
+      { status: demoReady ? 200 : 503 }
     );
   }
 
@@ -109,16 +141,22 @@ export async function GET() {
       throw new Error(`PostgREST returned HTTP ${probeRes.status}`);
     }
   } catch (probeErr: unknown) {
+    const demoReady = deploymentEnv === "demo" && sandboxEligible && hasHmacSecret;
     return NextResponse.json(
       {
-        status: "DEGRADED",
-        operational: false,
-        code: "DATABASE_CONNECTION_ERROR",
-        message:
-          "Supabase database host is unreachable (DNS failure, paused project, or network timeout). Verify your Supabase project status and NEXT_PUBLIC_SUPABASE_URL.",
+        status: demoReady ? "DEMO_OPERATIONAL" : "DEGRADED",
+        operational: demoReady,
+        code: demoReady ? "DEMO_SANDBOX_READY" : "DATABASE_CONNECTION_ERROR",
+        message: demoReady
+          ? "Isolated demonstration authentication is operational (remote database unavailable; using isolated demo storage)."
+          : "Supabase database host is unreachable (DNS failure, paused project, or network timeout). Verify your Supabase project status and NEXT_PUBLIC_SUPABASE_URL.",
         details: probeErr instanceof Error ? probeErr.message : String(probeErr),
-        deploymentEnv,
-        mode,
+        ...buildSanitizedDiagnostics({
+          databaseAvailable: false,
+          challengeStorageAvailable: demoReady,
+          rateLimiterAvailable: demoReady,
+          authReady: demoReady,
+        }),
         checks: [
           ...checks,
           {
@@ -135,7 +173,7 @@ export async function GET() {
         missingRpcs,
         timestamp: new Date().toISOString(),
       },
-      { status: 503 }
+      { status: demoReady ? 200 : 503 }
     );
   }
 
@@ -283,7 +321,12 @@ export async function GET() {
             "Database schema migration required: required tables, columns, or procedures are missing from Supabase. Please apply migration 20261118000001_phase40_root_cause_master_schema.sql in the Supabase Dashboard SQL Editor.",
           action: "EXECUTE_MIGRATION",
           migration: "supabase/migrations/20261118000001_phase40_root_cause_master_schema.sql",
-          mode,
+          ...buildSanitizedDiagnostics({
+            databaseAvailable: true,
+            challengeStorageAvailable: false,
+            rateLimiterAvailable: rateStatusOk && rateIncOk,
+            authReady: false,
+          }),
           missingTables,
           missingColumns,
           missingRpcs,
@@ -294,18 +337,28 @@ export async function GET() {
       );
     }
 
+    const fullyReady = providerConfigured && hasHmacSecret;
     return NextResponse.json(
       {
-        status: "OPERATIONAL",
-        operational: true,
-        mode,
+        status: fullyReady ? "OPERATIONAL" : "DEGRADED",
+        operational: fullyReady,
+        code: fullyReady ? "OK" : "SMS_GATEWAY_UNAVAILABLE",
+        message: fullyReady
+          ? "Authentication service is operational."
+          : "Database schema is healthy, but live SMS provider credentials are not configured.",
+        ...buildSanitizedDiagnostics({
+          databaseAvailable: true,
+          challengeStorageAvailable: true,
+          rateLimiterAvailable: true,
+          authReady: fullyReady,
+        }),
         checks,
         missingTables: [],
         missingColumns: [],
         missingRpcs: [],
         timestamp: new Date().toISOString(),
       },
-      { status: 200 }
+      { status: fullyReady ? 200 : 503 }
     );
   } catch (err: unknown) {
     return NextResponse.json(
@@ -315,7 +368,12 @@ export async function GET() {
         code: "DATABASE_CONNECTION_ERROR",
         message: "Failed to establish communication with Supabase database.",
         details: err instanceof Error ? err.message : String(err),
-        mode,
+        ...buildSanitizedDiagnostics({
+          databaseAvailable: false,
+          challengeStorageAvailable: false,
+          rateLimiterAvailable: false,
+          authReady: false,
+        }),
         checks,
         missingTables,
         missingColumns,

@@ -24,8 +24,11 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isConfigured, env, isIsolatedDemoEnvironment } from "@/lib/env";
 import {
+  DEMO_ACCOUNT_COOKIE,
+  DemoAccountRecord,
   isDemoPersistenceAllowed,
   isNetworkOrConnectivityError,
+  verifyDemoCookiePayload,
   verifyDemoPassword,
   localDemoStore,
 } from "@/lib/demo/local-demo-store";
@@ -342,6 +345,26 @@ export async function POST(request: NextRequest) {
           ) {
             matchedAccount = account;
             break;
+          }
+        }
+      }
+
+      // Serverless cold-start demo recovery: hydrate from HMAC-signed HttpOnly cookie ONLY in local/demo mode
+      if (!matchedAccount && isDemoPersistenceAllowed()) {
+        const cookieToken = request.cookies.get(DEMO_ACCOUNT_COOKIE)?.value;
+        const cookieAcc = verifyDemoCookiePayload<DemoAccountRecord>("account", cookieToken);
+        if (cookieAcc) {
+          const normPhone = !cleanIdentifier.includes("@") ? normalizePhoneNumber(cleanIdentifier) : null;
+          const matchesPhone =
+            Boolean(normPhone?.valid) &&
+            (cookieAcc.phone === normPhone!.e164 ||
+              cookieAcc.phone.replace(/\D/g, "").slice(-10) === normPhone!.clean10);
+          const matchesEmail =
+            Boolean(cookieAcc.email) &&
+            cookieAcc.email!.toLowerCase() === cleanIdentifier.toLowerCase();
+          if (matchesPhone || matchesEmail) {
+            matchedAccount = cookieAcc;
+            localDemoStore.saveAccount(cookieAcc);
           }
         }
       }

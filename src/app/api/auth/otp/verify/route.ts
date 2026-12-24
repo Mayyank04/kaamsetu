@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { otpVerificationSchema } from "@/schemas/auth.schema";
-import { verifyOtp } from "@/lib/auth/otp-service";
+import { verifyOtp, DEMO_OTP_CHALLENGE_COOKIE } from "@/lib/auth/otp-service";
 import { INVALID_PHONE_MESSAGE } from "@/lib/utilities/phone";
+import { isSandboxOtpAllowed } from "@/lib/env";
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,6 +36,10 @@ export async function POST(request: NextRequest) {
 
     const data = parseResult.data;
 
+    const challengeToken = isSandboxOtpAllowed()
+      ? request.cookies.get(DEMO_OTP_CHALLENGE_COOKIE)?.value
+      : undefined;
+
     const result = await verifyOtp({
       phone: data.phone,
       otp: data.otp,
@@ -42,6 +47,7 @@ export async function POST(request: NextRequest) {
       fullName: data.fullName,
       intent: data.intent,
       deferAccountCreation: data.deferAccountCreation,
+      challengeToken,
       termsAccepted: data.termsAccepted,
       privacyAccepted: data.privacyAccepted,
       termsVersion: data.termsVersion,
@@ -66,11 +72,33 @@ export async function POST(request: NextRequest) {
       }
     );
 
+    const isSecureOrigin =
+      process.env.NODE_ENV === "production" &&
+      (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
+
+    // Rotate or clear stateless serverless sandbox challenge cookie
+    if (isSandboxOtpAllowed()) {
+      if (result.clearChallengeToken || result.success) {
+        response.cookies.set(DEMO_OTP_CHALLENGE_COOKIE, "", {
+          httpOnly: true,
+          secure: isSecureOrigin,
+          sameSite: "lax",
+          maxAge: 0,
+          path: "/",
+        });
+      } else if (result.updatedChallengeToken) {
+        response.cookies.set(DEMO_OTP_CHALLENGE_COOKIE, result.updatedChallengeToken, {
+          httpOnly: true,
+          secure: isSecureOrigin,
+          sameSite: "lax",
+          maxAge: 300,
+          path: "/",
+        });
+      }
+    }
+
     // Set secure HTTP-only session cookie if verified
     if (result.success && result.sessionToken && !data.deferAccountCreation) {
-      const isSecureOrigin =
-        process.env.NODE_ENV === "production" &&
-        (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
       response.cookies.set("kaamsetu_session", result.sessionToken, {
         httpOnly: true,
         secure: isSecureOrigin,

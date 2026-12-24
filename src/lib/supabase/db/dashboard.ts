@@ -2,8 +2,31 @@ import { WorkerDashboardData } from "@/types/dashboard";
 import { isConfigured } from "@/lib/env";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { FEATURED_PROFESSIONALS } from "@/lib/data/professionals";
-import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { cookies } from "next/headers";
+import {
+  DEMO_PROFILE_COOKIE,
+  DemoWorkerProfileRecord,
+  isDemoPersistenceAllowed,
+  localDemoStore,
+  verifyDemoCookiePayload,
+} from "@/lib/demo/local-demo-store";
 import { getAuthenticatedSession } from "@/lib/auth/server";
+
+async function hydrateDemoProfileFromCookie(): Promise<DemoWorkerProfileRecord | null> {
+  if (!isDemoPersistenceAllowed()) return null;
+  try {
+    const cookieStore = await cookies();
+    const raw = cookieStore.get(DEMO_PROFILE_COOKIE)?.value;
+    const parsed = verifyDemoCookiePayload<DemoWorkerProfileRecord>("profile", raw);
+    if (parsed) {
+      localDemoStore.saveWorkerProfile(parsed);
+      return parsed;
+    }
+  } catch {
+    // Non-request context
+  }
+  return null;
+}
 
 export async function getWorkerDashboardData(
   targetSlug?: string
@@ -280,9 +303,20 @@ export async function getWorkerDashboardData(
 
   let matchedFeaturedSlug = false;
   if (targetSlug) {
-    // Check locally persisted demo worker profiles first (respecting unpublished privacy!)
+    // Check locally persisted demo worker profiles first (including signed cookie mirror for serverless cold starts)
     if (isDemoPersistenceAllowed()) {
-      const localWp = localDemoStore.findWorkerProfileBySlugOrId(targetSlug);
+      let localWp = localDemoStore.findWorkerProfileBySlugOrId(targetSlug);
+      if (!localWp) {
+        const cookieWp = await hydrateDemoProfileFromCookie();
+        if (
+          cookieWp &&
+          (cookieWp.slug.toLowerCase() === targetSlug.toLowerCase() ||
+            cookieWp.id.toLowerCase() === targetSlug.toLowerCase() ||
+            cookieWp.registry_id.toLowerCase() === targetSlug.toLowerCase())
+        ) {
+          localWp = cookieWp;
+        }
+      }
       if (localWp) {
         defaultDashboardData.profile = {
           ...defaultDashboardData.profile,
@@ -628,7 +662,13 @@ export async function getWorkerDashboardData(
 
     if (resolvedUserId) {
       if (isDemoPersistenceAllowed()) {
-        const localWp = localDemoStore.findWorkerProfileByUserId(resolvedUserId);
+        let localWp = localDemoStore.findWorkerProfileByUserId(resolvedUserId);
+        if (!localWp) {
+          const cookieWp = await hydrateDemoProfileFromCookie();
+          if (cookieWp && cookieWp.user_id === resolvedUserId) {
+            localWp = cookieWp;
+          }
+        }
         if (localWp) {
           return getWorkerDashboardData(localWp.slug);
         }

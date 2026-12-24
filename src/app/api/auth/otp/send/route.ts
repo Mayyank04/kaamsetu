@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { phoneAuthSchema } from "@/schemas/auth.schema";
-import { sendOtp } from "@/lib/auth/otp-service";
+import { sendOtp, DEMO_OTP_CHALLENGE_COOKIE } from "@/lib/auth/otp-service";
 import { INVALID_PHONE_MESSAGE } from "@/lib/utilities/phone";
 import { isSandboxOtpAllowed } from "@/lib/env";
 
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
 
     const sandboxPermitted = isSandboxOtpAllowed();
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         success: result.success,
         code: result.code,
@@ -91,6 +91,21 @@ export async function POST(request: NextRequest) {
           : undefined,
       }
     );
+
+    if (result.success && result.challengeToken && sandboxPermitted) {
+      const isSecureOrigin =
+        process.env.NODE_ENV === "production" &&
+        (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
+      response.cookies.set(DEMO_OTP_CHALLENGE_COOKIE, result.challengeToken, {
+        httpOnly: true,
+        secure: isSecureOrigin,
+        sameSite: "lax",
+        maxAge: 300,
+        path: "/",
+      });
+    }
+
+    return response;
   } catch (err: unknown) {
     console.error("[OTP_SEND_ROUTE_ERROR]", err);
     return NextResponse.json(

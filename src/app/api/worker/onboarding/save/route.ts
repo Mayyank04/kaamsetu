@@ -5,6 +5,12 @@ import { requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { OnboardingService } from "@/server/services/onboarding.service";
 import { isIsolatedDemoEnvironment } from "@/lib/env";
+import {
+  DEMO_PROFILE_COOKIE,
+  isDemoPersistenceAllowed,
+  localDemoStore,
+  signDemoCookiePayload,
+} from "@/lib/demo/local-demo-store";
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,12 +46,34 @@ export async function POST(request: NextRequest) {
       ? "Non-dispatch digital craft credential created successfully. Customer bookings are disabled for this location."
       : "Professional profile successfully created and saved.";
 
-    return createSuccessResponse(savedRecord, {
+    const response = createSuccessResponse(savedRecord, {
       message,
       registryId: savedRecord.registryId,
       slug: savedRecord.slug,
       isDemo: isIsolatedDemoEnvironment(),
     });
+
+    // Mirror demo profile into signed HttpOnly cookie so serverless cold starts retain profile across refreshes
+    if (isDemoPersistenceAllowed()) {
+      const localWp = localDemoStore.findWorkerProfileByUserId(user.id);
+      if (localWp) {
+        const signedProfile = signDemoCookiePayload("profile", localWp);
+        if (signedProfile) {
+          const isSecureOrigin =
+            process.env.NODE_ENV === "production" &&
+            (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
+          response.cookies.set(DEMO_PROFILE_COOKIE, signedProfile, {
+            httpOnly: true,
+            secure: isSecureOrigin,
+            sameSite: "lax",
+            maxAge: 60 * 60 * 24 * 14,
+            path: "/",
+          });
+        }
+      }
+    }
+
+    return response;
   } catch (error) {
     return handleApiError(error);
   }

@@ -23,10 +23,13 @@ import { checkPersistentRegistrationRateLimit } from "@/lib/security/auth-rate-l
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import {
+  DEMO_ACCOUNT_COOKIE,
+  DemoAccountRecord,
   isDemoPersistenceAllowed,
   isNetworkOrConnectivityError,
   hashDemoPassword,
   localDemoStore,
+  signDemoCookiePayload,
 } from "@/lib/demo/local-demo-store";
 import { AppRole } from "@/types/database.types";
 import * as crypto from "crypto";
@@ -159,6 +162,7 @@ export async function POST(request: NextRequest) {
       process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
     let userId: string = "";
     let usedLocalDemoFallback = false;
+    let demoAccountSnapshot: DemoAccountRecord | null = null;
 
     // 5. Database & Supabase Auth Execution
     if (isConfigured.supabase) {
@@ -530,6 +534,7 @@ export async function POST(request: NextRequest) {
         updated_at: nowIso,
       };
       localDemoStore.saveAccount(demoRecord);
+      demoAccountSnapshot = demoRecord;
       localFallbackAccounts.set(phoneKey, demoRecord);
       if (optionalEmail) {
         localFallbackAccounts.set(optionalEmail, demoRecord);
@@ -594,6 +599,20 @@ export async function POST(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 14, // 14 days
       path: "/",
     });
+
+    // Mirror isolated demo account in HMAC-signed HttpOnly cookie for Vercel serverless cold-start durability
+    if (demoAccountSnapshot && isDemoPersistenceAllowed()) {
+      const signedDemoAccount = signDemoCookiePayload("account", demoAccountSnapshot);
+      if (signedDemoAccount) {
+        response.cookies.set(DEMO_ACCOUNT_COOKIE, signedDemoAccount, {
+          httpOnly: true,
+          secure: isSecureOrigin,
+          sameSite: "lax",
+          maxAge: 60 * 60 * 24 * 14,
+          path: "/",
+        });
+      }
+    }
 
     return response;
   } catch (err: unknown) {

@@ -13,6 +13,11 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { AppRole, Booking, BookingStatus } from "@/types/database.types";
+import { getDeploymentEnvironment } from "@/lib/env";
+import { getRateLimitHmacSecret } from "@/lib/security/rate-limiter";
+
+export const DEMO_ACCOUNT_COOKIE = "kaamsetu_demo_account";
+export const DEMO_PROFILE_COOKIE = "kaamsetu_demo_profile";
 
 export interface DemoAccountRecord {
   id: string;
@@ -81,10 +86,49 @@ interface PersistedDemoData {
 const STORE_FILE_PATH = path.join(os.tmpdir(), "kaamsetu-isolated-demo-store.json");
 
 export function isDemoPersistenceAllowed(): boolean {
-  if (process.env.KAAMSETU_DEPLOYMENT_ENV === "demo") {
-    return true;
+  return getDeploymentEnvironment() !== "production";
+}
+
+/**
+ * Signs an isolated demonstration payload into an HMAC-SHA256 HttpOnly cookie value
+ * so Vercel serverless cold starts preserve synthetic demo state without touching live DB.
+ * Strictly returns null in live production.
+ */
+export function signDemoCookiePayload<T extends object>(namespace: string, payload: T): string | null {
+  if (!isDemoPersistenceAllowed()) return null;
+  try {
+    const secret = getRateLimitHmacSecret();
+    const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    const sig = crypto
+      .createHmac("sha256", secret)
+      .update(`demo-cookie:${namespace}:${encoded}`)
+      .digest("base64url");
+    return `${encoded}.${sig}`;
+  } catch {
+    return null;
   }
-  return process.env.NODE_ENV !== "production";
+}
+
+export function verifyDemoCookiePayload<T>(namespace: string, token?: string | null): T | null {
+  if (!isDemoPersistenceAllowed() || !token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [encoded, sig] = parts;
+    const secret = getRateLimitHmacSecret();
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(`demo-cookie:${namespace}:${encoded}`)
+      .digest("base64url");
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as T;
+  } catch {
+    return null;
+  }
 }
 
 export function isNetworkOrConnectivityError(err: unknown): boolean {

@@ -72,6 +72,7 @@ export interface SendOtpResponse {
   requiresDemoCode?: boolean;
   retryAfterSeconds?: number;
   nextAllowedAt?: string;
+  challengeToken?: string;
   statusCode?: number;
 }
 
@@ -82,6 +83,7 @@ export interface VerifyOtpRequest {
   fullName?: string;
   intent?: "registration" | "login";
   deferAccountCreation?: boolean;
+  challengeToken?: string;
   termsAccepted?: boolean;
   privacyAccepted?: boolean;
   termsVersion?: string;
@@ -112,6 +114,8 @@ export interface VerifyOtpResponse {
   sessionToken?: string;
   redirectUrl?: string;
   isSandbox?: boolean;
+  updatedChallengeToken?: string;
+  clearChallengeToken?: boolean;
   retryAfterSeconds?: number;
   statusCode?: number;
 }
@@ -189,6 +193,61 @@ export function maskPhoneNumber(cleanPhone: string): string {
     return `+91 ${last10.slice(0, 2)}****${last10.slice(6)}`;
   }
   return cleanPhone;
+}
+
+export const DEMO_OTP_CHALLENGE_COOKIE = "kaamsetu_demo_otp_challenge";
+
+interface SignedDemoOtpChallenge {
+  id: string;
+  phoneHash: string;
+  otpHash: string;
+  role: string;
+  fullName?: string;
+  intent: "registration" | "login";
+  attempts: number;
+  maxAttempts: number;
+  expiresAt: number;
+}
+
+/**
+ * Signs a stateless sandbox OTP challenge for Vercel serverless isolated demo deployments.
+ * Contains ONLY HMAC hashes (zero plaintext OTP) and is strictly rejected in live production.
+ */
+export function signDemoOtpChallengeToken(payload: SignedDemoOtpChallenge): string | undefined {
+  if (!isSandboxOtpAllowed()) return undefined;
+  try {
+    const secret = getRateLimitHmacSecret();
+    const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    const sig = crypto
+      .createHmac("sha256", secret)
+      .update(`demo-otp-challenge:${encoded}`)
+      .digest("base64url");
+    return `${encoded}.${sig}`;
+  } catch {
+    return undefined;
+  }
+}
+
+export function verifyDemoOtpChallengeToken(token?: string | null): SignedDemoOtpChallenge | null {
+  if (!isSandboxOtpAllowed() || !token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [encoded, sig] = parts;
+    const secret = getRateLimitHmacSecret();
+    const expected = crypto
+      .createHmac("sha256", secret)
+      .update(`demo-otp-challenge:${encoded}`)
+      .digest("base64url");
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SignedDemoOtpChallenge;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -843,9 +902,10 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
   }
 
   // Record in memory store for sandbox / offline / local / isolated demo environments
+  const challengeId = crypto.randomUUID();
   if (!isStrictLiveProduction) {
     memoryOtpStore.set(phoneHashed, {
-      id: crypto.randomUUID(),
+      id: challengeId,
       phoneHash: phoneHashed,
       otpHash: otpHashed,
       plainOtp: isSandbox ? otpCode : undefined,
@@ -863,6 +923,17 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
   // 1. SANDBOX VERIFICATION MODE (Local Dev & Isolated Demo Environment Only)
   // =========================================================================
   if (isSandbox) {
+    const challengeToken = signDemoOtpChallengeToken({
+      id: challengeId,
+      phoneHash: phoneHashed,
+      otpHash: otpHashed,
+      role: req.role || "worker",
+      fullName: req.fullName?.trim(),
+      intent: (intent as "registration" | "login") || "login",
+      attempts: 0,
+      maxAttempts: 5,
+      expiresAt: expiresAt.getTime(),
+    });
     return {
       success: true,
       challengeCreated: true,
@@ -872,6 +943,7 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         : `Sandbox verification code for ${maskPhoneNumber(formatted)} generated. No SMS will be sent.`,
       isSandbox: true,
       sandboxCode: otpCode,
+      challengeToken,
       retryAfterSeconds: 45,
       nextAllowedAt: new Date(Date.now() + 45000).toISOString(),
       statusCode: 200,
@@ -1157,6 +1229,59 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
     }
   }
 
+  // 2b. Serverless Demo Fallback: HMAC-signed HttpOnly challenge cookie (ONLY when sandbox is permitted)
+  // Handles Vercel cold starts where /otp/send and /otp/verify execute on different serverless instances.
+  let updatedChallengeToken: string | undefined;
+  let clearChallengeToken = false;
+  if (!verified && isSandbox && req.challengeToken) {
+    const signedChallenge = verifyDemoOtpChallengeToken(req.challengeToken);
+    if (signedChallenge && signedChallenge.phoneHash === phoneHashed) {
+      const now = Date.now();
+      if (now > signedChallenge.expiresAt) {
+        return {
+          success: false,
+          code: "OTP_EXPIRED",
+          message: "Verification code has expired. Please request a new code.",
+          clearChallengeToken: true,
+          statusCode: 400,
+        };
+      }
+      if (signedChallenge.attempts >= signedChallenge.maxAttempts) {
+        return {
+          success: false,
+          code: "OTP_ATTEMPTS_EXCEEDED",
+          message: "Maximum verification attempts exceeded. Please request a new code.",
+          clearChallengeToken: true,
+          statusCode: 429,
+        };
+      }
+      const nextAttempts = signedChallenge.attempts + 1;
+      const expectedBuf = Buffer.from(signedChallenge.otpHash, "utf8");
+      const actualBuf = Buffer.from(otpHashed, "utf8");
+      if (expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+        verified = true;
+        clearChallengeToken = true;
+        if (signedChallenge.role) resolvedRole = signedChallenge.role as AppRole;
+        if (signedChallenge.fullName) resolvedName = signedChallenge.fullName;
+      } else {
+        updatedChallengeToken = signDemoOtpChallengeToken({
+          ...signedChallenge,
+          attempts: nextAttempts,
+        });
+        if (nextAttempts >= signedChallenge.maxAttempts) {
+          return {
+            success: false,
+            code: "OTP_ATTEMPTS_EXCEEDED",
+            message: "Maximum verification attempts exceeded. Please request a new code.",
+            clearChallengeToken: true,
+            retryAfterSeconds: 900,
+            statusCode: 429,
+          };
+        }
+      }
+    }
+  }
+
   if (!verified) {
     // Record failed attempt for brute-force tracking
     const failResult = await recordFailedOtpAttempt(formatted);
@@ -1173,6 +1298,8 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
         ? failResult.reason ||
           "Maximum verification attempts exceeded. Please request a new code."
         : "Invalid verification code. Please check and try again.",
+      updatedChallengeToken: attemptsExceeded ? undefined : updatedChallengeToken,
+      clearChallengeToken: attemptsExceeded ? true : clearChallengeToken,
       retryAfterSeconds: attemptsExceeded
         ? failResult.remainingSeconds || 900
         : undefined,
@@ -1182,6 +1309,7 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
 
   // Clear brute force counters on success
   await clearFailedOtpAttempts(formatted);
+  clearChallengeToken = true;
 
   // Authoritative Profile & Account Resolution
   let userId: string = crypto.randomUUID();
@@ -1211,6 +1339,7 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
       phoneVerified,
       phoneVerificationStatus,
       verificationProof,
+      clearChallengeToken: true,
       isSandbox,
       statusCode: 200,
     };
@@ -1227,7 +1356,7 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
         .eq("phone", formatted)
         .maybeSingle();
 
-      if (queryErr && isProduction) {
+      if (queryErr && isStrictLiveProduction) {
         return {
           success: false,
           code: "DATABASE_UNAVAILABLE",
@@ -1236,7 +1365,11 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
         };
       }
 
-      const resolvedProfile = existingProfile || (!isProduction ? memoryProfileStore.get(formatted) : null);
+      const resolvedProfile =
+        existingProfile ||
+        (!isStrictLiveProduction
+          ? localDemoStore.findAccountByPhone(formatted) || memoryProfileStore.get(formatted)
+          : null);
 
       if (intent === "login") {
         if (!resolvedProfile) {

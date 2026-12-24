@@ -183,11 +183,23 @@ export function validateEnvironmentSafety(): void {
 /**
  * Explicitly distinguishes the three isolated operating environments:
  * - "local": Local development / automated tests (NODE_ENV !== "production")
- * - "demo": Isolated demonstration / staging deployment (KAAMSETU_DEPLOYMENT_ENV === "demo")
+ * - "demo": Isolated demonstration / preview deployment:
+ *     (a) KAAMSETU_DEPLOYMENT_ENV === "demo", OR
+ *     (b) Vercel Preview deployment (VERCEL_ENV === "preview") explicitly configured with sandbox mode
  * - "production": Live public production (strict fail-closed, no sandbox OTP ever)
  */
 export function getDeploymentEnvironment(): "local" | "demo" | "production" {
   if (process.env.KAAMSETU_DEPLOYMENT_ENV === "demo") {
+    return "demo";
+  }
+  if (process.env.KAAMSETU_DEPLOYMENT_ENV === "production") {
+    return "production";
+  }
+  if (
+    process.env.VERCEL_ENV === "preview" &&
+    (process.env.PHONE_OTP_MODE === "sandbox" ||
+      process.env.AUTH_VERIFICATION_MODE === "sandbox")
+  ) {
     return "demo";
   }
   if (process.env.NODE_ENV === "production") {
