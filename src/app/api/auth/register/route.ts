@@ -32,12 +32,16 @@ import {
   signDemoCookiePayload,
 } from "@/lib/demo/local-demo-store";
 import { AppRole } from "@/types/database.types";
+import { enforceSameOrigin } from "@/lib/security/origin-guard";
 import * as crypto from "crypto";
 
 // Isolated memory store strictly for offline/unit test execution
 const localFallbackAccounts = new Map<string, any>();
 
 export async function POST(request: NextRequest) {
+  const csrfBlocked = enforceSameOrigin(request);
+  if (csrfBlocked) return csrfBlocked;
+
   const correlationId = `reg-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
 
   try {

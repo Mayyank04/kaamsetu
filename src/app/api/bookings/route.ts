@@ -11,6 +11,7 @@ import {
   verifyDemoCookiePayload,
 } from "@/lib/demo/local-demo-store";
 import type { Booking } from "@/types/database.types";
+import { enforceSameOrigin } from "@/lib/security/origin-guard";
 import { z } from "zod";
 
 const createBookingSchema = z.object({
@@ -33,6 +34,9 @@ const createBookingSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfBlocked = enforceSameOrigin(request);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await requireAuthenticatedUser();
     const json = await request.json();
 

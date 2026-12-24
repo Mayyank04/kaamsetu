@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
 import { requireWorker, AuthError } from "@/lib/auth/server";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { enforceSameOrigin } from "@/lib/security/origin-guard";
 
 // Magic numbers validation for content verification
 function isValidImageContent(buffer: Buffer, mimeType: string): boolean {
-  if (buffer.length < 8) return false;
+  if (buffer.length < 12) return false;
 
   // JPEG magic number: FF D8 FF
   if (mimeType === "image/jpeg") {
@@ -43,6 +45,9 @@ function isValidImageContent(buffer: Buffer, mimeType: string): boolean {
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfBlocked = enforceSameOrigin(request);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await requireWorker();
 
     const formData = await request.formData();
@@ -93,8 +98,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Derive worker profile ID and verify ownership
-    const targetProfileId = requestedProfileId || user.workerProfileId || "w-pro-01";
+    // 4. Derive worker profile ID strictly from authenticated user (never fallback to sample ID)
+    const demoWp = isDemoPersistenceAllowed()
+      ? localDemoStore.findWorkerProfileByUserId(user.id)
+      : null;
+    const targetProfileId = requestedProfileId || user.workerProfileId || demoWp?.id;
+    if (!targetProfileId) {
+      return NextResponse.json(
+        { success: false, message: "Complete your worker profile before uploading portfolio photos." },
+        { status: 404 }
+      );
+    }
+
+    const isStrictLiveProduction =
+      process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
 
     if (!user.isDemo && isConfigured.supabase) {
       const supabase = await createServerSupabaseClient();
@@ -102,9 +119,12 @@ export async function POST(request: NextRequest) {
         .from("worker_profiles")
         .select("id, user_id")
         .eq("id", targetProfileId)
-        .single();
+        .maybeSingle();
 
-      if (!profileCheck || profileCheck.user_id !== user.id) {
+      if (profileCheck && profileCheck.user_id !== user.id) {
+        throw new AuthError("Forbidden: Cannot upload portfolio assets to another worker's identity.", 403);
+      }
+      if (!profileCheck && isStrictLiveProduction) {
         throw new AuthError("Forbidden: Cannot upload portfolio assets to another worker's identity.", 403);
       }
     }
@@ -120,39 +140,49 @@ export async function POST(request: NextRequest) {
 
     // 6. Production Mode: Upload to Supabase Storage
     if (isConfigured.supabase) {
-      const supabase = await createServerSupabaseClient();
+      try {
+        const supabase = await createServerSupabaseClient();
 
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from("portfolio-images")
-        .upload(storagePath, buffer, {
-          contentType: file.type,
-          upsert: false,
-        });
+        const { error: uploadError } = await supabase.storage
+          .from("portfolio-images")
+          .upload(storagePath, buffer, {
+            contentType: file.type,
+            upsert: false,
+          });
 
-      if (uploadError) {
-        console.error("Supabase Storage error:", uploadError);
-        return NextResponse.json(
-          { success: false, message: "Storage upload failed: " + uploadError.message },
-          { status: 500 }
-        );
+        if (!uploadError) {
+          const {
+            data: { publicUrl },
+          } = supabase.storage.from("portfolio-images").getPublicUrl(storagePath);
+
+          return createSuccessResponse({
+            publicUrl,
+            storagePath,
+            fileName: file.name,
+            fileSize: file.size,
+            storageBucket: "portfolio-images",
+            isDemo: false,
+          });
+        }
+        if (isStrictLiveProduction) {
+          console.error("[PORTFOLIO_UPLOAD_ERROR] Storage rejected upload");
+          return NextResponse.json(
+            { success: false, message: "Portfolio storage is temporarily unavailable." },
+            { status: 503 }
+          );
+        }
+      } catch {
+        if (isStrictLiveProduction) {
+          return NextResponse.json(
+            { success: false, message: "Portfolio storage is temporarily unavailable." },
+            { status: 503 }
+          );
+        }
       }
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from("portfolio-images").getPublicUrl(storagePath);
-
-      return createSuccessResponse({
-        publicUrl,
-        storagePath,
-        fileName: file.name,
-        fileSize: file.size,
-        storageBucket: "portfolio-images",
-        isDemo: false,
-      });
     }
 
-    // 7. Demo Mode: Local preview fallback strictly for non-production environments
-    if (process.env.NODE_ENV === "production") {
+    // 7. Demo Mode: Local preview fallback strictly for non-production / isolated demo environments
+    if (isStrictLiveProduction) {
       return NextResponse.json(
         { success: false, message: "Storage backend unavailable in production mode." },
         { status: 503 }

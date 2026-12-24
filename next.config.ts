@@ -46,7 +46,16 @@ const securityHeaders = [
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains; preload",
   },
-  // 7. XSS Protection legacy header
+  // 7. Cross-origin isolation & resource policies
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin",
+  },
+  {
+    key: "Cross-Origin-Resource-Policy",
+    value: "same-origin",
+  },
+  // 8. XSS Protection legacy header
   {
     key: "X-XSS-Protection",
     value: "1; mode=block",

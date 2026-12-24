@@ -12,6 +12,7 @@ import {
   signDemoCookiePayload,
   verifyDemoCookiePayload,
 } from "@/lib/demo/local-demo-store";
+import { enforceSameOrigin } from "@/lib/security/origin-guard";
 import {
   DEMO_WORK_OPPORTUNITIES,
   WorkOpportunityListing,
@@ -223,6 +224,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfBlocked = enforceSameOrigin(request);
+    if (csrfBlocked) return csrfBlocked;
+
     const user = await requireAuthenticatedUser();
     const json = await request.json();
     const parsed = applyOpportunitySchema.safeParse(json);

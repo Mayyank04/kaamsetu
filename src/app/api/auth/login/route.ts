@@ -35,10 +35,14 @@ import {
 import { AppRole } from "@/types/database.types";
 import { validateIndianMobile, normalizePhoneNumber } from "@/lib/utilities/phone";
 import { __getLocalFallbackAccounts } from "@/app/api/auth/register/route";
+import { enforceSameOrigin } from "@/lib/security/origin-guard";
 import { createClient } from "@supabase/supabase-js";
 import * as crypto from "crypto";
 
 export async function POST(request: NextRequest) {
+  const csrfBlocked = enforceSameOrigin(request);
+  if (csrfBlocked) return csrfBlocked;
+
   const correlationId = `login-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
 
   try {
