@@ -29,10 +29,12 @@ export default function LoginPage() {
 
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [serviceError, setServiceError] = React.useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    setServiceError(null);
 
     if (!identifier.trim()) {
       setErrorMessage("Please enter your email or mobile number.");
@@ -59,6 +61,10 @@ export default function LoginPage() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
+        if (response.status >= 500 || result.code === "DATABASE_UNAVAILABLE" || result.code === "SCHEMA_NOT_READY") {
+          setServiceError(result.message || "Sign-in service is temporarily unavailable. Please try again shortly.");
+          return;
+        }
         throw new Error(result.message || "Invalid credentials. Please try again.");
       }
 
@@ -71,7 +77,11 @@ export default function LoginPage() {
       router.push(destination);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Sign in failed.";
-      setErrorMessage(message);
+      if (message.toLowerCase().includes("fetch") || message.toLowerCase().includes("network")) {
+        setServiceError("Network connection interrupted. Please check your connection and try again.");
+      } else {
+        setErrorMessage(message);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -93,6 +103,14 @@ export default function LoginPage() {
             Sign in to view your skill card, manage bookings, or update your profile.
           </p>
         </div>
+
+        {/* Service Error Banner (distinct from wrong credentials) */}
+        {serviceError && (
+          <div role="alert" className="p-3.5 rounded-sm bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2.5 animate-in fade-in">
+            <AlertCircle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+            <div className="flex-1 text-[13px] leading-relaxed">{serviceError}</div>
+          </div>
+        )}
 
         {/* Global Error Banner */}
         {errorMessage && (

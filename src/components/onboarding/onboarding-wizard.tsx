@@ -55,6 +55,7 @@ const COUNTRY_CODES = [
 type Step = 1 | 2 | 3 | 4;
 
 const STORAGE_DRAFT_KEY = "kaamsetu_onboarding_draft";
+const STORAGE_PENDING_SUBMISSION_KEY = "kaamsetu_onboarding_pending_submission";
 
 export function OnboardingWizard() {
   const { user, isAuthenticated, refreshSession } = useAuth();
@@ -103,10 +104,11 @@ export function OnboardingWizard() {
   // "idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified"
   const [authPhoneState, setAuthPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
   const [authVerificationProof, setAuthVerificationProof] = React.useState<string | null>(null);
-  const [authIsSandbox, setAuthIsSandbox] = React.useState(true);
-  const [authSandboxCode, setAuthSandboxCode] = React.useState<string | null>("123456");
+  const [authIsSandbox, setAuthIsSandbox] = React.useState(false);
+  const [authSandboxCode, setAuthSandboxCode] = React.useState<string | null>(null);
   const [authOtp, setAuthOtp] = React.useState("");
   const [authPhoneError, setAuthPhoneError] = React.useState<string | null>(null);
+  const [authServiceError, setAuthServiceError] = React.useState<string | null>(null);
   const [authOtpError, setAuthOtpError] = React.useState<string | null>(null);
   const [authResendCooldown, setAuthResendCooldown] = React.useState(0);
   const [authCopiedOtp, setAuthCopiedOtp] = React.useState(false);
@@ -152,6 +154,15 @@ export function OnboardingWizard() {
           if (parsed.inputMode) setInputMode(parsed.inputMode);
           if (parsed.transcript) setTranscript(parsed.transcript);
           if (parsed.extractedProfile) setExtractedProfile(parsed.extractedProfile);
+          setDraftRestored(true);
+        }
+      }
+      const savedPending = localStorage.getItem(STORAGE_PENDING_SUBMISSION_KEY);
+      if (savedPending) {
+        const parsedPending = JSON.parse(savedPending) as ApprovedProfileSubmission;
+        if (parsedPending && parsedPending.fullName && parsedPending.occupation) {
+          setPendingSubmission(parsedPending);
+          setAuthFullName(parsedPending.fullName);
           setDraftRestored(true);
         }
       }
@@ -286,8 +297,13 @@ export function OnboardingWizard() {
     }
   };
 
-  // Step 3: Check auth before save, opening direct registration modal if unauthenticated
+  // Step 3: Check auth before save, persisting draft before opening registration modal if unauthenticated
   const handleApprove = async (approved: ApprovedProfileSubmission) => {
+    try {
+      localStorage.setItem(STORAGE_PENDING_SUBMISSION_KEY, JSON.stringify(approved));
+    } catch {
+      // Non-fatal storage error
+    }
     if (!isAuthenticated) {
       setPendingSubmission(approved);
       setAuthFullName(approved.fullName || "");
@@ -296,15 +312,19 @@ export function OnboardingWizard() {
     }
 
     await executeSave(approved);
+    try {
+      localStorage.removeItem(STORAGE_PENDING_SUBMISSION_KEY);
+      setPendingSubmission(null);
+    } catch {}
   };
 
-  // Copy testing OTP to clipboard and pre-fill input
+  // Copy testing OTP to clipboard and pre-fill input (sandbox mode only)
   const handleCopyAuthOtp = () => {
-    const code = authSandboxCode || "123456";
+    if (!authIsSandbox || !authSandboxCode) return;
     if (navigator?.clipboard) {
-      navigator.clipboard.writeText(code).catch(() => {});
+      navigator.clipboard.writeText(authSandboxCode).catch(() => {});
     }
-    setAuthOtp(code);
+    setAuthOtp(authSandboxCode);
     setAuthCopiedOtp(true);
     setTimeout(() => setAuthCopiedOtp(false), 2500);
   };
@@ -314,6 +334,7 @@ export function OnboardingWizard() {
     if (authPhoneState === "sending_otp" || authPhoneState === "verifying_otp") return;
     setAuthError(null);
     setAuthPhoneError(null);
+    setAuthServiceError(null);
     setAuthOtpError(null);
 
     const rawPhoneInput = authPhone.trim().startsWith("+") ? authPhone.trim() : `${authCountryCode}${authPhone.trim()}`;
@@ -359,6 +380,20 @@ export function OnboardingWizard() {
         if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
           setAuthResendCooldown(data.retryAfterSeconds);
         }
+        const isInfra =
+          res.status >= 500 ||
+          Boolean(data.isInfrastructureError) ||
+          data.code === "SMS_GATEWAY_UNAVAILABLE" ||
+          data.code === "DATABASE_UNAVAILABLE" ||
+          data.code === "AUTH_CONFIGURATION_ERROR";
+        if (isInfra) {
+          setAuthPhoneState("idle");
+          setAuthServiceError(
+            data.message ||
+              "Verification service is temporarily unavailable. Your profile draft is safely saved on this device."
+          );
+          return;
+        }
         throw new Error(data.message || "Failed to send verification code. Please check your number.");
       }
 
@@ -371,7 +406,12 @@ export function OnboardingWizard() {
       setAuthOtp("");
     } catch (err: unknown) {
       setAuthPhoneState("idle");
-      setAuthPhoneError(err instanceof Error ? err.message : "Failed to initiate phone verification.");
+      const msg = err instanceof Error ? err.message : "Failed to initiate phone verification.";
+      if (msg.toLowerCase().includes("fetch") || msg.toLowerCase().includes("network")) {
+        setAuthServiceError("Network connection interrupted. Your profile draft is saved — please retry.");
+      } else {
+        setAuthPhoneError(msg);
+      }
     }
   };
 
@@ -487,6 +527,10 @@ export function OnboardingWizard() {
         // Immediately execute profile save now that user is authenticated
         if (pendingSubmission) {
           await executeSave(pendingSubmission);
+          try {
+            localStorage.removeItem(STORAGE_PENDING_SUBMISSION_KEY);
+          } catch {}
+          setPendingSubmission(null);
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Registration failed.";
@@ -546,7 +590,9 @@ export function OnboardingWizard() {
     setAnalysisError(null);
     setSubmitError(null);
     setDraftRestored(false);
+    setPendingSubmission(null);
     localStorage.removeItem(STORAGE_DRAFT_KEY);
+    localStorage.removeItem(STORAGE_PENDING_SUBMISSION_KEY);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -559,7 +605,55 @@ export function OnboardingWizard() {
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto px-4 py-8 sm:py-12 space-y-8">
+    <div className="w-full max-w-4xl mx-auto px-4 py-8 sm:py-12 space-y-6">
+      {/* Early Account Continuity Bar (prevents surprise at final step & recovers saved submission) */}
+      {currentStep < 4 && !isAuthenticated && (
+        <div className="p-3.5 rounded-md bg-card border border-forest/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-charcoal">
+            <ShieldCheck className="w-4 h-4 text-forest shrink-0 mt-0.5" />
+            <div>
+              {pendingSubmission ? (
+                <p className="font-semibold text-forest">
+                  Your skill profile draft for {pendingSubmission.fullName} is safely saved on this device.
+                </p>
+              ) : (
+                <p>
+                  <strong className="text-forest">Progress saves automatically.</strong> Sign in now if you already have an account, or create one when you finish.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {pendingSubmission ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setAuthModalMode("register");
+                  setShowDirectAuthModal(true);
+                }}
+                className="min-h-[44px] px-4 bg-forest hover:bg-forest-600 text-ivory text-xs font-semibold rounded-sm"
+              >
+                Finish &amp; Publish Profile
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setAuthModalMode("login");
+                  setShowDirectAuthModal(true);
+                }}
+                className="min-h-[44px] px-4 border-forest/25 text-forest text-xs font-semibold rounded-sm"
+              >
+                Already have an account? Sign In
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Draft Restored Banner */}
       {draftRestored && currentStep > 1 && (
         <div className="p-3 rounded-md bg-forest/5 border border-forest/15 text-xs text-forest flex items-center justify-between gap-2">
@@ -816,9 +910,10 @@ export function OnboardingWizard() {
                   setAuthModalMode("register");
                   setAuthError(null);
                   setAuthPhoneError(null);
+                  setAuthServiceError(null);
                   setAuthOtpError(null);
                 }}
-                className={`flex-1 py-2 text-xs font-semibold text-center border-b-2 transition-colors ${
+                className={`flex-1 py-2.5 min-h-[44px] text-xs font-semibold text-center border-b-2 transition-colors ${
                   authModalMode === "register"
                     ? "border-forest text-forest"
                     : "border-transparent text-charcoal-muted hover:text-forest"
@@ -832,12 +927,13 @@ export function OnboardingWizard() {
                   setAuthModalMode("login");
                   setAuthError(null);
                   setAuthPhoneError(null);
+                  setAuthServiceError(null);
                   setAuthOtpError(null);
                   if (!authLoginIdentifier) {
                     setAuthLoginIdentifier(authPhone.trim() || authEmail.trim());
                   }
                 }}
-                className={`flex-1 py-2 text-xs font-semibold text-center border-b-2 transition-colors ${
+                className={`flex-1 py-2.5 min-h-[44px] text-xs font-semibold text-center border-b-2 transition-colors ${
                   authModalMode === "login"
                     ? "border-forest text-forest"
                     : "border-transparent text-charcoal-muted hover:text-forest"
@@ -846,6 +942,53 @@ export function OnboardingWizard() {
                 Sign In
               </button>
             </div>
+
+            {/* 3-Step Visual Progress Strip for Create Account */}
+            {authModalMode === "register" && (
+              <ol aria-label="Account setup steps" className="grid grid-cols-3 gap-1.5 text-[11px] font-medium">
+                {[
+                  { n: 1, label: "Mobile", done: authPhoneState === "otp_sent" || authPhoneState === "verifying_otp" || authPhoneState === "verified", active: authPhoneState === "idle" || authPhoneState === "sending_otp" },
+                  { n: 2, label: "Verify Code", done: authPhoneState === "verified", active: authPhoneState === "otp_sent" || authPhoneState === "verifying_otp" },
+                  { n: 3, label: "Save Profile", done: false, active: authPhoneState === "verified" },
+                ].map((s) => (
+                  <li
+                    key={s.n}
+                    className={cn(
+                      "px-2 py-1.5 rounded-xs border text-center flex items-center justify-center gap-1",
+                      s.done
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-900 font-semibold"
+                        : s.active
+                        ? "bg-forest text-ivory border-forest font-semibold"
+                        : "bg-surface border-forest/10 text-charcoal-muted"
+                    )}
+                  >
+                    {s.done ? <Check className="w-3 h-3 shrink-0" /> : <span>{s.n}.</span>}
+                    <span>{s.label}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            {/* Service / Infrastructure Error Banner (distinct from form validation) */}
+            {authServiceError && (
+              <div role="alert" className="p-3 rounded-xs bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start justify-between gap-2 animate-in fade-in">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold">Verification service unavailable</p>
+                    <p className="text-[11px] leading-relaxed">{authServiceError}</p>
+                    <p className="text-[11px] text-amber-900">Your profile draft is saved on this device.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSendAuthOtp}
+                  className="shrink-0 px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-amber-300 rounded-xs text-amber-950 hover:bg-amber-100"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {/* Error Banner */}
             {authError && (
