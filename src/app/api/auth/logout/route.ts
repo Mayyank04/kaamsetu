@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { headers } from "next/headers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 
@@ -20,11 +21,21 @@ export async function POST() {
     });
 
     // Clear session cookies cleanly across path "/"
+    let isSecureOrigin = false;
+    if (process.env.NODE_ENV === "production") {
+      try {
+        const h = await headers();
+        isSecureOrigin = h.get("x-forwarded-proto") === "https";
+      } catch {
+        isSecureOrigin = false;
+      }
+    }
+
     response.cookies.set("kaamsetu_session", "", {
       path: "/",
       maxAge: 0,
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isSecureOrigin,
       sameSite: "lax",
     });
 
@@ -35,7 +46,7 @@ export async function POST() {
     });
 
     return response;
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { success: false, message: "Error during sign out" },
       { status: 500 }

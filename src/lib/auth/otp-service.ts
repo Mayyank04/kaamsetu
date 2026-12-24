@@ -18,9 +18,14 @@
  */
 
 import * as crypto from "crypto";
-import { isConfigured, env } from "@/lib/env";
+import { isConfigured, env, isIsolatedDemoEnvironment, isSandboxOtpAllowed } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 import {
   validateOtpSendRateLimit,
   validateOtpVerifyAttempt,
@@ -381,10 +386,13 @@ export function consumePhoneVerificationProof(
     for (const [key, expTs] of consumedProofJtis.entries()) {
       if (expTs < nowSec) consumedProofJtis.delete(key);
     }
-    if (consumedProofJtis.has(decoded.jti)) {
+    if (consumedProofJtis.has(decoded.jti) || (isDemoPersistenceAllowed() && localDemoStore.isProofConsumed(decoded.jti))) {
       return { valid: false, error: "Phone verification token has already been used." };
     }
     consumedProofJtis.set(decoded.jti, decoded.exp);
+    if (isDemoPersistenceAllowed()) {
+      localDemoStore.markProofConsumed(decoded.jti, decoded.exp);
+    }
 
     return {
       valid: true,
@@ -400,10 +408,125 @@ export function consumePhoneVerificationProof(
 }
 
 /**
+ * Serverless-safe async proof verifier & atomic single-use consumer.
+ * Persists consumed JTIs into PostgreSQL public.consumed_verification_proofs when Supabase is online,
+ * preventing replay across multiple serverless containers.
+ */
+export async function consumePhoneVerificationProofAsync(
+  token: string,
+  expectedPhone: string
+): Promise<{
+  valid: boolean;
+  verificationMethod?: string;
+  phoneVerified?: boolean;
+  phoneVerificationStatus?: string;
+  error?: string;
+}> {
+  // First run cryptographic signature, expiry, phone binding, and local replay checks
+  const syncResult = consumePhoneVerificationProof(token, expectedPhone);
+  if (!syncResult.valid) {
+    return syncResult;
+  }
+
+  // Decode JTI & expiry (already verified by syncResult)
+  try {
+    const [encoded] = token.split(".");
+    const decoded = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as {
+      jti: string;
+      exp: number;
+    };
+
+    if (isConfigured.supabase) {
+      try {
+        const adminClient = createAdminClient();
+        const phoneHashed = hashRateLimitKey("phone:identity", expectedPhone);
+        const { error: insertErr } = await adminClient
+          .from("consumed_verification_proofs")
+          .insert({
+            jti: decoded.jti,
+            phone_hash: phoneHashed,
+            expires_at: new Date(decoded.exp * 1000).toISOString(),
+          });
+
+        if (insertErr) {
+          // 23505 = primary key conflict -> proof already consumed on another serverless instance!
+          if (insertErr.code === "23505" || insertErr.message?.toLowerCase().includes("duplicate")) {
+            return {
+              valid: false,
+              error: "Phone verification token has already been used.",
+            };
+          }
+          // Ignore table-not-migrated or network unreachable in non-prod/demo; sync guard still protects this instance
+        }
+      } catch {
+        // Network error or table not yet migrated; handled gracefully
+      }
+    }
+  } catch {
+    return { valid: false, error: "Invalid phone verification proof." };
+  }
+
+  return syncResult;
+}
+
+/**
+ * Server-side Live SMS Provider Abstraction (Twilio).
+ * Never logs raw phone numbers, OTP codes, or auth credentials.
+ */
+async function dispatchLiveSmsOtp(formattedPhone: string, otpCode: string): Promise<{
+  delivered: boolean;
+  provider: string;
+  errorCode?: string;
+}> {
+  const twilioSid = process.env.TWILIO_ACCOUNT_SID?.trim();
+  const twilioToken = process.env.TWILIO_AUTH_TOKEN?.trim();
+  const twilioFrom = process.env.TWILIO_PHONE_NUMBER?.trim();
+
+  if (!twilioSid || !twilioToken || !twilioFrom || twilioSid.includes("placeholder") || twilioToken.includes("placeholder")) {
+    return { delivered: false, provider: "unconfigured", errorCode: "PROVIDER_UNCONFIGURED" };
+  }
+
+  try {
+    const authHeader = Buffer.from(`${twilioSid}:${twilioToken}`).toString("base64");
+    const twilioRes = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(twilioSid)}/Messages.json`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          To: formattedPhone,
+          From: twilioFrom,
+          Body: `[KAAMSETU] Your verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
+        }).toString(),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+
+    if (twilioRes.ok) {
+      return { delivered: true, provider: "twilio" };
+    }
+
+    // Log status code only; never log phone number, OTP code, or provider auth material
+    console.error(`[SMS_DISPATCH_REJECTED] provider=twilio status=${twilioRes.status}`);
+    return { delivered: false, provider: "twilio", errorCode: `HTTP_${twilioRes.status}` };
+  } catch (err: unknown) {
+    console.error(
+      `[SMS_DISPATCH_NETWORK_ERROR] provider=twilio error=${err instanceof Error ? err.name : "UnknownError"}`
+    );
+    return { delivered: false, provider: "twilio", errorCode: "NETWORK_FAILURE" };
+  }
+}
+
+/**
  * Sends or provisions an OTP challenge with rate limiting & provider dispatch
  */
 export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
   const isProduction = process.env.NODE_ENV === "production";
+  const isIsolatedDemo = isIsolatedDemoEnvironment();
+  const isStrictLiveProduction = isProduction && !isIsolatedDemo;
   const { valid, formatted, error } = normalizePhoneNumber(req.phone);
 
   if (!valid) {
@@ -412,6 +535,49 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
       code: "INVALID_PHONE",
       message: error || INVALID_PHONE_MESSAGE,
       statusCode: 400,
+    };
+  }
+
+  // 1. Validate cryptographic rate-limit secret quality before SMS provider check in production
+  if (isStrictLiveProduction) {
+    try {
+      getRateLimitHmacSecret();
+    } catch {
+      return {
+        success: false,
+        code: "AUTH_CONFIGURATION_ERROR" as AuthErrorCode,
+        challengeCreated: false,
+        hasActiveChallenge: false,
+        isInfrastructureError: true,
+        message:
+          "Authentication cryptographic configuration is incomplete. Please contact support.",
+        statusCode: 503,
+      };
+    }
+  }
+
+  // 2. Early Production Mode & SMS Provider Readiness Check (before consuming rate-limit budget)
+  const earlyRawMode =
+    process.env.PHONE_OTP_MODE ||
+    process.env.AUTH_VERIFICATION_MODE ||
+    (isStrictLiveProduction ? "sms" : "sandbox");
+  const earlySandboxRequested = earlyRawMode === "sandbox";
+  const hasTwilioCreds =
+    Boolean(process.env.TWILIO_ACCOUNT_SID?.trim()) &&
+    !process.env.TWILIO_ACCOUNT_SID?.includes("placeholder") &&
+    Boolean(process.env.TWILIO_AUTH_TOKEN?.trim()) &&
+    !process.env.TWILIO_AUTH_TOKEN?.includes("placeholder") &&
+    Boolean(process.env.TWILIO_PHONE_NUMBER?.trim());
+
+  if (isStrictLiveProduction && (earlySandboxRequested || !hasTwilioCreds)) {
+    return {
+      success: false,
+      code: "SMS_GATEWAY_UNAVAILABLE" as AuthErrorCode,
+      message:
+        "Live SMS delivery is not configured for this production environment. Please contact support or try again once SMS delivery is enabled.",
+      isSandbox: false,
+      sandboxCode: undefined,
+      statusCode: 503,
     };
   }
 
@@ -435,11 +601,8 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
       };
     }
 
-    const verificationMode =
-      process.env.PHONE_OTP_MODE ||
-      process.env.AUTH_VERIFICATION_MODE ||
-      (isProduction ? "sms" : env.AUTH_VERIFICATION_MODE || "sandbox");
-    const isSandbox = verificationMode === "sandbox";
+    const sandboxPermitted = isSandboxOtpAllowed();
+    const isSandbox = sandboxPermitted;
     const phoneHashed = hashRateLimitKey("phone:identity", formatted);
     let activeChallengeCode: string | undefined;
     let hasActiveChallenge = false;
@@ -490,8 +653,8 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         hasActiveChallenge: true,
         retryAfterSeconds: remSec,
         nextAllowedAt: nextAllowed,
-        isSandbox: !isProduction && isSandbox,
-        sandboxCode: (!isProduction || process.env.ALLOW_INSECURE_SANDBOX_IN_PRODUCTION === "true") ? activeChallengeCode : undefined,
+        isSandbox: sandboxPermitted,
+        sandboxCode: sandboxPermitted ? activeChallengeCode : undefined,
         message: `Please wait ${remSec} seconds before requesting a new code.`,
         statusCode: 429,
       };
@@ -504,7 +667,7 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
       hasActiveChallenge: false,
       retryAfterSeconds: remSec,
       nextAllowedAt: nextAllowed,
-      isSandbox: !isProduction && isSandbox,
+      isSandbox: sandboxPermitted,
       message: rateLimit.reason || `Please wait ${remSec} seconds before requesting a new code.`,
       statusCode: 429,
     };
@@ -529,7 +692,7 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         .maybeSingle();
 
       if (queryErr) {
-        if (isProduction) {
+        if (isStrictLiveProduction) {
           return {
             success: false,
             code: "DATABASE_UNAVAILABLE",
@@ -538,8 +701,28 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
             statusCode: 503,
           };
         }
+        // In local dev / isolated demo mode when remote Supabase is unreachable, check isolated local demo accounts
+        const demoProfile = localDemoStore.findAccountByPhone(formatted) || memoryProfileStore.get(formatted);
+        if (intent === "login" && !demoProfile) {
+          return {
+            success: false,
+            code: "ACCOUNT_NOT_FOUND",
+            message: "No account found with this mobile number. Please register first.",
+            statusCode: 404,
+          };
+        }
+        if (intent === "registration" && demoProfile) {
+          return {
+            success: false,
+            code: "ACCOUNT_ALREADY_EXISTS",
+            message: "An account already exists with this mobile number. Please sign in instead.",
+            statusCode: 409,
+          };
+        }
       } else {
-        const foundProfile = existingProfile || (!isProduction ? memoryProfileStore.get(formatted) : null);
+        const foundProfile =
+          existingProfile ||
+          (isDemoPersistenceAllowed() ? localDemoStore.findAccountByPhone(formatted) || memoryProfileStore.get(formatted) : null);
         if (intent === "login" && !foundProfile) {
           return {
             success: false,
@@ -557,8 +740,8 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
           };
         }
       }
-    } catch (err) {
-      if (isProduction) {
+    } catch {
+      if (isStrictLiveProduction) {
         return {
           success: false,
           code: "DATABASE_UNAVAILABLE",
@@ -589,14 +772,30 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
     }
   }
 
-  // Determine verification mode: explicit PHONE_OTP_MODE, fallback to AUTH_VERIFICATION_MODE
-  const verificationMode =
+  // Determine verification mode strictly respecting 3-environment isolation
+  const rawMode =
     process.env.PHONE_OTP_MODE ||
     process.env.AUTH_VERIFICATION_MODE ||
-    (isProduction ? "sms" : env.AUTH_VERIFICATION_MODE || "sandbox");
-  const isSandbox = verificationMode === "sandbox";
+    (isStrictLiveProduction ? "sms" : "sandbox");
+  const isSandboxRequested = rawMode === "sandbox";
+  const sandboxAllowed = isSandboxOtpAllowed();
 
-  // Fixed sandbox code is '123456' when in sandbox mode, or from SANDBOX_OTP_CODE env
+  // STRICT PRODUCTION FAIL-CLOSED: Sandbox mode is NEVER permitted in live production
+  if (isStrictLiveProduction && isSandboxRequested) {
+    return {
+      success: false,
+      code: "SMS_GATEWAY_UNAVAILABLE" as AuthErrorCode,
+      message:
+        "Live SMS delivery is not configured for this production environment. Please contact support or try again once SMS delivery is enabled.",
+      isSandbox: false,
+      sandboxCode: undefined,
+      statusCode: 503,
+    };
+  }
+
+  const isSandbox = sandboxAllowed;
+
+  // Fixed sandbox code is '123456' ONLY when sandbox mode is permitted (local dev or isolated demo)
   const configuredSandboxCode = process.env.SANDBOX_OTP_CODE || (isSandbox ? "123456" : undefined);
   const otpCode = isSandbox && configuredSandboxCode && /^\d{6}$/.test(configuredSandboxCode)
     ? configuredSandboxCode
@@ -619,9 +818,9 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         throw dbErr;
       }
     } catch (err) {
-      console.error("[OTP_DB_ERROR] Failed to save challenge to PostgreSQL:", err);
-      // In production, regardless of sandbox or SMS mode, FAIL CLOSED:
-      if (isProduction) {
+      console.error("[OTP_DB_ERROR] Failed to persist OTP challenge (redacted)");
+      // In strict live production, FAIL CLOSED regardless of mode:
+      if (isStrictLiveProduction) {
         return {
           success: false,
           code: "DATABASE_UNAVAILABLE",
@@ -632,8 +831,8 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         };
       }
     }
-  } else if (isProduction) {
-    // Supabase not configured in production -> Fail closed
+  } else if (isStrictLiveProduction) {
+    // Supabase not configured in live production -> Fail closed
     return {
       success: false,
       code: "DATABASE_UNAVAILABLE",
@@ -643,49 +842,36 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
     };
   }
 
-  // Record in memory store for sandbox / offline / test environments
-  memoryOtpStore.set(phoneHashed, {
-    id: crypto.randomUUID(),
-    phoneHash: phoneHashed,
-    otpHash: otpHashed,
-    plainOtp: otpCode,
-    role: req.role || "worker",
-    fullName: req.fullName?.trim(),
-    intent: (intent as "registration" | "login") || "login",
-    attempts: 0,
-    maxAttempts: 5,
-    expiresAt: expiresAt.getTime(),
-    createdAt: Date.now(),
-  });
+  // Record in memory store for sandbox / offline / local / isolated demo environments
+  if (!isStrictLiveProduction) {
+    memoryOtpStore.set(phoneHashed, {
+      id: crypto.randomUUID(),
+      phoneHash: phoneHashed,
+      otpHash: otpHashed,
+      plainOtp: isSandbox ? otpCode : undefined,
+      role: req.role || "worker",
+      fullName: req.fullName?.trim(),
+      intent: (intent as "registration" | "login") || "login",
+      attempts: 0,
+      maxAttempts: 5,
+      expiresAt: expiresAt.getTime(),
+      createdAt: Date.now(),
+    });
+  }
 
   // =========================================================================
-  // 1. SANDBOX VERIFICATION MODE (Simulated SMS, Transparent Testing)
+  // 1. SANDBOX VERIFICATION MODE (Local Dev & Isolated Demo Environment Only)
   // =========================================================================
   if (isSandbox) {
-    const allowInsecureSandbox =
-      process.env.ALLOW_INSECURE_SANDBOX_IN_PRODUCTION === "true" ||
-      process.env.PHONE_OTP_MODE === "sandbox";
-    if (isProduction && !allowInsecureSandbox) {
-      return {
-        success: false,
-        code: "SMS_GATEWAY_UNAVAILABLE" as AuthErrorCode,
-        message:
-          "Live SMS delivery is not configured for this production environment. Please register or sign in using your email and password.",
-        isSandbox: false,
-        sandboxCode: undefined,
-        statusCode: 503,
-      };
-    }
-
     return {
       success: true,
       challengeCreated: true,
       hasActiveChallenge: true,
-      message: isProduction
-        ? `Verification code dispatched to ${maskPhoneNumber(formatted)}.`
+      message: isIsolatedDemo
+        ? `Demo verification code generated for ${maskPhoneNumber(formatted)}. No real SMS is sent in demo mode.`
         : `Sandbox verification code for ${maskPhoneNumber(formatted)} generated. No SMS will be sent.`,
-      isSandbox: !isProduction,
-      sandboxCode: (!isProduction || allowInsecureSandbox) ? otpCode : undefined,
+      isSandbox: true,
+      sandboxCode: otpCode,
       retryAfterSeconds: 45,
       nextAllowedAt: new Date(Date.now() + 45000).toISOString(),
       statusCode: 200,
@@ -693,52 +879,32 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
   }
 
   // =========================================================================
-  // 2. LIVE SMS GATEWAY DISPATCH (Twilio / Supabase SMS)
+  // 2. LIVE SMS GATEWAY DISPATCH (Provider Abstraction — Twilio)
   // =========================================================================
-  const twilioSid = process.env.TWILIO_ACCOUNT_SID;
-  const twilioToken = process.env.TWILIO_AUTH_TOKEN;
-  const twilioFrom = process.env.TWILIO_PHONE_NUMBER;
-  if (twilioSid && twilioToken && twilioFrom && !twilioSid.includes("placeholder")) {
-    try {
-      const authHeader = Buffer.from(`${twilioSid}:${twilioToken}`).toString("base64");
-      const twilioRes = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Basic ${authHeader}`,
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: new URLSearchParams({
-            To: formatted,
-            From: twilioFrom,
-            Body: `[KAAMSETU] Your verification code is ${otpCode}. Valid for 5 minutes. Do not share this code.`,
-          }).toString(),
-        }
-      );
-      if (twilioRes.ok) {
-        return {
-          success: true,
-          challengeCreated: true,
-          hasActiveChallenge: true,
-          message: `Verification code sent via SMS to ${maskPhoneNumber(formatted)}.`,
-          retryAfterSeconds: 60,
-          nextAllowedAt: new Date(Date.now() + 60000).toISOString(),
-          statusCode: 200,
-        };
-      }
-    } catch (twilioErr) {
-      console.error("[TWILIO_DISPATCH_FAIL]", twilioErr);
-    }
+  const smsResult = await dispatchLiveSmsOtp(formatted, otpCode);
+  if (smsResult.delivered) {
+    return {
+      success: true,
+      challengeCreated: true,
+      hasActiveChallenge: true,
+      isSandbox: false,
+      sandboxCode: undefined,
+      message: `Verification code sent via SMS to ${maskPhoneNumber(formatted)}.`,
+      retryAfterSeconds: 60,
+      nextAllowedAt: new Date(Date.now() + 60000).toISOString(),
+      statusCode: 200,
+    };
   }
 
-  // In SMS mode without working telecom credentials, fail securely
+  // In SMS mode without working telecom credentials, fail securely (never fake delivery)
   return {
     success: false,
     code: "SMS_GATEWAY_UNAVAILABLE" as AuthErrorCode,
-    message: isProduction
-      ? "Live SMS gateway is temporarily unavailable. Please use email and password authentication."
-      : "SMS gateway unavailable. Please configure AUTH_VERIFICATION_MODE=sandbox for test environments.",
+    isSandbox: false,
+    sandboxCode: undefined,
+    message: isStrictLiveProduction
+      ? "SMS verification is temporarily unavailable because the live SMS gateway is not configured. Please try again later."
+      : "SMS gateway unavailable. Configure Twilio credentials or set PHONE_OTP_MODE=sandbox for local/demo testing.",
     statusCode: 503,
   };
 }
@@ -748,6 +914,8 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
  */
 export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpResponse> {
   const isProduction = process.env.NODE_ENV === "production";
+  const isIsolatedDemo = isIsolatedDemoEnvironment();
+  const isStrictLiveProduction = isProduction && !isIsolatedDemo;
   const { valid, formatted, clean10, error } = normalizePhoneNumber(req.phone);
 
   if (!valid) {
@@ -756,6 +924,23 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
       code: "INVALID_PHONE",
       message: error || INVALID_PHONE_MESSAGE,
       statusCode: 400,
+    };
+  }
+
+  const rawMode =
+    process.env.PHONE_OTP_MODE ||
+    process.env.AUTH_VERIFICATION_MODE ||
+    (isStrictLiveProduction ? "sms" : "sandbox");
+  const isSandboxRequested = rawMode === "sandbox";
+
+  // STRICT LIVE PRODUCTION GUARD (before rate-limit DB lookup): Sandbox verification is NEVER permitted in live production
+  if (isStrictLiveProduction && isSandboxRequested) {
+    return {
+      success: false,
+      code: "SMS_GATEWAY_UNAVAILABLE" as AuthErrorCode,
+      message:
+        "Sandbox OTP verification is disabled in production. Live SMS verification is required.",
+      statusCode: 503,
     };
   }
 
@@ -781,27 +966,7 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
       : "worker";
   let resolvedName = req.fullName?.trim() || "Verified User";
   const intent = req.intent || "login";
-  const verificationMode =
-    process.env.PHONE_OTP_MODE ||
-    process.env.AUTH_VERIFICATION_MODE ||
-    (isProduction ? "sms" : env.AUTH_VERIFICATION_MODE || "sandbox");
-  const isSandbox = verificationMode === "sandbox";
-
-  if (
-    isProduction &&
-    isSandbox &&
-    process.env.PHONE_OTP_MODE !== "sandbox" &&
-    process.env.AUTH_VERIFICATION_MODE !== "sandbox" &&
-    process.env.ALLOW_INSECURE_SANDBOX_IN_PRODUCTION !== "true"
-  ) {
-    return {
-      success: false,
-      code: "SMS_GATEWAY_UNAVAILABLE" as AuthErrorCode,
-      message:
-        "Sandbox OTP verification is disabled in production. Please use email and password sign-in.",
-      statusCode: 503,
-    };
-  }
+  const isSandbox = isSandboxOtpAllowed();
 
   // 1. Try atomic PostgreSQL verification if database is configured
   if (isConfigured.supabase) {
@@ -884,25 +1049,43 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
             .eq("id", challenge.id);
 
           if (challenge.otp_hash === otpHashed) {
-            await adminClient
+            // Atomic single-use consumption guarded by consumed = false to prevent concurrent replay
+            const { data: consumedRows } = await adminClient
               .from("otp_challenges")
               .update({ consumed: true })
-              .eq("id", challenge.id);
+              .eq("id", challenge.id)
+              .eq("consumed", false)
+              .select("id");
+
+            if (!consumedRows || consumedRows.length === 0) {
+              return {
+                success: false,
+                code: "OTP_INVALID",
+                message: "Verification code already used. Please request a new code.",
+                statusCode: 400,
+              };
+            }
 
             verified = true;
             if (memoryOtpStore.has(phoneHashed)) {
               memoryOtpStore.get(phoneHashed)!.consumedAt = Date.now();
             }
           } else {
+            // Track failed attempt for brute-force lockout enforcement
+            const failResult = await recordFailedOtpAttempt(formatted);
+            const exceeded = !failResult.allowed || (challenge.attempts || 0) + 1 >= (challenge.max_attempts || 5);
             return {
               success: false,
-              code: "OTP_INVALID",
-              message: "Invalid verification code. Please try again.",
-              statusCode: 400,
+              code: exceeded ? "OTP_ATTEMPTS_EXCEEDED" : "OTP_INVALID",
+              message: exceeded
+                ? failResult.reason || "Maximum verification attempts exceeded. Please request a new code."
+                : "Invalid verification code. Please try again.",
+              retryAfterSeconds: exceeded ? failResult.remainingSeconds || 900 : undefined,
+              statusCode: exceeded ? 429 : 400,
             };
           }
-        } else if (isProduction && tblErr) {
-          // Fail closed in production only if the table itself is unreachable
+        } else if (isStrictLiveProduction && tblErr) {
+          // Fail closed in live production if the table itself is unreachable
           return {
             success: false,
             code: "DATABASE_UNAVAILABLE",
@@ -912,8 +1095,10 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
         }
       }
     } catch (err) {
-      console.warn("[OTP_VERIFY_DB_FALLBACK]", err);
-      if (isProduction) {
+      if (!isNetworkOrConnectivityError(err)) {
+        console.warn("[OTP_VERIFY_DB_FALLBACK] Database verification error (redacted)");
+      }
+      if (isStrictLiveProduction) {
         return {
           success: false,
           code: "DATABASE_UNAVAILABLE",

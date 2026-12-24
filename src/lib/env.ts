@@ -27,12 +27,20 @@ const envSchema = z.object({
     .optional()
     .default("gemini-3.8-flash"),
 
-  // Authentication Verification Mode: fail-closed 'sms' in production, 'sandbox' in dev/test or when explicitly set
+  // Deployment Environment Isolation: local | demo | production
+  KAAMSETU_DEPLOYMENT_ENV: z
+    .enum(["local", "demo", "production"])
+    .optional()
+    .default(process.env.NODE_ENV === "production" ? "production" : "local"),
+
+  // Authentication Verification Mode: fail-closed 'sms' in production, 'sandbox' in dev/test or isolated demo
   PHONE_OTP_MODE: z
     .enum(["sandbox", "sms", "real"])
     .optional()
     .default(
-      process.env.PHONE_OTP_MODE === "sandbox" || process.env.AUTH_VERIFICATION_MODE === "sandbox"
+      process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo"
+        ? "sms"
+        : process.env.PHONE_OTP_MODE === "sandbox" || process.env.AUTH_VERIFICATION_MODE === "sandbox"
         ? "sandbox"
         : process.env.NODE_ENV === "production"
         ? "sms"
@@ -41,7 +49,9 @@ const envSchema = z.object({
   AUTH_VERIFICATION_MODE: z
     .enum(["sandbox", "sms", "real"])
     .default(
-      process.env.PHONE_OTP_MODE === "sandbox" || process.env.AUTH_VERIFICATION_MODE === "sandbox"
+      process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo"
+        ? "sms"
+        : process.env.PHONE_OTP_MODE === "sandbox" || process.env.AUTH_VERIFICATION_MODE === "sandbox"
         ? "sandbox"
         : process.env.NODE_ENV === "production"
         ? "sms"
@@ -82,14 +92,21 @@ function validateEnv() {
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+    KAAMSETU_DEPLOYMENT_ENV:
+      process.env.KAAMSETU_DEPLOYMENT_ENV ||
+      (process.env.NODE_ENV === "production" ? "production" : "local"),
     PHONE_OTP_MODE:
-      process.env.PHONE_OTP_MODE ||
-      process.env.AUTH_VERIFICATION_MODE ||
-      (process.env.NODE_ENV === "production" ? "sms" : "sandbox"),
+      process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo"
+        ? "sms"
+        : process.env.PHONE_OTP_MODE ||
+          process.env.AUTH_VERIFICATION_MODE ||
+          (process.env.NODE_ENV === "production" ? "sms" : "sandbox"),
     AUTH_VERIFICATION_MODE:
-      process.env.PHONE_OTP_MODE ||
-      process.env.AUTH_VERIFICATION_MODE ||
-      (process.env.NODE_ENV === "production" ? "sms" : "sandbox"),
+      process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo"
+        ? "sms"
+        : process.env.PHONE_OTP_MODE ||
+          process.env.AUTH_VERIFICATION_MODE ||
+          (process.env.NODE_ENV === "production" ? "sms" : "sandbox"),
     SANDBOX_OTP_CODE: process.env.SANDBOX_OTP_CODE || "123456",
     CREDENTIAL_SIGNING_KEY: process.env.CREDENTIAL_SIGNING_KEY,
     ACTIVE_SIGNING_KEY_VERSION: process.env.ACTIVE_SIGNING_KEY_VERSION,
@@ -164,6 +181,42 @@ export function validateEnvironmentSafety(): void {
 }
 
 /**
+ * Explicitly distinguishes the three isolated operating environments:
+ * - "local": Local development / automated tests (NODE_ENV !== "production")
+ * - "demo": Isolated demonstration / staging deployment (KAAMSETU_DEPLOYMENT_ENV === "demo")
+ * - "production": Live public production (strict fail-closed, no sandbox OTP ever)
+ */
+export function getDeploymentEnvironment(): "local" | "demo" | "production" {
+  if (process.env.KAAMSETU_DEPLOYMENT_ENV === "demo") {
+    return "demo";
+  }
+  if (process.env.NODE_ENV === "production") {
+    return "production";
+  }
+  return "local";
+}
+
+export function isIsolatedDemoEnvironment(): boolean {
+  return getDeploymentEnvironment() === "demo";
+}
+
+/**
+ * Returns true ONLY when sandbox OTP testing is explicitly permitted by runtime policy.
+ * Always returns false in live production (even if PHONE_OTP_MODE=sandbox is misconfigured).
+ */
+export function isSandboxOtpAllowed(): boolean {
+  const deployEnv = getDeploymentEnvironment();
+  if (deployEnv === "production") {
+    return false;
+  }
+  const configuredMode =
+    process.env.PHONE_OTP_MODE ||
+    process.env.AUTH_VERIFICATION_MODE ||
+    "sandbox";
+  return configuredMode === "sandbox";
+}
+
+/**
  * Helper to check if actual production credentials are wired up
  */
 export const isConfigured = {
@@ -175,7 +228,13 @@ export const isConfigured = {
   gemini:
     Boolean(process.env.GEMINI_API_KEY) &&
     !process.env.GEMINI_API_KEY?.includes("placeholder"),
-  sandboxAuth: env.AUTH_VERIFICATION_MODE === "sandbox",
+  twilio:
+    Boolean(process.env.TWILIO_ACCOUNT_SID) &&
+    !process.env.TWILIO_ACCOUNT_SID?.includes("placeholder") &&
+    Boolean(process.env.TWILIO_AUTH_TOKEN) &&
+    !process.env.TWILIO_AUTH_TOKEN?.includes("placeholder") &&
+    Boolean(process.env.TWILIO_PHONE_NUMBER),
+  sandboxAuth: isSandboxOtpAllowed(),
   demoAuth: false,
-  demoAllowed: false,
+  demoAllowed: isIsolatedDemoEnvironment(),
 };

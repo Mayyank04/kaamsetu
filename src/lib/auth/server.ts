@@ -5,6 +5,7 @@ import { isConfigured } from "@/lib/env";
 import { AppRole } from "@/types/database.types";
 import { AppError } from "@/lib/error/app-error";
 import { verifySessionToken } from "@/lib/auth/otp-service";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 
 export interface AuthenticatedUser {
   id: string;
@@ -246,6 +247,26 @@ export async function getAuthenticatedSession(): Promise<{
           }
         }
 
+        // In local development or isolated demo mode, resolve locally persisted demo account & worker profile
+        let isDemoAccount = false;
+        if (isDemoPersistenceAllowed()) {
+          const demoAcc = localDemoStore.findAccountById(verified.userId);
+          if (demoAcc) {
+            fullName = demoAcc.full_name || fullName;
+            phone = demoAcc.phone || phone;
+            email = demoAcc.email || email;
+            verifiedRole = demoAcc.role || verifiedRole;
+            isDemoAccount = Boolean(demoAcc.is_demo_account);
+          }
+          if (!workerProfileId) {
+            const demoWp = localDemoStore.findWorkerProfileByUserId(verified.userId);
+            if (demoWp) {
+              workerProfileId = demoWp.id;
+              slug = demoWp.slug;
+            }
+          }
+        }
+
         return {
           user: {
             id: verified.userId,
@@ -254,7 +275,7 @@ export async function getAuthenticatedSession(): Promise<{
             fullName,
             role: verifiedRole,
             avatarUrl: null,
-            isDemo: false,
+            isDemo: isDemoAccount,
             workerProfileId,
             contractorOrgId,
             institutionId,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { phoneAuthSchema } from "@/schemas/auth.schema";
 import { sendOtp } from "@/lib/auth/otp-service";
 import { INVALID_PHONE_MESSAGE } from "@/lib/utilities/phone";
+import { isSandboxOtpAllowed } from "@/lib/env";
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,6 +68,8 @@ export async function POST(request: NextRequest) {
       clientIp,
     });
 
+    const sandboxPermitted = isSandboxOtpAllowed();
+
     return NextResponse.json(
       {
         success: result.success,
@@ -74,8 +77,8 @@ export async function POST(request: NextRequest) {
         challengeCreated: result.challengeCreated,
         hasActiveChallenge: result.hasActiveChallenge,
         message: result.message,
-        isSandbox: process.env.NODE_ENV === "production" ? false : Boolean(result.isSandbox),
-        sandboxCode: process.env.NODE_ENV === "production" ? undefined : result.sandboxCode,
+        isSandbox: sandboxPermitted ? Boolean(result.isSandbox) : false,
+        sandboxCode: sandboxPermitted ? result.sandboxCode : undefined,
         isInfrastructureError: result.isInfrastructureError,
         requiresDemoCode: result.requiresDemoCode,
         retryAfterSeconds: result.isInfrastructureError ? undefined : result.retryAfterSeconds,

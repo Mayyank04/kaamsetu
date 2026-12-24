@@ -3,6 +3,7 @@ import { BookingService } from "@/server/services/booking.service";
 import { handleApiError, createSuccessResponse } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 import { z } from "zod";
 
 const createBookingSchema = z.object({
@@ -62,6 +63,27 @@ export async function POST(request: NextRequest) {
         },
         { status: 403 }
       );
+    }
+
+    // Duplicate submission prevention (same customer, worker, service & schedule within 5 min)
+    if (isDemoPersistenceAllowed()) {
+      const duplicate = localDemoStore.findDuplicateBooking(
+        user.id,
+        data.worker_profile_id,
+        data.service_title,
+        data.scheduled_start
+      );
+      if (duplicate) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "You already sent this exact booking request a moment ago.",
+            code: "DUPLICATE_BOOKING",
+            bookingReference: duplicate.booking_reference,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // Constitutional Invariant: 100% of estimated_cost belongs to worker, platform commission = 0.00

@@ -68,9 +68,12 @@ export async function POST(request: NextRequest) {
 
     // Set secure HTTP-only session cookie if verified
     if (result.success && result.sessionToken && !data.deferAccountCreation) {
+      const isSecureOrigin =
+        process.env.NODE_ENV === "production" &&
+        (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
       response.cookies.set("kaamsetu_session", result.sessionToken, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: isSecureOrigin,
         sameSite: "lax",
         maxAge: 60 * 60 * 24 * 14, // 14 days
         path: "/",

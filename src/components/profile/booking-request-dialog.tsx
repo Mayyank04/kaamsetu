@@ -50,6 +50,7 @@ export function BookingRequestDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
     setRequiresAuth(false);
 
@@ -83,6 +84,11 @@ export function BookingRequestDialog({
       if (res.status === 401) {
         setRequiresAuth(true);
         throw new Error("Please sign in to send a service request so you can track updates.");
+      }
+
+      if (res.status === 409 && json.bookingReference) {
+        setSuccessReference(json.bookingReference);
+        return;
       }
 
       if (!res.ok || !json.success) {

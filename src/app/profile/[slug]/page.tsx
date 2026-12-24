@@ -18,7 +18,8 @@ export async function generateMetadata({
 
   if (!data?.profile) {
     return {
-      title: "Worker Profile | KAAMSETU",
+      title: "Profile Not Found | KAAMSETU",
+      robots: { index: false, follow: false },
     };
   }
 
@@ -45,15 +46,15 @@ export default async function PublicProfilePage({ params }: ProfilePageProps) {
             <Lock className="w-6 h-6" />
           </div>
           <h2 className="font-serif text-2xl font-bold text-forest">
-            Profile Under Sovereign Privacy Mode
+            This skill profile is currently private
           </h2>
           <p className="text-xs text-charcoal-muted leading-relaxed">
-            This craft professional has chosen to keep their digital credential in private draft mode. On KAAMSETU, workers retain absolute ownership and control over their visibility.
+            This professional has chosen to keep their profile in private draft mode. On KAAMSETU, workers decide when to make their skill profile public.
           </p>
           <div className="pt-2">
-            <Button asChild variant="outline" className="text-xs border-forest/20 text-forest">
-              <Link href="/explore">
-                Explore Available Craftsmen
+            <Button asChild variant="outline" className="text-xs border-forest/20 text-forest min-h-[44px]">
+              <Link href="/find-professionals">
+                Browse Available Professionals
               </Link>
             </Button>
           </div>

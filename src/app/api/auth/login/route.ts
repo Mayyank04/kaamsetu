@@ -17,12 +17,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { directLoginSchema } from "@/schemas/auth.schema";
 import { signSessionToken } from "@/lib/auth/otp-service";
 import {
-  checkLoginRateLimit,
+  checkPersistentLoginRateLimit,
   recordFailedLoginAttempt,
   clearLoginAttempts,
 } from "@/lib/security/auth-rate-limiter";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isConfigured, env } from "@/lib/env";
+import { isConfigured, env, isIsolatedDemoEnvironment } from "@/lib/env";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  verifyDemoPassword,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 import { AppRole } from "@/types/database.types";
 import { validateIndianMobile, normalizePhoneNumber } from "@/lib/utilities/phone";
 import { __getLocalFallbackAccounts } from "@/app/api/auth/register/route";
@@ -69,8 +75,8 @@ export async function POST(request: NextRequest) {
     const { identifier, password, role } = parseResult.data;
     const cleanIdentifier = identifier.trim();
 
-    // 2. Enforce login rate limit
-    const rateCheck = checkLoginRateLimit(cleanIdentifier, clientIp);
+    // 2. Enforce login rate limit (persistent in production)
+    const rateCheck = await checkPersistentLoginRateLimit(cleanIdentifier, clientIp);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -97,17 +103,35 @@ export async function POST(request: NextRequest) {
     let isPhoneVerified: boolean = false;
     let phoneVerificationStatus: string = "not_verified";
 
+    const isStrictLiveProduction =
+      process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+    let usedLocalDemoFallback = false;
+
     // 3. Supabase Authentication Execution
     if (isConfigured.supabase) {
       const adminClient = createAdminClient();
 
-      // Check schema readiness
+      // Check schema & connectivity readiness
       const { error: schemaProbeErr } = await adminClient
         .from("profiles")
         .select("id")
         .limit(0);
 
-      if (schemaProbeErr) {
+      if (schemaProbeErr && isNetworkOrConnectivityError(schemaProbeErr)) {
+        if (isStrictLiveProduction) {
+          console.error(`[LOGIN_DB_UNREACHABLE] Supabase unreachable in live production (Correlation: ${correlationId})`);
+          return NextResponse.json(
+            {
+              success: false,
+              code: "DATABASE_UNAVAILABLE",
+              message: "Authentication database is temporarily unavailable. Please try again shortly.",
+              correlationId,
+            },
+            { status: 503 }
+          );
+        }
+        usedLocalDemoFallback = true;
+      } else if (schemaProbeErr) {
         const isMissingTable =
           schemaProbeErr.code === "PGRST205" ||
           schemaProbeErr.message?.toLowerCase().includes("schema cache") ||
@@ -130,6 +154,8 @@ export async function POST(request: NextRequest) {
           );
         }
       }
+
+      if (!usedLocalDemoFallback) {
 
       // Resolve email for authentication
       let emailToAuth: string;
@@ -280,9 +306,12 @@ export async function POST(request: NextRequest) {
         userRole = (role as AppRole) || (meta.actual_role as AppRole) || (meta.role as AppRole) || userRole;
         userPhone = meta.phone || userPhone;
       }
-    } else {
+      }
+    }
+
+    if (!isConfigured.supabase || usedLocalDemoFallback) {
       // Production without Supabase credentials must fail closed
-      if (process.env.NODE_ENV === "production") {
+      if (isStrictLiveProduction || !isDemoPersistenceAllowed()) {
         return NextResponse.json(
           {
             success: false,
@@ -294,10 +323,13 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Offline unit test fallback
+      // Isolated local/demo account lookup + scrypt password verification
       const fallbackStore = __getLocalFallbackAccounts();
       const normPhone = !cleanIdentifier.includes("@") ? normalizePhoneNumber(cleanIdentifier) : null;
       let matchedAccount =
+        (cleanIdentifier.includes("@")
+          ? localDemoStore.findAccountByEmail(cleanIdentifier)
+          : localDemoStore.findAccountByPhone(normPhone?.valid ? normPhone.e164 : cleanIdentifier)) ||
         fallbackStore.get(cleanIdentifier.toLowerCase()) ||
         (normPhone?.valid ? fallbackStore.get(`phone:${normPhone.e164}`) : undefined);
 
@@ -327,11 +359,27 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      // Verify scrypt password hash whenever stored (always enforced for registered demo accounts)
+      if (matchedAccount.password_hash && !verifyDemoPassword(password, matchedAccount.password_hash)) {
+        recordFailedLoginAttempt(cleanIdentifier, clientIp);
+        return NextResponse.json(
+          {
+            success: false,
+            code: "INVALID_CREDENTIALS",
+            message: "Invalid email, mobile number, or password.",
+            correlationId,
+          },
+          { status: 401 }
+        );
+      }
+
       authenticatedUserId = matchedAccount.id;
       userEmail = matchedAccount.email;
       userPhone = matchedAccount.phone;
       userFullName = matchedAccount.full_name;
       userRole = (role as AppRole) || matchedAccount.role;
+      isPhoneVerified = Boolean(matchedAccount.phone_verified);
+      phoneVerificationStatus = matchedAccount.phone_verification_status || "sandbox_verified";
     }
 
     // 4. Clear failed attempts upon successful authentication
@@ -395,9 +443,12 @@ export async function POST(request: NextRequest) {
     );
 
     // 6. Set secure HttpOnly session cookie across root path
+    const isSecureOrigin =
+      process.env.NODE_ENV === "production" &&
+      (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
     response.cookies.set("kaamsetu_session", sessionToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isSecureOrigin,
       sameSite: "lax",
       maxAge: 60 * 60 * 24 * 14, // 14 days
       path: "/",

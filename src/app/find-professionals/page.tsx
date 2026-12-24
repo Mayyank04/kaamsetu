@@ -71,8 +71,9 @@ export default function FindProfessionalsPage() {
   const [availabilityFilter, setAvailabilityFilter] = React.useState<string>("all");
   const [sortBy, setSortBy] = React.useState<"recommended" | "score" | "experience">("recommended");
   const [isFilterOpen, setIsFilterOpen] = React.useState(false);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [workers, setWorkers] = React.useState(FEATURED_PROFESSIONALS);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [fetchError, setFetchError] = React.useState<string | null>(null);
+  const [workers, setWorkers] = React.useState<any[]>([]);
   const [activeWorkerForBooking, setActiveWorkerForBooking] = React.useState<{
     id: string;
     name: string;
@@ -102,9 +103,10 @@ export default function FindProfessionalsPage() {
     { label: "Shillong Urban", value: "Shillong" },
   ];
 
-  // Fetch or filter workers
+  // Fetch or filter workers directly from backend API (never fabricate results on error)
   const fetchWorkers = React.useCallback(async () => {
     setIsLoading(true);
+    setFetchError(null);
     try {
       const params = new URLSearchParams();
       if (searchQuery.trim()) params.set("search", searchQuery.trim());
@@ -116,84 +118,82 @@ export default function FindProfessionalsPage() {
       if (availabilityFilter !== "all") params.set("availability", availabilityFilter);
 
       const res = await fetch(`/api/workers?${params.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data && Array.isArray(json.data)) {
-          // Map API workers to UI items
-          const mapped = json.data.map((w: any) => ({
-            id: w.id,
-            registryId: w.registry_id || w.registryId || "IN-AS-2026-KS",
-            fullName: w.fullName || w.headline?.split("•")[0]?.trim() || "Artisan",
-            primaryTrade: w.headline || w.primaryTrade || "Trade Artisan",
-            subTrades: w.subTrades || [],
-            yearsExperience: w.years_experience || w.yearsExperience || 5,
-            location: {
-              city: w.city || "Guwahati",
-              state: w.state || "Assam",
-              pincode: w.pincode || "781001",
-            },
-            languages: w.languages || ["Hindi", "Assamese"],
-            aadhaarVerified: Boolean(w.aadhaar_verified ?? w.aadhaarVerified),
-            digiLockerLinked: Boolean(w.digilocker_linked ?? w.digiLockerLinked),
-            phoneVerificationStatus: w.phone_verification_status || w.phoneVerificationStatus || "not_verified",
-            categorySlug: w.category_slug || w.categorySlug || "electrical",
-            dailyRateEstimate: {
-              min: w.daily_rate_min || 800,
-              max: w.daily_rate_max || 1600,
-            },
-            photoUrl: w.photoUrl || null,
-            kaamScore: {
-              totalScore: w.kaamscore || w.kaamScore?.totalScore || 750,
-              level: w.kaamscore_level || 3,
-              tier: w.kaamscore >= 820 ? "Sovereign Master" : "Institution Verified",
-            },
-            bio: w.bio || "",
-          }));
-
-          // Sort in memory
-          if (sortBy === "score") {
-            mapped.sort((a: any, b: any) => b.kaamScore.totalScore - a.kaamScore.totalScore);
-          } else if (sortBy === "experience") {
-            mapped.sort((a: any, b: any) => b.yearsExperience - a.yearsExperience);
-          }
-
-          setWorkers(mapped);
-          return;
-        }
+      if (!res.ok) {
+        throw new Error(`Directory search returned HTTP ${res.status}. Please try again.`);
       }
 
-      // Fallback local filtering if API has no network
-      let fallback = [...FEATURED_PROFESSIONALS];
-      if (selectedCategory !== "all") {
-        fallback = fallback.filter((w: any) => w.categorySlug === selectedCategory || w.primaryTrade.toLowerCase().includes(selectedCategory.replace(/-/g, " ")));
+      const json = await res.json();
+      if (!json.data || !Array.isArray(json.data)) {
+        throw new Error("Directory returned an unexpected response.");
       }
-      if (selectedCity !== "all") {
-        fallback = fallback.filter((w) => w.location.city.toLowerCase() === selectedCity.toLowerCase());
+
+      const mapped = json.data.map((w: any) => ({
+        id: w.id,
+        slug:
+          w.slug ||
+          `${(w.fullName || w.full_name || "artisan").toLowerCase().replace(/\s+/g, "-")}-${(w.city || "guwahati").toLowerCase()}`,
+        registryId: w.registry_id || w.registryId || "IN-AS-2026-KS",
+        fullName: w.fullName || w.full_name || w.headline?.split("•")[0]?.trim() || "Artisan",
+        primaryTrade: w.headline || w.primaryTrade || "Trade Artisan",
+        subTrades: w.subTrades || w.skills || [],
+        yearsExperience: w.years_experience ?? w.yearsExperience ?? 0,
+        location: {
+          city: w.city || "Guwahati",
+          state: w.state || "Assam",
+          pincode: w.pincode || "781001",
+        },
+        languages: w.languages || ["Hindi", "Assamese"],
+        aadhaarVerified: Boolean(w.aadhaar_verified ?? w.aadhaarVerified),
+        digiLockerLinked: Boolean(w.digilocker_linked ?? w.digiLockerLinked),
+        phoneVerificationStatus: w.phone_verification_status || w.phoneVerificationStatus || "not_verified",
+        categorySlug: w.category_slug || w.categorySlug || "electrical",
+        dailyRateEstimate: {
+          min: w.daily_rate_min ?? w.dailyRateEstimate?.min ?? null,
+          max: w.daily_rate_max ?? w.dailyRateEstimate?.max ?? null,
+        },
+        availabilityStatus: w.availability_status || w.availabilityStatus || null,
+        isDemoRecord: Boolean(w.isDemoRecord),
+        photoUrl: w.photoUrl || null,
+        kaamScore: {
+          totalScore: w.kaamscore || w.kaamScore?.totalScore || 750,
+          level: w.kaamscore_level || 3,
+          tier: (w.kaamscore || 0) >= 820 ? "Sovereign Master" : "Institution Verified",
+        },
+        bio: w.bio || "",
+      }));
+
+      // Sort in memory
+      if (sortBy === "score") {
+        mapped.sort((a: any, b: any) => b.kaamScore.totalScore - a.kaamScore.totalScore);
+      } else if (sortBy === "experience") {
+        mapped.sort((a: any, b: any) => b.yearsExperience - a.yearsExperience);
       }
-      if (phoneFilter !== "all") {
-        if (phoneFilter === "verified_any") {
-          fallback = fallback.filter((w: any) => w.phoneVerificationStatus === "sms_verified" || w.phoneVerificationStatus === "sandbox_verified");
-        } else {
-          fallback = fallback.filter((w: any) => w.phoneVerificationStatus === phoneFilter);
-        }
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        fallback = fallback.filter(
-          (w) =>
-            w.fullName.toLowerCase().includes(q) ||
-            w.primaryTrade.toLowerCase().includes(q) ||
-            w.subTrades.some((s) => s.toLowerCase().includes(q))
-        );
-      }
-      setWorkers(fallback);
-    } catch {
-      // Local graceful fallback
-      setWorkers(FEATURED_PROFESSIONALS);
+
+      setWorkers(mapped);
+    } catch (err: unknown) {
+      // Never show fabricated professionals as search results when the API fails
+      setWorkers([]);
+      setFetchError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load professionals right now. Check your connection and try again."
+      );
     } finally {
       setIsLoading(false);
     }
   }, [searchQuery, selectedCategory, selectedSubcategory, selectedCity, phoneFilter, minExperience, availabilityFilter, sortBy]);
+
+  // Hydrate initial search/category/city filters from URL query parameters
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialSearch = urlParams.get("search") || urlParams.get("q");
+    const initialCategory = urlParams.get("category");
+    const initialCity = urlParams.get("city");
+    if (initialSearch) setSearchQuery(initialSearch);
+    if (initialCategory) setSelectedCategory(initialCategory);
+    if (initialCity) setSelectedCity(initialCity);
+  }, []);
 
   // Debounced search trigger
   React.useEffect(() => {
@@ -274,11 +274,11 @@ export default function FindProfessionalsPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2">
               <span className="font-mono text-sand font-bold tracking-wider uppercase text-[11px] bg-sand/15 px-2 py-0.5 rounded-xs border border-sand/30">
-                CLASS_B_CONTROLLED_ROLLOUT
+                Active Service Pilot
               </span>
               <span className="text-ivory/70 hidden sm:inline">•</span>
               <span className="text-ivory/85 hidden sm:inline">
-                Guwahati Urban & Shillong Urban
+                Guwahati Urban &amp; Shillong Urban
               </span>
             </div>
             <span className="text-sand/90 text-xs font-mono font-medium">
@@ -704,6 +704,28 @@ export default function FindProfessionalsPage() {
               </div>
             ))}
           </div>
+        ) : fetchError ? (
+          /* Honest API Error State (never substitutes fabricated workers) */
+          <div
+            className="text-center py-14 px-4 bg-card rounded-md border border-red-200 shadow-xs space-y-4 max-w-lg mx-auto"
+            role="alert"
+          >
+            <h3 className="font-serif text-xl font-bold text-forest">
+              Could not load professionals
+            </h3>
+            <p className="text-xs text-charcoal-muted leading-relaxed">
+              {fetchError}
+            </p>
+            <div className="pt-2">
+              <Button
+                type="button"
+                onClick={() => fetchWorkers()}
+                className="bg-forest text-ivory hover:bg-forest-600 text-xs min-h-[44px] px-6"
+              >
+                Try Again
+              </Button>
+            </div>
+          </div>
         ) : workers.length === 0 ? (
           /* Empty State */
           <div className="text-center py-16 px-4 bg-card rounded-md border border-forest/15 shadow-xs space-y-4 max-w-lg mx-auto">
@@ -733,9 +755,11 @@ export default function FindProfessionalsPage() {
             data-testid="professionals-results-grid"
           >
             {workers.map((worker) => {
-              const workerSlug = `${worker.fullName
-                .toLowerCase()
-                .replace(/\s+/g, "-")}-${worker.location.city.toLowerCase()}`;
+              const workerSlug =
+                worker.slug ||
+                `${worker.fullName
+                  .toLowerCase()
+                  .replace(/\s+/g, "-")}-${worker.location.city.toLowerCase()}`;
 
               return (
                 <div
@@ -834,7 +858,7 @@ export default function FindProfessionalsPage() {
                         Specialized Skills
                       </span>
                       <div className="flex flex-wrap gap-1">
-                        {worker.subTrades.slice(0, 3).map((trade, i) => (
+                        {worker.subTrades.slice(0, 3).map((trade: string, i: number) => (
                           <span
                             key={i}
                             className="text-[10px] px-2 py-0.5 rounded-xs bg-card border border-forest/15 text-forest font-medium"
@@ -858,7 +882,9 @@ export default function FindProfessionalsPage() {
                         Estimated Day Rate
                       </span>
                       <span className="text-xs font-bold text-forest">
-                        {formatINR(worker.dailyRateEstimate?.min || 900)} – {formatINR(worker.dailyRateEstimate?.max || 1600)}
+                        {worker.dailyRateEstimate?.min && worker.dailyRateEstimate?.max
+                          ? `${formatINR(worker.dailyRateEstimate.min)} – ${formatINR(worker.dailyRateEstimate.max)}`
+                          : "Request quote"}
                       </span>
                     </div>
 

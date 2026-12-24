@@ -84,13 +84,13 @@ export default function LoginPage() {
         <div className="text-center space-y-2">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xs bg-forest/5 border border-forest/15 text-forest text-xs font-mono">
             <ShieldCheck className="w-3.5 h-3.5 text-forest" />
-            <span>Sovereign Identity Authentication</span>
+            <span>KAAMSETU Account Sign In</span>
           </div>
           <h1 className="font-serif text-3xl font-bold tracking-tight text-forest">
             Sign In to KAAMSETU
           </h1>
           <p className="text-xs text-charcoal-muted max-w-sm mx-auto leading-relaxed">
-            Access your verified skill profile, work contracts, or organizational dashboard.
+            Sign in to view your skill card, manage bookings, or update your profile.
           </p>
         </div>
 
@@ -141,8 +141,8 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-charcoal-muted hover:text-forest"
-                  tabIndex={-1}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-charcoal-muted hover:text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>

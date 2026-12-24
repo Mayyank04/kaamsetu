@@ -183,12 +183,15 @@ export async function checkRateLimit(
   blockSeconds: number = windowSeconds
 ): Promise<RateLimitResult> {
   const isProduction = (process.env.NODE_ENV as string) === "production";
+  const isStrictLiveProduction =
+    isProduction && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo";
   const effectiveBlockSec = typeof blockSeconds === "number" && !isNaN(blockSeconds) ? blockSeconds : windowSeconds;
 
   const allowDevMock =
-    !isProduction &&
+    !isStrictLiveProduction &&
     (process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK === "true" ||
-      process.env.NODE_ENV === "test");
+      process.env.NODE_ENV === "test" ||
+      process.env.KAAMSETU_DEPLOYMENT_ENV === "demo");
 
   // 1. Authoritative: Use atomic PostgreSQL stored procedure via admin service role
   if (isConfigured.supabase && !allowDevMock) {
@@ -205,7 +208,7 @@ export async function checkRateLimit(
         const correlationId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
         console.error(
           JSON.stringify({
-            level: isProduction ? "fatal" : "warn",
+            level: isStrictLiveProduction ? "fatal" : "warn",
             component: "RateLimiter",
             action: "check_and_increment_rate_limit",
             correlationId,
@@ -214,11 +217,11 @@ export async function checkRateLimit(
             code: error.code,
           })
         );
-        if (!isProduction) {
-          // Graceful fallback to memory store for local development with unmigrated database
+        if (!isStrictLiveProduction) {
+          // Graceful fallback to memory store for local development & isolated demo
           return checkInMemoryRateLimit(key, maxAttempts, windowSeconds, effectiveBlockSec);
         }
-        // Fail closed on database error in production
+        // Fail closed on database error in strict live production
         return {
           allowed: false,
           remainingSeconds: undefined,
@@ -247,7 +250,7 @@ export async function checkRateLimit(
       }
 
       // Malformed or empty RPC response -> Fail closed
-      if (!isProduction) {
+      if (!isStrictLiveProduction) {
         return checkInMemoryRateLimit(key, maxAttempts, windowSeconds, effectiveBlockSec);
       }
       return {
@@ -264,7 +267,7 @@ export async function checkRateLimit(
       const correlationId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
       console.error(
         JSON.stringify({
-          level: isProduction ? "fatal" : "warn",
+          level: isStrictLiveProduction ? "fatal" : "warn",
           component: "RateLimiter",
           action: "checkRateLimit",
           correlationId,
@@ -272,7 +275,7 @@ export async function checkRateLimit(
           message: err instanceof Error ? err.message : "Unexpected database exception",
         })
       );
-      if (!isProduction) {
+      if (!isStrictLiveProduction) {
         return checkInMemoryRateLimit(key, maxAttempts, windowSeconds, effectiveBlockSec);
       }
       return {
@@ -288,8 +291,8 @@ export async function checkRateLimit(
     }
   }
 
-  // 2. Production Invariant: In-memory fallback is strictly FORBIDDEN in production
-  if (isProduction) {
+  // 2. Production Invariant: In-memory fallback is strictly FORBIDDEN in strict live production
+  if (isStrictLiveProduction) {
     const correlationId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
     console.error(
       JSON.stringify({
@@ -433,13 +436,15 @@ export async function validateOtpSendRateLimit(
  */
 export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimitResult> {
   const isProduction = (process.env.NODE_ENV as string) === "production";
+  const isStrictLiveProduction =
+    isProduction && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo";
   const normalizedPhone = phone.replace(/\D/g, "");
 
   let verifyKey: string;
   try {
     verifyKey = hashRateLimitKey("phone:verify", normalizedPhone);
   } catch (err: unknown) {
-    if (isProduction) {
+    if (isStrictLiveProduction) {
       return {
         allowed: false,
         remainingSeconds: 60,
@@ -452,8 +457,8 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
     throw err;
   }
 
-  // In production, database MUST be configured. No silent fallback to allowed.
-  if (isProduction && !isConfigured.supabase) {
+  // In strict live production, database MUST be configured. No silent fallback to allowed.
+  if (isStrictLiveProduction && !isConfigured.supabase) {
     return {
       allowed: false,
       remainingSeconds: 300,
@@ -461,7 +466,7 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
     };
   }
 
-  if (isConfigured.supabase) {
+  if (isConfigured.supabase && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo") {
     try {
       const adminClient = createAdminClient();
       const { data, error } = await adminClient.rpc("get_rate_limit_status", {
@@ -471,14 +476,14 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
       if (error) {
         console.error(
           JSON.stringify({
-            level: isProduction ? "fatal" : "warn",
+            level: isStrictLiveProduction ? "fatal" : "warn",
             component: "RateLimiter",
             action: "validateOtpVerifyAttempt",
             message: "Database error querying verification lockout status",
             code: error.code,
           })
         );
-        if (!isProduction) {
+        if (!isStrictLiveProduction) {
           const bucket = memoryStore.get(verifyKey);
           if (bucket?.blockedUntil && bucket.blockedUntil > Date.now()) {
             const remaining = Math.ceil((bucket.blockedUntil - Date.now()) / 1000);
@@ -490,7 +495,7 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
           }
           return { allowed: true };
         }
-        // Fail closed in production or database-backed configurations
+        // Fail closed in strict live production
         return {
           allowed: false,
           remainingSeconds: 60,
@@ -502,7 +507,7 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
       }
 
       if (!data || data.length === 0) {
-        // Unexpected empty response -> Fail closed
+        if (!isStrictLiveProduction) return { allowed: true };
         return {
           allowed: false,
           remainingSeconds: 60,
@@ -545,13 +550,13 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
     } catch (err: unknown) {
       console.error(
         JSON.stringify({
-          level: isProduction ? "fatal" : "warn",
+          level: isStrictLiveProduction ? "fatal" : "warn",
           component: "RateLimiter",
           action: "validateOtpVerifyAttempt",
           message: err instanceof Error ? err.message : "Exception in lockout check",
         })
       );
-      if (!isProduction) {
+      if (!isStrictLiveProduction) {
         const bucket = memoryStore.get(verifyKey);
         if (bucket?.blockedUntil && bucket.blockedUntil > Date.now()) {
           const remaining = Math.ceil((bucket.blockedUntil - Date.now()) / 1000);
@@ -574,10 +579,12 @@ export async function validateOtpVerifyAttempt(phone: string): Promise<RateLimit
     }
   }
 
-  // Development sandbox: only permitted if explicitly opted into
+  // Local development or isolated demo sandbox: check memory lockout store
   const allowDevMock =
-    process.env.NODE_ENV !== "production" &&
-    process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK === "true";
+    !isStrictLiveProduction &&
+    (process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK === "true" ||
+      process.env.NODE_ENV === "test" ||
+      process.env.KAAMSETU_DEPLOYMENT_ENV === "demo");
 
   if (!allowDevMock) {
     return {

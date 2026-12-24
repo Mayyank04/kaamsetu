@@ -2,6 +2,8 @@ import { WorkerDashboardData } from "@/types/dashboard";
 import { isConfigured } from "@/lib/env";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { FEATURED_PROFESSIONALS } from "@/lib/data/professionals";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { getAuthenticatedSession } from "@/lib/auth/server";
 
 export async function getWorkerDashboardData(
   targetSlug?: string
@@ -276,7 +278,69 @@ export async function getWorkerDashboardData(
     },
   };
 
+  let matchedFeaturedSlug = false;
   if (targetSlug) {
+    // Check locally persisted demo worker profiles first (respecting unpublished privacy!)
+    if (isDemoPersistenceAllowed()) {
+      const localWp = localDemoStore.findWorkerProfileBySlugOrId(targetSlug);
+      if (localWp) {
+        defaultDashboardData.profile = {
+          ...defaultDashboardData.profile,
+          id: localWp.id,
+          registryId: localWp.registry_id,
+          slug: localWp.slug,
+          fullName: localWp.full_name,
+          avatarUrl: null,
+          occupation: localWp.occupation,
+          category: localWp.category,
+          headline: localWp.headline || localWp.occupation,
+          bio: localWp.bio,
+          yearsExperience: localWp.years_experience,
+          city: localWp.city,
+          state: localWp.state,
+          pincode: localWp.pincode,
+          languages: localWp.languages,
+          kaamScore: {
+            totalScore: localWp.kaamscore,
+            level: localWp.kaamscore_level,
+            tier: localWp.kaamscore >= 820 ? "Sovereign Master" : "Institution Verified",
+            percentile: 70,
+          },
+          aadhaarVerified: false,
+          digiLockerLinked: false,
+          isPublished: localWp.is_published,
+          availabilityStatus: localWp.availability_status,
+          phoneVerificationStatus: localWp.phone_verification_status,
+          categorySlug: localWp.category_slug,
+        };
+        defaultDashboardData.skills = localWp.skills.map((st, idx) => ({
+          id: `sk-${localWp.id}-${idx}`,
+          name: st,
+          category: localWp.category,
+          isPrimary: idx < 2,
+          verificationType: "self_declared",
+          yearsPracticed: Math.max(1, localWp.years_experience),
+        }));
+        defaultDashboardData.portfolio = [];
+        defaultDashboardData.bookings = localDemoStore.getWorkerBookings(localWp.id).map((b) => ({
+          id: b.id,
+          bookingReference: b.booking_reference,
+          clientName: "Customer",
+          serviceTitle: b.service_title,
+          description: b.description || "",
+          locationAddress: b.location_address,
+          locationCity: b.location_city,
+          scheduledStart: b.scheduled_start,
+          scheduledEnd: b.scheduled_end || undefined,
+          estimatedCost: b.estimated_cost,
+          finalCost: b.final_cost || undefined,
+          status: b.status,
+          createdAt: b.created_at,
+        }));
+        return defaultDashboardData;
+      }
+    }
+
     const matched = FEATURED_PROFESSIONALS.find((p) => {
       const pSlug =
         p.fullName.toLowerCase().replace(/\s+/g, "-") +
@@ -286,6 +350,7 @@ export async function getWorkerDashboardData(
     });
 
     if (matched) {
+      matchedFeaturedSlug = true;
       defaultDashboardData.profile = {
         ...defaultDashboardData.profile,
         id: matched.id,
@@ -327,6 +392,65 @@ export async function getWorkerDashboardData(
   }
 
   if (!isConfigured.supabase) {
+    if (targetSlug && !matchedFeaturedSlug) {
+      return null as unknown as WorkerDashboardData;
+    }
+    if (!targetSlug && isDemoPersistenceAllowed()) {
+      const { user: sessionUser } = await getAuthenticatedSession();
+      if (sessionUser) {
+        const localWp = localDemoStore.findWorkerProfileByUserId(sessionUser.id);
+        if (localWp) {
+          return getWorkerDashboardData(localWp.slug);
+        }
+        return {
+          profile: {
+            ...defaultDashboardData.profile,
+            id: "",
+            userId: sessionUser.id,
+            registryId: "PENDING-ONBOARDING",
+            slug: "",
+            fullName: sessionUser.fullName || "New Worker",
+            avatarUrl: undefined,
+            occupation: "Complete Onboarding to Set Trade",
+            headline: "Complete your 3-minute craft profile to appear in search",
+            bio: "",
+            yearsExperience: 0,
+            dailyRateMin: 0,
+            dailyRateMax: 0,
+            city: "Guwahati",
+            state: "Assam",
+            pincode: "781001",
+            languages: ["Hindi"],
+            kaamScore: { totalScore: 300, level: 1, tier: "Starter Profile", percentile: 0 },
+            aadhaarVerified: false,
+            digiLockerLinked: false,
+            isPublished: false,
+            availabilityStatus: "available",
+          },
+          skills: [],
+          portfolio: [],
+          bookings: [],
+          workRecords: [],
+          reviews: [],
+          analytics: {
+            profileViewsThisWeek: 0,
+            totalProfileViews: 0,
+            cardScans: 0,
+            inquiriesCount: 0,
+            completionPercentage: 10,
+            completionTasks: [
+              {
+                id: "task-onboard",
+                title: "Complete Guided Profile Intake",
+                description: "Add your craft, location, and languages in /onboarding",
+                completed: false,
+                impactScore: 90,
+              },
+            ],
+          },
+        };
+      }
+    }
     return defaultDashboardData;
   }
 
@@ -335,45 +459,45 @@ export async function getWorkerDashboardData(
     const mapWorkerRowToDashboard = (worker: any, fallbackName?: string): WorkerDashboardData => {
       const resolvedSkills = Array.isArray(worker.worker_skills)
         ? worker.worker_skills.map((ws: any) => ({
-            id: ws.id,
-            name: ws.skill?.name || "Trade Skill",
-            category: ws.skill?.category || worker.occupation?.name || "Trade",
-            isPrimary: Boolean(ws.is_primary),
-            verificationType: ws.verification_type || "self_declared",
-            yearsPracticed: ws.years_practiced || 1,
-            declaredAt: ws.created_at ? String(ws.created_at).split("T")[0] : undefined,
-          }))
+          id: ws.id,
+          name: ws.skill?.name || "Trade Skill",
+          category: ws.skill?.category || worker.occupation?.name || "Trade",
+          isPrimary: Boolean(ws.is_primary),
+          verificationType: ws.verification_type || "self_declared",
+          yearsPracticed: ws.years_practiced || 1,
+          declaredAt: ws.created_at ? String(ws.created_at).split("T")[0] : undefined,
+        }))
         : [];
 
       const resolvedPortfolio = Array.isArray(worker.portfolio)
         ? worker.portfolio.map((p: any) => ({
-            id: p.id,
-            workerProfileId: p.worker_profile_id,
-            title: p.title,
-            description: p.description || "",
-            imageUrl: p.image_url,
-            category: p.category || "Work Sample",
-            projectDate: p.project_date || "",
-            clientTestimony: p.client_testimony || "",
-            createdAt: p.created_at || "",
-          }))
+          id: p.id,
+          workerProfileId: p.worker_profile_id,
+          title: p.title,
+          description: p.description || "",
+          imageUrl: p.image_url,
+          category: p.category || "Work Sample",
+          projectDate: p.project_date || "",
+          clientTestimony: p.client_testimony || "",
+          createdAt: p.created_at || "",
+        }))
         : [];
 
       const resolvedBookings = Array.isArray(worker.bookings)
         ? worker.bookings.map((b: any) => ({
-            id: b.id,
-            bookingReference: b.booking_reference || b.id,
-            clientName: b.client_name || "Customer",
-            clientPhone: b.client_phone,
-            serviceTitle: b.service_title,
-            description: b.description || "",
-            locationAddress: b.location_address || "",
-            locationCity: b.location_city || worker.city,
-            scheduledStart: b.scheduled_start,
-            estimatedCost: Number(b.estimated_cost || 0),
-            status: b.status || "requested",
-            createdAt: b.created_at,
-          }))
+          id: b.id,
+          bookingReference: b.booking_reference || b.id,
+          clientName: b.client_name || "Customer",
+          clientPhone: b.client_phone,
+          serviceTitle: b.service_title,
+          description: b.description || "",
+          locationAddress: b.location_address || "",
+          locationCity: b.location_city || worker.city,
+          scheduledStart: b.scheduled_start,
+          estimatedCost: Number(b.estimated_cost || 0),
+          status: b.status || "requested",
+          createdAt: b.created_at,
+        }))
         : [];
 
       const resolvedWorkRecords = Array.isArray(worker.work_records) ? worker.work_records : [];
@@ -486,16 +610,30 @@ export async function getWorkerDashboardData(
         return mapWorkerRowToDashboard(slugWorker);
       }
 
-      // Return matched illustrative profile if viewing featured example slug
-      return defaultDashboardData;
+      // Return matched illustrative profile only if viewing a known featured example slug; otherwise 404
+      if (matchedFeaturedSlug) {
+        return defaultDashboardData;
+      }
+      return null as unknown as WorkerDashboardData;
     }
 
-    // Authenticated user's own dashboard
+    // Authenticated user's own dashboard (supports both Supabase SSR and signed kaamsetu_session cookies)
     const {
-      data: { user },
+      data: { user: supaUser },
     } = await supabase.auth.getUser();
+    const { user: sessionUser } = supaUser ? { user: null } : await getAuthenticatedSession();
+    const resolvedUserId = supaUser?.id || sessionUser?.id;
+    const resolvedUserName =
+      (supaUser?.user_metadata?.full_name as string) || sessionUser?.fullName || "New Worker";
 
-    if (user) {
+    if (resolvedUserId) {
+      if (isDemoPersistenceAllowed()) {
+        const localWp = localDemoStore.findWorkerProfileByUserId(resolvedUserId);
+        if (localWp) {
+          return getWorkerDashboardData(localWp.slug);
+        }
+      }
+
       const { data: worker, error } = await supabase
         .from("worker_profiles")
         .select(`
@@ -508,11 +646,11 @@ export async function getWorkerDashboardData(
           work_records(*),
           reviews(*)
         `)
-        .eq("user_id", user.id)
+        .eq("user_id", resolvedUserId)
         .maybeSingle();
 
       if (worker && !error) {
-        return mapWorkerRowToDashboard(worker, user.user_metadata?.full_name);
+        return mapWorkerRowToDashboard(worker, resolvedUserName);
       }
 
       // Authenticated user has not completed worker profile onboarding yet: never leak Rameshwar's demo data
@@ -520,10 +658,10 @@ export async function getWorkerDashboardData(
         profile: {
           ...defaultDashboardData.profile,
           id: "",
-          userId: user.id,
+          userId: resolvedUserId,
           registryId: "PENDING-ONBOARDING",
           slug: "",
-          fullName: (user.user_metadata?.full_name as string) || "New Worker",
+          fullName: resolvedUserName,
           avatarUrl: undefined,
           occupation: "Complete Onboarding to Set Trade",
           headline: "Complete your 3-minute craft profile to appear in search",
@@ -568,6 +706,9 @@ export async function getWorkerDashboardData(
     return defaultDashboardData;
   } catch (err) {
     console.error("Error loading dashboard data:", err);
+    if (targetSlug && !matchedFeaturedSlug) {
+      return null as unknown as WorkerDashboardData;
+    }
     return defaultDashboardData;
   }
 }

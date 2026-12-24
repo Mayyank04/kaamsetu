@@ -179,11 +179,13 @@ describe("MASTER ENGINEERING RECOVERY & PRODUCTION READINESS", () => {
   // Group 3: Role Architecture & Multi-Role Validation
   // ==========================================================================
   describe("3. Multi-Role Architecture & Validation Schemas", () => {
-    test("3.1 directRegistrationSchema accepts 'vendor' and all valid platform roles", () => {
+    test("3.1 directRegistrationSchema accepts 'vendor' and all valid platform roles (with optional email)", () => {
       const roles = ["worker", "vendor", "contractor", "customer", "institution"] as const;
       for (const role of roles) {
-        const result = directRegistrationSchema.safeParse({
+        const resultWithEmail = directRegistrationSchema.safeParse({
           fullName: "Arup Barua",
+          phone: "+919876543210",
+          verificationProof: "eyJqdGkiOiJ0ZXN0In0.validproofsignature123456",
           email: `${role}@example.com`,
           password: "SecurePassword123!",
           confirmPassword: "SecurePassword123!",
@@ -191,7 +193,20 @@ describe("MASTER ENGINEERING RECOVERY & PRODUCTION READINESS", () => {
           termsAccepted: true,
           privacyAccepted: true,
         });
-        assert.ok(result.success, `Registration schema should accept role: ${role}`);
+        assert.ok(resultWithEmail.success, `Registration schema should accept role with email: ${role}`);
+
+        const resultWithoutEmail = directRegistrationSchema.safeParse({
+          fullName: "Arup Barua",
+          phone: "+919876543210",
+          verificationProof: "eyJqdGkiOiJ0ZXN0In0.validproofsignature123456",
+          email: "",
+          password: "SecurePassword123!",
+          confirmPassword: "SecurePassword123!",
+          role,
+          termsAccepted: true,
+          privacyAccepted: true,
+        });
+        assert.ok(resultWithoutEmail.success, `Registration schema should accept role without email: ${role}`);
       }
     });
 

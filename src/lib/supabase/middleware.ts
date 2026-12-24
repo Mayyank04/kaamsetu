@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env, isConfigured } from "@/lib/env";
+import { resilientSupabaseFetch } from "@/lib/supabase/resilient-fetch";
 
 /**
  * Validates HMAC-SHA256 signature for session token in Edge/Middleware using Web Crypto API.
@@ -93,6 +94,7 @@ export async function updateSession(request: NextRequest) {
         env.NEXT_PUBLIC_SUPABASE_URL || "",
         env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
         {
+          global: { fetch: resilientSupabaseFetch },
           cookies: {
             getAll() {
               return request.cookies.getAll();

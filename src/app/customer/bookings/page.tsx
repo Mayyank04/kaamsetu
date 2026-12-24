@@ -1,18 +1,25 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { getAuthenticatedSession } from "@/lib/auth/server";
 import { getCustomerBookings } from "@/lib/supabase/db/bookings";
 import { CustomerBookingsContainer } from "@/components/customer/customer-bookings-container";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Customer Service Bookings | KAAMSETU Sovereign Trust",
+  title: "My Service Bookings | KAAMSETU",
   description:
-    "Track active technical projects, review milestone transitions, and leave verified ratings for hired Indian skilled craftspeople.",
+    "Track your service requests, view booking statuses, and connect directly with skilled professionals.",
 };
 
 export default async function CustomerBookingsPage() {
-  const customerId = "22222222-2222-2222-2222-222222220001";
-  const initialBookings = await getCustomerBookings(customerId);
+  const { user } = await getAuthenticatedSession();
+
+  if (!user) {
+    redirect("/login?redirect=/customer/bookings");
+  }
+
+  const initialBookings = await getCustomerBookings(user.id);
 
   return (
     <div className="min-h-screen bg-background">

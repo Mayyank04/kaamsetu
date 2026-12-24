@@ -21,6 +21,7 @@ import { isConfigured } from "@/lib/env";
 import { generateQrDataUrl } from "@/lib/qr/generate";
 import { PrintCredentialButton } from "@/components/verify/print-button";
 import { verifyCredentialSignature, CanonicalCredentialPayload } from "@/lib/crypto/credential-signer";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 
 interface VerifyPageProps {
   params: Promise<{ registryId: string }>;
@@ -118,8 +119,36 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
     }
   }
 
-  // 2. Demo Mode: Fallback lookup across demo registry (ONLY if demo auth is allowed)
-  if (!worker && isConfigured.demoAllowed) {
+  // 2. Local / Isolated Demo Mode: Check locally persisted demo worker profiles first, then illustrative fixtures
+  let isSandboxOrDemoCard = false;
+  if (!worker && isDemoPersistenceAllowed()) {
+    const localWp = localDemoStore.findWorkerProfileBySlugOrId(registryId);
+    if (localWp) {
+      worker = {
+        registryId: localWp.registry_id,
+        fullName: localWp.full_name,
+        photoUrl: null,
+        primaryTrade: localWp.headline || localWp.occupation,
+        nsqfLevel: 3,
+        yearsExperience: localWp.years_experience,
+        city: localWp.city,
+        state: localWp.state,
+        kaamScore: localWp.kaamscore,
+        kaamScoreLevel: localWp.kaamscore_level,
+        aadhaarVerified: false,
+        digiLockerLinked: false,
+        phoneVerificationStatus: localWp.phone_verification_status,
+        isPublished: localWp.is_published,
+        slug: localWp.slug,
+        createdAt: localWp.created_at,
+      };
+      isPublished = localWp.is_published;
+      isSandboxOrDemoCard = localWp.phone_verification_status !== "sms_verified";
+      verificationStatus = isSandboxOrDemoCard ? "unverified" : "active";
+    }
+  }
+
+  if (!worker && isDemoPersistenceAllowed()) {
     const demo = FEATURED_PROFESSIONALS.find(
       (p) =>
         p.registryId.toLowerCase() === registryId.toLowerCase() ||
@@ -139,6 +168,7 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
         kaamScoreLevel: demo.kaamScore.level,
         aadhaarVerified: demo.aadhaarVerified,
         digiLockerLinked: demo.digiLockerLinked,
+        phoneVerificationStatus: demo.phoneVerificationStatus,
         isPublished: true,
         slug:
           demo.fullName.toLowerCase().replace(/\s+/g, "-") +
@@ -146,7 +176,8 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
           demo.location.city.toLowerCase(),
         createdAt: "2025-03-12T00:00:00Z",
       };
-      verificationStatus = "active";
+      isSandboxOrDemoCard = true;
+      verificationStatus = "unverified";
     }
   }
 
@@ -206,16 +237,34 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
   return (
     <div className="min-h-screen bg-background py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-2xl mx-auto space-y-8">
-        {/* Verification Status Banner */}
+        {/* Verification Status Banner — Truthfully covers every status without false positives */}
         {verificationStatus === "revoked" ? (
           <div className="p-4 rounded-md bg-red-50 border border-red-300 text-red-900 flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
             <div className="text-xs">
-              <strong className="block font-bold">
-                REVOKED WORKFORCE CREDENTIAL
-              </strong>
+              <strong className="block font-bold">REVOKED SKILL CREDENTIAL</strong>
               <span>
-                {statusReason || "This workforce credential has been formally revoked and is no longer valid."}
+                {statusReason || "This credential has been formally revoked and is no longer valid."}
+              </span>
+            </div>
+          </div>
+        ) : verificationStatus === "tampered" ? (
+          <div className="p-4 rounded-md bg-red-50 border border-red-300 text-red-900 flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+            <div className="text-xs">
+              <strong className="block font-bold">CREDENTIAL INTEGRITY CHECK FAILED</strong>
+              <span>
+                {statusReason || "The digital signature on this record could not be verified. Do not rely on this card."}
+              </span>
+            </div>
+          </div>
+        ) : verificationStatus === "expired" ? (
+          <div className="p-4 rounded-md bg-amber-50 border border-amber-300 text-amber-900 flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div className="text-xs">
+              <strong className="block font-bold">CREDENTIAL EXPIRED</strong>
+              <span>
+                {statusReason || "This credential has passed its validity period and requires renewal."}
               </span>
             </div>
           </div>
@@ -223,11 +272,19 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
           <div className="p-4 rounded-md bg-amber-50 border border-amber-300 text-amber-900 flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
             <div className="text-xs">
-              <strong className="block font-bold">
-                CREDENTIAL SUSPENDED
-              </strong>
+              <strong className="block font-bold">CREDENTIAL SUSPENDED</strong>
               <span>
-                {statusReason || "This workforce credential is currently suspended pending review."}
+                {statusReason || "This credential is currently suspended pending review."}
+              </span>
+            </div>
+          </div>
+        ) : isSandboxOrDemoCard || verificationStatus !== "active" ? (
+          <div className="p-4 rounded-md bg-amber-50 border border-amber-300 text-amber-950 flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" />
+            <div className="text-xs">
+              <strong className="block font-bold">DEMO / SANDBOX SKILL CARD (TEST MODE)</strong>
+              <span>
+                Created in sandbox demonstration mode. This card does not represent government, institutional, or live carrier phone verification.
               </span>
             </div>
           </div>
@@ -235,11 +292,9 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
           <div className="p-4 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-3">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             <div className="text-xs">
-              <strong className="block font-bold">
-                VERIFIED SOVEREIGN WORKFORCE IDENTITY
-              </strong>
+              <strong className="block font-bold">VERIFIED DIGITAL SKILL CARD</strong>
               <span>
-                This identity is cryptographically signed under RFC 8785 Canonical JSON & HMAC-SHA256 standards.
+                Signed by KAAMSETU digital verification. Check individual badges below for phone, peer, or institution status.
               </span>
             </div>
           </div>
@@ -296,13 +351,15 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
             </div>
             <div>
               <span className="text-[10px] text-sand/60 block uppercase">Aadhaar Status</span>
-              <span className="font-bold text-emerald-400">{maskAadhaar(worker.aadhaarVerified)}</span>
+              <span className={worker.aadhaarVerified ? "font-bold text-emerald-400" : "font-bold text-sand/80"}>
+                {maskAadhaar(worker.aadhaarVerified)}
+              </span>
             </div>
           </div>
 
           <div className="pt-4 border-t border-sand/20 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-sand/70">
-            <span>ISSUED UNDER OPEN SOVEREIGN SKILL PROTOCOL</span>
-            <span className="font-mono">VALID NATIONWIDE (28 STATES)</span>
+            <span>KAAMSETU DIGITAL SKILL IDENTITY</span>
+            <span className="font-mono">DIGITAL PROFILE (36 STATES &amp; UTs)</span>
           </div>
         </div>
 

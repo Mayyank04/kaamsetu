@@ -13,6 +13,7 @@ import {
   MapPin,
   Lock,
   ChevronDown,
+  Check,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -105,7 +106,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div className="lg:col-span-5 flex justify-center">
+            <div className="lg:col-span-5 flex justify-center animate-in fade-in slide-in-from-bottom-3 duration-300">
               <SovereignCard worker={FEATURED_PROFESSIONALS[0]} />
             </div>
           </div>
@@ -207,11 +208,10 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setSelectedTradeSlug("all")}
-              className={`min-h-[40px] px-3.5 rounded-sm text-xs font-semibold whitespace-nowrap border transition-colors ${
-                selectedTradeSlug === "all"
-                  ? "bg-forest text-ivory border-forest"
-                  : "bg-card border-forest/15 text-charcoal hover:border-forest/40"
-              }`}
+              className={`min-h-[40px] px-3.5 rounded-sm text-xs font-semibold whitespace-nowrap border transition-colors ${selectedTradeSlug === "all"
+                ? "bg-forest text-ivory border-forest"
+                : "bg-card border-forest/15 text-charcoal hover:border-forest/40"
+                }`}
             >
               All Trades
             </button>
@@ -220,11 +220,10 @@ export default function HomePage() {
                 key={p.slug}
                 type="button"
                 onClick={() => setSelectedTradeSlug(p.slug)}
-                className={`min-h-[40px] px-3.5 rounded-sm text-xs font-semibold whitespace-nowrap border transition-colors ${
-                  selectedTradeSlug === p.slug
-                    ? "bg-forest text-ivory border-forest"
-                    : "bg-card border-forest/15 text-charcoal hover:border-forest/40"
-                }`}
+                className={`min-h-[40px] px-3.5 rounded-sm text-xs font-semibold whitespace-nowrap border transition-colors ${selectedTradeSlug === p.slug
+                  ? "bg-forest text-ivory border-forest"
+                  : "bg-card border-forest/15 text-charcoal hover:border-forest/40"
+                  }`}
               >
                 {p.title.split("&")[0]}
               </button>
@@ -320,6 +319,85 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* 4B. BENEFITS FOR WORKERS & CUSTOMERS: Editorial Split Panel */}
+      <section className="container mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="rounded-md border border-forest/15 bg-card overflow-hidden grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-forest/15">
+          <div className="p-6 sm:p-8 space-y-5">
+            <div className="space-y-1.5">
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-forest">
+                For skilled workers &amp; artisans
+              </h2>
+              <p className="text-sm text-charcoal-muted leading-relaxed">
+                Build a lasting work identity you own and carry to every job site.
+              </p>
+            </div>
+            <ul className="space-y-3 text-sm text-charcoal">
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Keep 100% of your wages with permanent ₹0.00 platform commission.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Speak or type your skills in Hindi, Assamese, Bengali, or 36 more Indian languages.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Share a scannable QR skill card with customers, homeowners, and contractors.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Control your own privacy: make your profile public or private anytime.</span>
+              </li>
+            </ul>
+            <div className="pt-1">
+              <Button asChild className="min-h-[44px] bg-forest hover:bg-forest-600 text-ivory text-sm font-semibold px-5">
+                <Link href="/onboarding">
+                  Create My Skill Profile
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 space-y-5 bg-surface-elevated">
+            <div className="space-y-1.5">
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-forest">
+                For homeowners &amp; site contractors
+              </h2>
+              <p className="text-sm text-charcoal-muted leading-relaxed">
+                Find reliable trade professionals directly, with clear skills and honest verification labels.
+              </p>
+            </div>
+            <ul className="space-y-3 text-sm text-charcoal">
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Search across 12 structured trade categories, from electricians and plumbers to tailors and masons.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>See clear phone verification status and documented work experience before booking.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Send direct service requests in Guwahati Urban and Shillong Urban with transparent estimates.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-forest shrink-0 mt-1" aria-hidden="true" />
+                <span>Communicate easily across languages using the built-in voice and text translator.</span>
+              </li>
+            </ul>
+            <div className="pt-1">
+              <Button variant="outline" asChild className="min-h-[44px] border-forest/25 text-forest hover:bg-forest/5 text-sm font-semibold px-5">
+                <Link href="/find-professionals">
+                  Find a Professional
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 5. TRUST, PRIVACY & REGIONAL AVAILABILITY */}
       <section className="border-t border-b border-forest/15 bg-forest text-ivory py-14 sm:py-16">
         <div className="container mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
@@ -379,6 +457,72 @@ export default function HomePage() {
                 <Link href="/translate">Open Translator</Link>
               </Button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. FREQUENTLY ASKED QUESTIONS: Plain-language, keyboard & screen-reader accessible */}
+      <section className="container mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-3xl mx-auto space-y-6">
+          <div className="space-y-1.5">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-forest">
+              Common questions
+            </h2>
+            <p className="text-sm text-charcoal-muted">
+              Straight answers about registration, privacy, phone verification, and service areas.
+            </p>
+          </div>
+
+          <div className="rounded-md border border-forest/15 bg-card divide-y divide-forest/12">
+            <details className="group p-5" open>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm sm:text-base font-semibold text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs">
+                <span>Do I need a degree or English skills to create a profile?</span>
+                <ChevronDown className="h-4 w-4 text-forest shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="mt-3 text-sm text-charcoal-muted leading-relaxed">
+                No. KAAMSETU is built for hands-on craftspeople and trade workers. You can speak or type your trade experience in Hindi, Assamese, Bengali, Tamil, Telugu, or any of 39 Indian languages, and review every detail before publishing.
+              </p>
+            </details>
+
+            <details className="group p-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm sm:text-base font-semibold text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs">
+                <span>How much commission does KAAMSETU charge on worker earnings?</span>
+                <ChevronDown className="h-4 w-4 text-forest shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="mt-3 text-sm text-charcoal-muted leading-relaxed">
+                Zero. KAAMSETU charges ₹0.00 commission on worker wages. Workers keep 100% of what they earn from customers and contractors.
+              </p>
+            </details>
+
+            <details className="group p-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm sm:text-base font-semibold text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs">
+                <span>What does the Phone Verified badge mean?</span>
+                <ChevronDown className="h-4 w-4 text-forest shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="mt-3 text-sm text-charcoal-muted leading-relaxed">
+                A Phone Verified badge confirms that the worker verified access to their mobile number via a one-time code. It does not claim a government ID check or background check. Accounts verified in testing mode are clearly labeled Test verified.
+              </p>
+            </details>
+
+            <details className="group p-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm sm:text-base font-semibold text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs">
+                <span>Where can customers request direct bookings right now?</span>
+                <ChevronDown className="h-4 w-4 text-forest shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="mt-3 text-sm text-charcoal-muted leading-relaxed">
+                Workers across all 36 States and Union Territories can create and share digital skill profiles. Direct booking dispatch is currently active in Guwahati Urban (PIN 781001–781039) and Shillong Urban (PIN 793001–793022).
+              </p>
+            </details>
+
+            <details className="group p-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm sm:text-base font-semibold text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs">
+                <span>Is an email address required to sign up?</span>
+                <ChevronDown className="h-4 w-4 text-forest shrink-0 transition-transform duration-200 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="mt-3 text-sm text-charcoal-muted leading-relaxed">
+                No. You only need your mobile number to create an account. Email is completely optional and can be added for account recovery or skipped.
+              </p>
+            </details>
           </div>
         </div>
       </section>

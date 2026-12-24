@@ -1,7 +1,8 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { WorkerProfile, Occupation, Skill, PortfolioItem, Review, WorkRecord } from "@/types/database.types";
 import { FEATURED_PROFESSIONALS } from "@/lib/data/professionals";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 
 export interface WorkerFilterParams {
   search?: string;
@@ -37,45 +38,95 @@ export interface WorkerProfileWithRelations extends WorkerProfile {
  * Returns mock published worker profiles for local development and test resilience
  */
 function getMockWorkerProfiles(filters: WorkerFilterParams): WorkerProfile[] {
-  let result = FEATURED_PROFESSIONALS.map((p) => ({
-    id: p.id,
-    user_id: `33333333-3333-3333-3333-33333333000${p.id.slice(-1)}`,
-    registry_id: p.registryId,
-    slug: p.fullName.toLowerCase().replace(/\s+/g, "-") + "-" + p.location.city.toLowerCase(),
-    occupation_id: "11111111-1111-1111-1111-111111111101",
-    headline: p.primaryTrade,
-    bio: p.bio,
-    years_experience: p.yearsExperience,
-    hourly_rate: 150.0,
-    daily_rate_min: p.dailyRateEstimate?.min || 1000,
-    daily_rate_max: p.dailyRateEstimate?.max || 1800,
-    city: p.location.city,
-    state: p.location.state,
-    pincode: p.location.pincode,
-    service_radius_km: 25,
-    languages: p.languages,
-    kaamscore: p.kaamScore.totalScore,
-    kaamscore_level: p.kaamScore.level,
-    aadhaar_verified: p.aadhaarVerified,
-    digilocker_linked: p.digiLockerLinked,
-    is_published: true,
-    availability_status: p.availabilityStatus as "available",
-    travel_willingness: "adjacent_districts" as const,
-    profile_type: p.profileType || "service_professional",
-    business_name: p.businessName || null,
-    vendor_type: p.vendorType || null,
-    stall_type: p.stallType || null,
-    operating_hours: p.operatingHours || null,
-    product_catalog: p.productCatalog || [],
-    delivery_available: Boolean(p.deliveryAvailable),
-    contact_preference: p.contactPreference || "phone",
-    phone_verification_status: (p as any).phoneVerificationStatus || "sms_verified",
-    category_slug: (p as any).categorySlug || "electrical",
-    created_at: p.createdAt,
-    updated_at: p.updatedAt,
-    subTrades: p.subTrades,
-    photoUrl: p.photoUrl,
-  }));
+  const localPublished = isDemoPersistenceAllowed()
+    ? localDemoStore.listPublishedWorkerProfiles().map((wp) => ({
+        id: wp.id,
+        user_id: wp.user_id,
+        registry_id: wp.registry_id,
+        slug: wp.slug,
+        fullName: wp.full_name,
+        occupation_id: "11111111-1111-1111-1111-111111111101",
+        headline: wp.headline || wp.occupation,
+        bio: wp.bio,
+        years_experience: wp.years_experience,
+        hourly_rate: 150.0,
+        daily_rate_min: wp.daily_rate_min || 800,
+        daily_rate_max: wp.daily_rate_max || 1500,
+        city: wp.city,
+        state: wp.state,
+        district: wp.district,
+        pincode: wp.pincode,
+        service_radius_km: 25,
+        languages: wp.languages,
+        kaamscore: wp.kaamscore,
+        kaamscore_level: wp.kaamscore_level,
+        aadhaar_verified: false,
+        digilocker_linked: false,
+        is_published: true,
+        availability_status: wp.availability_status as "available",
+        travel_willingness: "adjacent_districts" as const,
+        profile_type: wp.profile_type || "service_professional",
+        business_name: wp.business_name || null,
+        vendor_type: wp.vendor_type || null,
+        stall_type: wp.stall_type || null,
+        operating_hours: wp.operating_hours || null,
+        product_catalog: wp.product_catalog || [],
+        delivery_available: Boolean(wp.delivery_available),
+        contact_preference: wp.contact_preference || "phone",
+        phone_verification_status: wp.phone_verification_status || "sandbox_verified",
+        category_slug: wp.category_slug || "other",
+        created_at: wp.created_at,
+        updated_at: wp.updated_at,
+        subTrades: wp.skills,
+        photoUrl: null,
+        isDemoRecord: false,
+      }))
+    : [];
+
+  let result = [
+    ...localPublished,
+    ...FEATURED_PROFESSIONALS.map((p) => ({
+      id: p.id,
+      user_id: `33333333-3333-3333-3333-33333333000${p.id.slice(-1)}`,
+      registry_id: p.registryId,
+      slug: p.fullName.toLowerCase().replace(/\s+/g, "-") + "-" + p.location.city.toLowerCase(),
+      fullName: p.fullName,
+      occupation_id: "11111111-1111-1111-1111-111111111101",
+      headline: p.primaryTrade,
+      bio: p.bio,
+      years_experience: p.yearsExperience,
+      hourly_rate: 150.0,
+      daily_rate_min: p.dailyRateEstimate?.min || 1000,
+      daily_rate_max: p.dailyRateEstimate?.max || 1800,
+      city: p.location.city,
+      state: p.location.state,
+      pincode: p.location.pincode,
+      service_radius_km: 25,
+      languages: p.languages,
+      kaamscore: p.kaamScore.totalScore,
+      kaamscore_level: p.kaamScore.level,
+      aadhaar_verified: p.aadhaarVerified,
+      digilocker_linked: p.digiLockerLinked,
+      is_published: true,
+      availability_status: p.availabilityStatus as "available",
+      travel_willingness: "adjacent_districts" as const,
+      profile_type: p.profileType || "service_professional",
+      business_name: p.businessName || null,
+      vendor_type: p.vendorType || null,
+      stall_type: p.stallType || null,
+      operating_hours: p.operatingHours || null,
+      product_catalog: p.productCatalog || [],
+      delivery_available: Boolean(p.deliveryAvailable),
+      contact_preference: p.contactPreference || "phone",
+      phone_verification_status: (p as any).phoneVerificationStatus || "sms_verified",
+      category_slug: (p as any).categorySlug || "electrical",
+      created_at: p.createdAt,
+      updated_at: p.updatedAt,
+      subTrades: p.subTrades,
+      photoUrl: p.photoUrl,
+      isDemoRecord: true,
+    })),
+  ];
 
   if (filters.profileType && filters.profileType !== "all") {
     result = result.filter(
@@ -99,6 +150,7 @@ function getMockWorkerProfiles(filters: WorkerFilterParams): WorkerProfile[] {
     const q = filters.search.toLowerCase().trim();
     result = result.filter(
       (w) =>
+        ((w as any).fullName || "").toLowerCase().includes(q) ||
         w.headline.toLowerCase().includes(q) ||
         w.bio.toLowerCase().includes(q) ||
         w.city.toLowerCase().includes(q) ||
@@ -198,7 +250,7 @@ function getMockWorkerProfiles(filters: WorkerFilterParams): WorkerProfile[] {
   return result.slice(
     filters.offset || 0,
     (filters.offset || 0) + (filters.limit || 20)
-  );
+  ) as unknown as WorkerProfile[];
 }
 
 /**
@@ -209,7 +261,7 @@ export async function getPublishedWorkerProfiles(
   filters: WorkerFilterParams = {}
 ): Promise<WorkerProfile[]> {
   if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment()) {
       throw new Error("FATAL DATABASE CONFIGURATION: Supabase is unconfigured in production. Cannot query worker profiles.");
     }
     return getMockWorkerProfiles(filters);
@@ -319,10 +371,10 @@ export async function getPublishedWorkerProfiles(
       error = retryResult.error;
     }
 
-    if (error || (process.env.NODE_ENV !== "production" && (!data || data.length === 0 || (data[0] && !(data[0] as any).profile_type)))) {
-      if (process.env.NODE_ENV !== "production") {
+    if (error || (isDemoPersistenceAllowed() && (!data || data.length === 0 || (data[0] && !(data[0] as any).profile_type)))) {
+      if (isDemoPersistenceAllowed()) {
         if (error) {
-          console.warn("[getPublishedWorkerProfiles] Remote schema mismatch or query error; returning local fixtures:", error.message);
+          console.warn("[getPublishedWorkerProfiles] Remote DB unavailable in local/demo mode; returning local & sample dataset");
         }
         return getMockWorkerProfiles(filters);
       }
@@ -334,8 +386,8 @@ export async function getPublishedWorkerProfiles(
 
     return (data as unknown as WorkerProfile[]) || [];
   } catch (err: any) {
-    if (process.env.NODE_ENV !== "production") {
-      console.warn("[getPublishedWorkerProfiles] Query exception; falling back to local worker dataset:", err.message);
+    if (isDemoPersistenceAllowed()) {
+      console.warn("[getPublishedWorkerProfiles] Query exception in local/demo mode; falling back to local dataset");
       return getMockWorkerProfiles(filters);
     }
     throw err;
@@ -346,18 +398,57 @@ export async function getPublishedWorkerProfiles(
  * Fetch a worker profile by unique slug.
  */
 export async function getWorkerProfileBySlug(slug: string): Promise<WorkerProfileWithRelations | null> {
+  const isStrictLiveProduction =
+    process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+
+  if (isDemoPersistenceAllowed()) {
+    const localWp = localDemoStore.findWorkerProfileBySlugOrId(slug);
+    if (localWp) {
+      return {
+        id: localWp.id,
+        user_id: localWp.user_id,
+        registry_id: localWp.registry_id,
+        slug: localWp.slug,
+        occupation_id: "11111111-1111-1111-1111-111111111101",
+        headline: localWp.headline || localWp.occupation,
+        bio: localWp.bio,
+        years_experience: localWp.years_experience,
+        hourly_rate: 150.0,
+        daily_rate_min: localWp.daily_rate_min || 800,
+        daily_rate_max: localWp.daily_rate_max || 1500,
+        city: localWp.city,
+        state: localWp.state,
+        pincode: localWp.pincode,
+        service_radius_km: 30,
+        languages: localWp.languages,
+        kaamscore: localWp.kaamscore,
+        kaamscore_level: localWp.kaamscore_level,
+        aadhaar_verified: false,
+        digilocker_linked: false,
+        is_published: localWp.is_published,
+        availability_status: localWp.availability_status,
+        travel_willingness: "adjacent_districts" as const,
+        created_at: localWp.created_at,
+        updated_at: localWp.updated_at,
+      };
+    }
+  }
+
   if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
+    if (isStrictLiveProduction) {
       throw new Error("FATAL DATABASE CONFIGURATION: Supabase is unconfigured in production. Cannot query worker profile.");
     }
-    const demo =
-      FEATURED_PROFESSIONALS.find((p) => {
-        const pSlug =
-          p.fullName.toLowerCase().replace(/\s+/g, "-") +
-          "-" +
-          p.location.city.toLowerCase();
-        return pSlug === slug || p.id === slug || p.registryId === slug;
-      }) || FEATURED_PROFESSIONALS[0];
+    const demo = FEATURED_PROFESSIONALS.find((p) => {
+      const pSlug =
+        p.fullName.toLowerCase().replace(/\s+/g, "-") +
+        "-" +
+        p.location.city.toLowerCase();
+      return pSlug === slug || p.id === slug || p.registryId === slug;
+    });
+
+    if (!demo) {
+      return null;
+    }
 
     return {
       id: demo.id,

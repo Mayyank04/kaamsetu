@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import { ConfigurationError } from "@/lib/errors/app-error";
+import { resilientSupabaseFetch } from "@/lib/supabase/resilient-fetch";
 
 /**
  * Service role client with elevated permissions.
@@ -23,6 +24,9 @@ export function createAdminClient() {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+    },
+    global: {
+      fetch: resilientSupabaseFetch,
     },
   });
 }

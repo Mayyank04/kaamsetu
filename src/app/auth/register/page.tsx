@@ -57,11 +57,20 @@ export default function RegisterPage() {
   const [phoneState, setPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
   const [verificationProof, setVerificationProof] = React.useState<string | null>(null);
   const [verificationStatus, setVerificationStatus] = React.useState<string | null>(null);
-  const [isSandbox, setIsSandbox] = React.useState(true);
-  const [sandboxCode, setSandboxCode] = React.useState<string | null>("123456");
+  const [isSandbox, setIsSandbox] = React.useState(false);
+  const [sandboxCode, setSandboxCode] = React.useState<string | null>(null);
   const [otp, setOtp] = React.useState("");
   const [resendCooldown, setResendCooldown] = React.useState(0);
   const [copiedOtp, setCopiedOtp] = React.useState(false);
+
+  const maskDisplayPhone = (raw: string) => {
+    const digits = raw.replace(/\D/g, "");
+    if (digits.length >= 10) {
+      const last10 = digits.slice(-10);
+      return `${countryCode} ${last10.slice(0, 2)}****${last10.slice(6)}`;
+    }
+    return raw;
+  };
 
   // Loading & Error States
   const [isRegistering, setIsRegistering] = React.useState(false);
@@ -79,19 +88,20 @@ export default function RegisterPage() {
     return () => clearInterval(timer);
   }, [resendCooldown]);
 
-  // Copy testing OTP to clipboard and pre-fill input
+  // Copy testing OTP to clipboard and pre-fill input (sandbox/demo mode only)
   const handleCopyOtp = () => {
-    const code = sandboxCode || "123456";
+    if (!isSandbox || !sandboxCode) return;
     if (navigator?.clipboard) {
-      navigator.clipboard.writeText(code).catch(() => {});
+      navigator.clipboard.writeText(sandboxCode).catch(() => {});
     }
-    setOtp(code);
+    setOtp(sandboxCode);
     setCopiedOtp(true);
     setTimeout(() => setCopiedOtp(false), 2500);
   };
 
   // Step 2: User clicks "Send verification code" / "Verify phone number"
   const handleSendOtp = async () => {
+    if (phoneState === "sending_otp" || phoneState === "verifying_otp") return;
     setErrorMessage(null);
     setPhoneError(null);
     setOtpError(null);
@@ -124,8 +134,9 @@ export default function RegisterPage() {
       // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
       if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
         setNormalizedPhone(phoneCheck.e164);
-        setIsSandbox(data.isSandbox !== false);
-        setSandboxCode(data.sandboxCode || "123456");
+        const serverSandbox = data.isSandbox === true;
+        setIsSandbox(serverSandbox);
+        setSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
         if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
           setResendCooldown(data.retryAfterSeconds);
         }
@@ -142,8 +153,9 @@ export default function RegisterPage() {
       }
 
       setNormalizedPhone(phoneCheck.e164);
-      setIsSandbox(data.isSandbox !== false);
-      setSandboxCode(data.sandboxCode || "123456");
+      const serverSandbox = data.isSandbox === true;
+      setIsSandbox(serverSandbox);
+      setSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
       setResendCooldown(data.retryAfterSeconds || 45);
       setPhoneState("otp_sent");
       setOtp("");
@@ -156,6 +168,7 @@ export default function RegisterPage() {
   // Step 3: User submits OTP code
   const handleVerifyOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (phoneState === "verifying_otp") return;
     setErrorMessage(null);
     setOtpError(null);
 
@@ -188,7 +201,9 @@ export default function RegisterPage() {
       }
 
       setVerificationProof(data.verificationProof);
-      setVerificationStatus(data.phoneVerificationStatus || (data.isSandbox ? "sandbox_verified" : "sms_verified"));
+      const serverIsSandbox = data.isSandbox === true || data.verificationMethod === "sandbox";
+      setIsSandbox(serverIsSandbox);
+      setVerificationStatus(data.phoneVerificationStatus || (serverIsSandbox ? "sandbox_verified" : "sms_verified"));
       setPhoneState("verified");
     } catch (err: unknown) {
       setPhoneState("otp_sent");
@@ -418,7 +433,11 @@ export default function RegisterPage() {
                 {phoneState === "verified" && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-xs border border-emerald-200">
                     <Check className="w-3 h-3 text-emerald-600" />
-                    <span>Phone verified — Sandbox mode</span>
+                    <span>
+                      {verificationStatus === "sms_verified"
+                        ? "Phone verified"
+                        : "Phone verified — Sandbox mode"}
+                    </span>
                   </span>
                 )}
               </div>
@@ -429,7 +448,10 @@ export default function RegisterPage() {
                   aria-label="Country calling code"
                   disabled={phoneState === "verified"}
                   value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
+                  onChange={(e) => {
+                    setCountryCode(e.target.value);
+                    if (phoneState !== "idle") handleChangePhone();
+                  }}
                   className="w-28 sm:w-36 h-11 px-2.5 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest shrink-0 disabled:opacity-75 disabled:bg-surface/50"
                 >
                   {COUNTRY_CODES.map((c) => (
@@ -450,6 +472,12 @@ export default function RegisterPage() {
                     onChange={(e) => {
                       setPhone(e.target.value);
                       if (phoneError) setPhoneError(null);
+                      if (phoneState === "otp_sent") {
+                        setPhoneState("idle");
+                        setOtp("");
+                        setOtpError(null);
+                        setVerificationProof(null);
+                      }
                     }}
                     placeholder={countryCode === "+91" ? "9876543210" : "Mobile number"}
                     maxLength={16}
@@ -499,14 +527,20 @@ export default function RegisterPage() {
                   <div className="flex items-center gap-2">
                     <Check className="w-4 h-4 text-emerald-700 shrink-0" />
                     <div>
-                      <p className="font-semibold text-emerald-900">Phone verified — Sandbox mode</p>
-                      <p className="text-[11px] text-emerald-700 font-mono">Mobile: {normalizedPhone || phone}</p>
+                      <p className="font-semibold text-emerald-900">
+                        {verificationStatus === "sms_verified"
+                          ? "Phone verified"
+                          : "Phone verified — Sandbox mode"}
+                      </p>
+                      <p className="text-[11px] text-emerald-700 font-mono">
+                        Mobile: {maskDisplayPhone(normalizedPhone || phone)}
+                      </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleChangePhone}
-                    className="text-xs font-semibold text-forest underline hover:text-forest-700"
+                    className="text-xs font-semibold text-forest underline hover:text-forest-700 min-h-[36px] px-2"
                   >
                     Change
                   </button>
@@ -516,12 +550,19 @@ export default function RegisterPage() {
               {/* IN-PLACE OTP VERIFICATION SECTION (Rendered when code sent) */}
               {(phoneState === "otp_sent" || phoneState === "verifying_otp") && (
                 <div className="mt-3 p-4 bg-forest/5 border border-forest/20 rounded-xs space-y-3.5 animate-in fade-in">
-                  {/* Top Bar: Testing Mode Badge & Change Number */}
+                  {/* Top Bar: Mode Indicator & Change Number */}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-semibold">
-                      <FlaskConical className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>Sandbox testing mode</span>
-                    </div>
+                    {isSandbox ? (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-semibold">
+                        <FlaskConical className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>Sandbox testing mode</span>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-emerald-50 text-emerald-900 border border-emerald-200 text-[11px] font-semibold">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span>SMS verification</span>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={handleChangePhone}
@@ -532,35 +573,37 @@ export default function RegisterPage() {
                   </div>
 
                   <div>
-                    <h3 className="text-xs font-bold text-forest">Verify your phone number</h3>
+                    <h3 className="text-xs font-bold text-forest">Enter your verification code</h3>
                     <p className="text-xs text-charcoal-muted mt-0.5">
-                      Enter the 6-digit verification code sent to <span className="font-mono font-semibold text-forest">{normalizedPhone}</span>
+                      {isSandbox
+                        ? <>Enter the 6-digit sandbox test code for <span className="font-mono font-semibold text-forest">{maskDisplayPhone(normalizedPhone)}</span>.</>
+                        : <>We sent a 6-digit SMS code to <span className="font-mono font-semibold text-forest">{maskDisplayPhone(normalizedPhone)}</span>.</>}
                     </p>
                   </div>
 
-                  {/* Sandbox OTP Callout with Copy Button */}
-                  {isSandbox && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xs flex items-center justify-between text-xs gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-amber-950">Display sandbox code:</span>
+                  {/* Sandbox OTP Callout with Copy Button (strictly shown only when server returns sandboxCode) */}
+                  {isSandbox && sandboxCode && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xs flex flex-wrap items-center justify-between text-xs gap-2">
+                      <div className="flex items-center gap-2 whitespace-nowrap">
+                        <span className="font-semibold text-amber-950">Demo test code:</span>
                         <span className="font-mono text-base tracking-wider font-bold bg-white px-2.5 py-0.5 border border-amber-300 rounded-xs text-forest">
-                          {sandboxCode || "123456"}
+                          {sandboxCode}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={handleCopyOtp}
-                        className="px-3 py-1.5 text-xs font-semibold bg-forest text-ivory rounded-xs hover:bg-forest-600 transition-colors flex items-center gap-1.5 shrink-0"
+                        className="px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-forest text-ivory rounded-xs hover:bg-forest-600 transition-colors flex items-center gap-1.5 shrink-0"
                       >
                         {copiedOtp ? (
                           <>
                             <Check className="w-3.5 h-3.5 text-sand" />
-                            <span>Copied!</span>
+                            <span>Filled!</span>
                           </>
                         ) : (
                           <>
                             <Copy className="w-3.5 h-3.5 text-sand" />
-                            <span>Copy 123456</span>
+                            <span>Use {sandboxCode}</span>
                           </>
                         )}
                       </button>
@@ -570,7 +613,7 @@ export default function RegisterPage() {
                   {/* 6-Digit OTP Entry */}
                   <div className="space-y-1.5">
                     <label htmlFor="signup-otp" className="text-xs font-semibold text-forest block">
-                      Enter the 6-digit verification code
+                      6-digit verification code
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -581,11 +624,19 @@ export default function RegisterPage() {
                         maxLength={6}
                         autoFocus
                         value={otp}
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+                          if (pasted) {
+                            e.preventDefault();
+                            setOtp(pasted);
+                            if (otpError) setOtpError(null);
+                          }
+                        }}
                         onChange={(e) => {
                           setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
                           if (otpError) setOtpError(null);
                         }}
-                        placeholder="123456"
+                        placeholder="000000"
                         className="flex-1 h-11 px-3 text-center text-base tracking-[0.35em] font-mono bg-surface border border-forest/25 rounded-xs text-charcoal placeholder:text-charcoal-muted placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-forest transition-colors"
                       />
                       <Button
@@ -630,7 +681,7 @@ export default function RegisterPage() {
               )}
 
               <p className="text-[11px] text-charcoal-muted">
-                One account per verified mobile number. Testing mode code is <span className="font-mono font-bold text-forest">123456</span>.
+                We verify your mobile number to keep one trusted account per person.
               </p>
             </div>
 
