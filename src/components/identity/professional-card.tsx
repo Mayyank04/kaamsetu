@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { WorkerProfile } from "@/types/identity";
 import { TrustBadge } from "@/components/identity/trust-badge";
 import { VerifiedPhoneBadge } from "@/components/ui/verified-phone-badge";
@@ -12,15 +13,50 @@ import { Button } from "@/components/ui/button";
 
 interface ProfessionalCardProps {
   professional: WorkerProfile & {
+    slug?: string;
     photoUrl?: string;
     isDemoRecord?: boolean;
     bio?: string;
+    peerVerifiedCount?: number;
+    isDispatchEligible?: boolean;
+    rolloutZone?: string | null;
+  };
+}
+
+function getAvailabilityPill(status?: string | null) {
+  if (status === "available") {
+    return {
+      label: "Available Now",
+      dot: "bg-status-success",
+      tone: "bg-status-success-bg text-status-success border-status-success/25",
+    };
+  }
+  if (status === "on_site") {
+    return {
+      label: "On-Site · Advance Booking",
+      dot: "bg-status-warning",
+      tone: "bg-status-warning-bg text-status-warning border-status-warning/25",
+    };
+  }
+  return {
+    label: "Currently Unavailable",
+    dot: "bg-muted-foreground",
+    tone: "bg-surface-subtle text-muted-foreground border-border",
   };
 }
 
 export function ProfessionalCard({ professional }: ProfessionalCardProps) {
-  const workerSlug = `${professional.fullName.toLowerCase().replace(/\s+/g, "-")}-${professional.location.city.toLowerCase()}`;
-  const isVendor = professional.profileType === "goods_vendor" || professional.profileType === "hybrid_artisan";
+  const workerSlug =
+    professional.slug ||
+    `${professional.fullName.toLowerCase().replace(/\s+/g, "-")}-${professional.location.city.toLowerCase()}`;
+  const isVendor =
+    professional.profileType === "goods_vendor" ||
+    professional.profileType === "hybrid_artisan";
+  const hasPeerVerification =
+    (professional.endorsements?.length ?? 0) > 0 ||
+    (professional.peerVerifiedCount ?? 0) > 0;
+  const availability = getAvailabilityPill(professional.availabilityStatus);
+
   const stallTypeLabel: Record<string, string> = {
     fixed_stall: "Fixed Stall",
     mobile_cart: "Mobile Cart",
@@ -44,9 +80,11 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
               {stallTypeLabel[professional.stallType] || "Local Vendor"}
             </span>
           )}
-          <span className="rounded-xs bg-sand/30 dark:bg-sand/15 text-sand-800 dark:text-sand-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border border-sand/40">
-            [DEMO RECORD]
-          </span>
+          {professional.isDemoRecord && (
+            <span className="rounded-xs bg-status-warning-bg text-status-warning px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border border-status-warning/30">
+              SAMPLE DEMO
+            </span>
+          )}
         </div>
       </div>
 
@@ -58,9 +96,10 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
             {professional.photoUrl ? (
               <Image
                 src={professional.photoUrl}
-                alt={`Dignified portrait of ${professional.fullName}, ${professional.primaryTrade}`}
+                alt={`Portrait of ${professional.fullName}, ${professional.primaryTrade}`}
                 width={72}
                 height={72}
+                unoptimized={professional.photoUrl.startsWith("data:")}
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -72,28 +111,36 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
 
           <div className="space-y-1 flex-1 min-w-0">
             <div className="flex items-center gap-1.5">
-              <a
+              <Link
                 href={`/profile/${workerSlug}`}
                 className="font-bold text-brand-ink text-base leading-snug truncate hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs transition-colors"
               >
-                {professional.businessName ? professional.businessName : professional.fullName}
-              </a>
+                {professional.businessName
+                  ? professional.businessName
+                  : professional.fullName}
+              </Link>
               {professional.aadhaarVerified && (
                 <CheckCircle2
                   className="h-3.5 w-3.5 text-status-success shrink-0"
-                  aria-label="Verified Identity"
+                  aria-label="Aadhaar Linked"
                 />
               )}
             </div>
 
             <p className="text-xs font-semibold text-foreground line-clamp-1">
-              {professional.businessName ? `${professional.fullName} • ${professional.primaryTrade}` : professional.primaryTrade}
+              {professional.businessName
+                ? `${professional.fullName} · ${professional.primaryTrade}`
+                : professional.primaryTrade}
             </p>
 
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              <MapPin className="h-3.5 w-3.5 text-brand-ink shrink-0" aria-hidden="true" />
+              <MapPin
+                className="h-3.5 w-3.5 text-brand-ink shrink-0"
+                aria-hidden="true"
+              />
               <span className="truncate">
-                {professional.location.city}, {professional.location.state} • {professional.yearsExperience} yrs
+                {professional.location.city}, {professional.location.state} ·{" "}
+                {professional.yearsExperience} yrs
               </span>
             </div>
 
@@ -106,11 +153,28 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
           </div>
         </div>
 
+        {/* Availability & Rollout Zone Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs border font-medium ${availability.tone}`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${availability.dot}`} />
+            {availability.label}
+          </span>
+          {professional.isDispatchEligible !== undefined && (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              {professional.isDispatchEligible
+                ? professional.rolloutZone || "Active Pilot"
+                : "Discovery Only"}
+            </span>
+          )}
+        </div>
+
         {/* KAAMSCORE Index Pill */}
         <div className="rounded-xs bg-surface-subtle p-2.5 border border-border flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block">
-              KAAMSCORE™ Trust Index
+              KAAMSCORE™ Index
             </span>
             <span className="text-xs font-semibold text-brand-ink">
               {professional.kaamScore.tier}
@@ -124,30 +188,36 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
           </div>
         </div>
 
-        {/* Badges Row */}
+        {/* Authoritative Verification Badges Only */}
         <div className="flex flex-wrap items-center gap-1.5">
           <VerifiedPhoneBadge status={professional.phoneVerificationStatus} />
           {professional.aadhaarVerified && <TrustBadge type="aadhaar" />}
           {professional.digiLockerLinked && <TrustBadge type="digilocker" />}
-          <TrustBadge type="peer_verified" />
+          {hasPeerVerification && <TrustBadge type="peer_verified" />}
         </div>
 
         {/* Sub-Trades or Products Chips */}
         <div className="space-y-1.5 pt-1 flex-1">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-            {isVendor && professional.productCatalog && professional.productCatalog.length > 0
+            {isVendor &&
+            professional.productCatalog &&
+            professional.productCatalog.length > 0
               ? "Featured Goods & Items"
               : "Specialized Skills"}
           </span>
           <div className="flex flex-wrap gap-1.5">
-            {isVendor && professional.productCatalog && professional.productCatalog.length > 0 ? (
+            {isVendor &&
+            professional.productCatalog &&
+            professional.productCatalog.length > 0 ? (
               professional.productCatalog.slice(0, 3).map((item, i) => (
                 <span
                   key={item.id || i}
                   className="text-xs px-2 py-0.5 rounded-xs bg-sand/20 dark:bg-sand/10 border border-sand/40 dark:border-sand/25 text-foreground font-medium flex items-center gap-1"
                 >
                   <span>{item.name}</span>
-                  <span className="font-bold text-brand-ink tabular-nums">₹{item.price}/{item.unit}</span>
+                  <span className="font-bold text-brand-ink tabular-nums">
+                    ₹{item.price}/{item.unit}
+                  </span>
                 </span>
               ))
             ) : (
@@ -160,11 +230,13 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
                 </span>
               ))
             )}
-            {isVendor && professional.productCatalog && professional.productCatalog.length > 3 && (
-              <span className="text-xs px-1.5 py-0.5 rounded-xs bg-surface-subtle text-muted-foreground">
-                +{professional.productCatalog.length - 3} items
-              </span>
-            )}
+            {isVendor &&
+              professional.productCatalog &&
+              professional.productCatalog.length > 3 && (
+                <span className="text-xs px-1.5 py-0.5 rounded-xs bg-surface-subtle text-muted-foreground">
+                  +{professional.productCatalog.length - 3} items
+                </span>
+              )}
             {!isVendor && professional.subTrades.length > 3 && (
               <span className="text-xs px-1.5 py-0.5 rounded-xs bg-surface-subtle text-muted-foreground">
                 +{professional.subTrades.length - 3}
@@ -174,32 +246,51 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
         </div>
       </div>
 
-      {/* Card Footer: Rate & Action Button */}
+      {/* Card Footer: Rate & Actions */}
       <div className="p-4 pt-3 border-t border-divider mt-auto bg-card flex items-center justify-between gap-2">
         <div className="min-w-0">
           <span className="text-xs text-muted-foreground block">
-            {isVendor && professional.productCatalog && professional.productCatalog.length > 0
+            {isVendor &&
+            professional.productCatalog &&
+            professional.productCatalog.length > 0
               ? "Starting Price"
               : "Estimated Daily Rate"}
           </span>
           <span className="text-xs font-bold text-brand-ink tabular-nums">
-            {isVendor && professional.productCatalog && professional.productCatalog.length > 0
+            {isVendor &&
+            professional.productCatalog &&
+            professional.productCatalog.length > 0
               ? `₹${professional.productCatalog[0].price} / ${professional.productCatalog[0].unit}`
-              : professional.dailyRateEstimate
+              : professional.dailyRateEstimate &&
+                  professional.dailyRateEstimate.min > 0 &&
+                  professional.dailyRateEstimate.max > 0
                 ? `${formatINR(professional.dailyRateEstimate.min)} – ${formatINR(professional.dailyRateEstimate.max)}`
-                : "Standard Rate"}
+                : "Request quote"}
           </span>
         </div>
 
-        <CredentialDialog
-          worker={professional}
-          trigger={
-            <Button variant="default" size="sm" className="min-h-[40px] text-xs px-3 shrink-0">
-              <Eye className="mr-1.5 h-3.5 w-3.5 text-sand dark:text-primary-foreground" aria-hidden="true" />
-              View Credential
-            </Button>
-          }
-        />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="min-h-[44px] text-xs px-3"
+          >
+            <Link href={`/profile/${workerSlug}`}>Profile</Link>
+          </Button>
+          <CredentialDialog
+            worker={professional}
+            trigger={
+              <Button variant="default" size="sm" className="min-h-[44px] text-xs px-3">
+                <Eye
+                  className="mr-1.5 h-3.5 w-3.5 text-sand dark:text-primary-foreground"
+                  aria-hidden="true"
+                />
+                Credential
+              </Button>
+            }
+          />
+        </div>
       </div>
     </div>
   );

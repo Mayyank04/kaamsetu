@@ -6,8 +6,20 @@ const optionalInt = (min: number, max: number) =>
     z.number().int().min(min).max(max).optional()
   );
 
+export const MARKETPLACE_SORT_OPTIONS = [
+  "recommended",
+  "score",
+  "experience",
+  "rate_asc",
+  "rate_desc",
+  "availability",
+] as const;
+
+export type MarketplaceSortOption = (typeof MARKETPLACE_SORT_OPTIONS)[number];
+
 export const marketplaceWorkerQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
+  q: z.string().trim().max(120).optional(),
   category: z.string().trim().max(80).optional(),
   subcategory: z.string().trim().max(100).optional(),
   phoneVerificationStatus: z.string().trim().max(40).optional(),
@@ -25,10 +37,14 @@ export const marketplaceWorkerQuerySchema = z.object({
   language: z.string().trim().max(60).optional(),
   minExp: optionalInt(0, 80),
   maxExp: optionalInt(0, 80),
-  availability: z.enum(["all", "available", "on_site"]).optional(),
+  availability: z.enum(["all", "available", "on_site", "unavailable"]).optional(),
   minScore: optionalInt(0, 900),
+  sort: z.enum(MARKETPLACE_SORT_OPTIONS).optional().default("recommended"),
+  rolloutScope: z.enum(["all", "pilot_only"]).optional().default("all"),
+  page: optionalInt(1, 500),
   limit: optionalInt(1, 100),
   offset: optionalInt(0, 10000),
+  cursor: z.string().trim().max(120).optional(),
 });
 
 export const marketplaceCategoryQuerySchema = z.object({

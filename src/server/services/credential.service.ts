@@ -336,6 +336,21 @@ export class CredentialService {
       );
 
       if (localWp) {
+        // Suspended or deleted account guard: NEVER publicly expose suspended workers
+        if (!localDemoStore.isWorkerAccountActive(localWp.user_id)) {
+          return {
+            found: true,
+            isValid: false,
+            status: "suspended",
+            isDemo: true,
+            reason:
+              "This worker account is currently suspended or inactive and is not publicly verifiable.",
+            verificationUrl: buildVerificationUrl(localWp.registry_id),
+            credential: null,
+            worker: null,
+          };
+        }
+
         // Worker self-sovereign privacy guard: NEVER leak private profile info
         if (!localWp.is_published) {
           return {
@@ -434,13 +449,28 @@ export class CredentialService {
             is_published,
             created_at,
             occupation:occupations(name, nsqf_level),
-            profile:profiles(full_name, avatar_url)
+            profile:profiles(full_name, avatar_url, account_status)
           `
           )
           .eq("registry_id", registryId)
           .maybeSingle();
 
         if (data && !error) {
+          const profCheck = Array.isArray(data.profile) ? data.profile[0] : data.profile;
+          if (profCheck?.account_status && profCheck.account_status !== "active") {
+            return {
+              found: true,
+              isValid: false,
+              status: "suspended",
+              isDemo: isIsolatedDemoEnvironment(),
+              reason:
+                "This worker account is currently suspended or inactive and is not publicly verifiable.",
+              verificationUrl: buildVerificationUrl(data.registry_id),
+              credential: null,
+              worker: null,
+            };
+          }
+
           if (!data.is_published) {
             return {
               found: true,

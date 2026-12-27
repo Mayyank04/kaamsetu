@@ -6,6 +6,8 @@
 import { assertServerOnly } from "@/server/guard/server-only";
 import {
   getPublishedWorkerProfiles,
+  getPublishedWorkerProfilesPage,
+  PublishedWorkerPageResult,
   WorkerFilterParams,
 } from "@/lib/supabase/db/profiles";
 import {
@@ -23,6 +25,12 @@ export class MarketplaceRepository {
     filters: WorkerFilterParams
   ): Promise<WorkerProfile[]> {
     return getPublishedWorkerProfiles(filters);
+  }
+
+  public static async findPublishedProfessionalsPage(
+    filters: WorkerFilterParams
+  ): Promise<PublishedWorkerPageResult> {
+    return getPublishedWorkerProfilesPage(filters);
   }
 
   public static listCategories(): MarketplaceCategory[] {

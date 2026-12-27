@@ -716,9 +716,21 @@ export const localDemoStore = {
     return null;
   },
 
+  isWorkerAccountActive(userId: string): boolean {
+    const store = getMemoryContainer();
+    const acc = store.accounts[userId];
+    if (!acc) return true;
+    return acc.account_status === "active";
+  },
+
   listPublishedWorkerProfiles(): DemoWorkerProfileRecord[] {
     const store = getMemoryContainer();
-    return Object.values(store.workerProfiles).filter((wp) => wp.is_published);
+    return Object.values(store.workerProfiles).filter((wp) => {
+      if (!wp.is_published) return false;
+      const acc = store.accounts[wp.user_id];
+      if (acc && acc.account_status !== "active") return false;
+      return true;
+    });
   },
 
   saveBooking(booking: Booking): Booking {

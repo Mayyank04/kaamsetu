@@ -10,6 +10,10 @@ export const GET = createApiHandler(
 
     return createSuccessResponse(result.workers, {
       total: result.total,
+      totalCount: result.totalCount,
+      pagination: result.pagination,
+      sort: result.sort,
+      rollout: result.rollout,
       filters: result.filters,
     });
   },

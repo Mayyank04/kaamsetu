@@ -510,10 +510,13 @@ export async function getWorkerDashboardData(
 
   let matchedFeaturedSlug = false;
   if (targetSlug) {
-    // Check locally persisted demo worker profiles first (zero fake Rameshwar data!)
+    // Check locally persisted demo worker profiles first (block suspended/deleted accounts!)
     if (isDemoPersistenceAllowed()) {
       const localWp = localDemoStore.findWorkerProfileBySlugOrId(targetSlug);
       if (localWp) {
+        if (!localDemoStore.isWorkerAccountActive(localWp.user_id)) {
+          return null as unknown as WorkerDashboardData;
+        }
         return mapLocalWorkerToDashboard(localWp);
       }
     }
@@ -776,13 +779,13 @@ export async function getWorkerDashboardData(
       };
     };
 
-    // Public profile lookup by slug
+    // Public profile lookup by slug (strictly excludes suspended/deleted accounts)
     if (targetSlug) {
       const { data: slugWorker, error: slugErr } = await supabase
         .from("worker_profiles")
         .select(`
           *,
-          profile:profiles(full_name, avatar_url),
+          profile:profiles(full_name, avatar_url, account_status),
           occupation:occupations(*),
           worker_skills(*, skill:skills(*)),
           portfolio(*),
@@ -793,6 +796,10 @@ export async function getWorkerDashboardData(
         .maybeSingle();
 
       if (slugWorker && !slugErr) {
+        const prof = Array.isArray(slugWorker.profile) ? slugWorker.profile[0] : slugWorker.profile;
+        if (prof?.account_status && prof.account_status !== "active") {
+          return null as unknown as WorkerDashboardData;
+        }
         return await mapWorkerRowToDashboard(slugWorker);
       }
 

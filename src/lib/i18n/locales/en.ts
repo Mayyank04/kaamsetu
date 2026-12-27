@@ -35,7 +35,7 @@ export const en: TranslationDictionary = {
     operatingRegionsDesc: "Account registration and public discovery are open across all 36 States and Union Territories. Commercial on-demand dispatch is currently verified in Guwahati and Shillong urban pilot zones.",
   },
   explore: {
-    pageTitle: "Find Verified Professionals & Local Vendors",
+    pageTitle: "Find Skilled Professionals & Local Vendors",
     pageSubtitle: "Browse master craftspeople, licensed technicians, and neighborhood vendors across India.",
     searchPlaceholder: "Search by trade, skill, vendor name, or location...",
     allListings: "All Listings",
