@@ -18,6 +18,7 @@ import {
   BookingStatus,
   ContractorOrganization,
   Institution,
+  Review,
 } from "@/types/database.types";
 import { VendorProfile } from "@/types/vendor";
 import {
@@ -176,6 +177,48 @@ export interface DemoWorkerProfileRecord {
   updated_at: string;
 }
 
+export interface DemoNotificationRecord {
+  id: string;
+  user_id: string;
+  booking_id: string | null;
+  type:
+    | "booking_requested"
+    | "booking_accepted"
+    | "booking_declined"
+    | "booking_started"
+    | "booking_completed"
+    | "booking_rescheduled"
+    | "booking_cancelled"
+    | "booking_dispute_opened"
+    | "review_received"
+    | "system_notice";
+  title: string;
+  body: string;
+  action_url: string | null;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface DemoBookingDisputeRecord {
+  id: string;
+  booking_id: string;
+  raised_by_user_id: string;
+  raised_by_role: "customer" | "worker" | "contractor" | "admin";
+  category:
+    | "no_show"
+    | "work_quality"
+    | "pricing_mismatch"
+    | "safety_conduct"
+    | "cancellation_dispute"
+    | "support_help";
+  reason: string;
+  status: "open" | "under_review" | "resolved" | "closed";
+  resolution_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 interface PersistedDemoData {
   accounts: Record<string, DemoAccountRecord>;
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
@@ -185,6 +228,9 @@ interface PersistedDemoData {
   customerPreferences: Record<string, DemoCustomerPreferenceRecord>;
   onboardingDrafts: Record<string, DemoOnboardingDraftRecord>;
   bookings: Record<string, Booking>;
+  reviews: Record<string, Review>;
+  notifications: Record<string, DemoNotificationRecord>;
+  bookingDisputes: Record<string, DemoBookingDisputeRecord>;
   credentials: Record<string, DemoCredentialRecord>;
   consumedProofJtis: Record<string, number>;
   sessions: Record<string, DemoSessionRecord>;
@@ -239,6 +285,9 @@ function createEmptyStore(): PersistedDemoData {
     customerPreferences: {},
     onboardingDrafts: {},
     bookings: {},
+    reviews: {},
+    notifications: {},
+    bookingDisputes: {},
     credentials: {},
     consumedProofJtis: {},
     sessions: {},
@@ -262,6 +311,9 @@ function getMemoryContainer(): PersistedDemoData {
           customerPreferences: parsed.customerPreferences || {},
           onboardingDrafts: parsed.onboardingDrafts || {},
           bookings: parsed.bookings || {},
+          reviews: parsed.reviews || {},
+          notifications: parsed.notifications || {},
+          bookingDisputes: parsed.bookingDisputes || {},
           credentials: parsed.credentials || {},
           consumedProofJtis: parsed.consumedProofJtis || {},
           sessions: parsed.sessions || {},
@@ -783,24 +835,261 @@ export const localDemoStore = {
     return store.bookings[bookingId] || null;
   },
 
+  findBookingByIdempotencyKey(
+    customerId: string,
+    idempotencyKey: string
+  ): Booking | null {
+    const store = getMemoryContainer();
+    const key = idempotencyKey.trim();
+    if (!key) return null;
+    for (const bk of Object.values(store.bookings)) {
+      if (bk.customer_id === customerId && bk.idempotency_key === key) {
+        return bk;
+      }
+    }
+    return null;
+  },
+
+  findWorkerSlotConflict(
+    workerProfileId: string,
+    scheduledStart: string,
+    scheduledEnd?: string | null,
+    excludeBookingId?: string
+  ): Booking | null {
+    const store = getMemoryContainer();
+    const a0 = Date.parse(scheduledStart);
+    if (Number.isNaN(a0)) return null;
+    const TWO_HOURS = 2 * 60 * 60 * 1000;
+    const a1 =
+      scheduledEnd && !Number.isNaN(Date.parse(scheduledEnd))
+        ? Date.parse(scheduledEnd)
+        : a0 + TWO_HOURS;
+    for (const bk of Object.values(store.bookings)) {
+      if (excludeBookingId && bk.id === excludeBookingId) continue;
+      if (bk.worker_profile_id !== workerProfileId) continue;
+      if (bk.status !== "confirmed" && bk.status !== "in_progress") continue;
+      const b0 = Date.parse(bk.scheduled_start);
+      if (Number.isNaN(b0)) continue;
+      const b1 =
+        bk.scheduled_end && !Number.isNaN(Date.parse(bk.scheduled_end))
+          ? Date.parse(bk.scheduled_end)
+          : b0 + TWO_HOURS;
+      if (a0 < b1 && a1 > b0) {
+        return bk;
+      }
+    }
+    return null;
+  },
+
   updateBookingStatus(
     bookingId: string,
     status: BookingStatus,
-    cancellationReason?: string
+    cancellationReason?: string,
+    options?: {
+      finalCost?: number;
+      actorIsWorker?: boolean;
+      actorIsCustomer?: boolean;
+    }
   ): Booking | null {
+    const store = getMemoryContainer();
+    const existing = store.bookings[bookingId];
+    if (!existing) return null;
+    const nowIso = new Date().toISOString();
+    const nextPaymentStatus =
+      status === "completed"
+        ? "settled_direct"
+        : status === "cancelled"
+        ? "waived_cancelled"
+        : existing.payment_status || "direct_on_completion";
+    const updated: Booking = {
+      ...existing,
+      status,
+      cancellation_reason: cancellationReason ?? existing.cancellation_reason,
+      final_cost:
+        status === "completed"
+          ? options?.finalCost ?? existing.final_cost ?? existing.estimated_cost
+          : existing.final_cost,
+      platform_commission_amount: 0,
+      payment_status: nextPaymentStatus,
+      worker_completed_at:
+        status === "completed" && options?.actorIsWorker
+          ? existing.worker_completed_at || nowIso
+          : existing.worker_completed_at ?? null,
+      customer_confirmed_at:
+        status === "completed" && options?.actorIsCustomer
+          ? existing.customer_confirmed_at || nowIso
+          : existing.customer_confirmed_at ?? null,
+      updated_at: nowIso,
+    };
+    store.bookings[bookingId] = updated;
+    flushToDisk(store);
+    return updated;
+  },
+
+  rescheduleBooking(
+    bookingId: string,
+    scheduledStart: string,
+    scheduledEnd?: string | null,
+    reason?: string
+  ): Booking | null {
+    const store = getMemoryContainer();
+    const existing = store.bookings[bookingId];
+    if (!existing) return null;
+    const nowIso = new Date().toISOString();
+    const updated: Booking = {
+      ...existing,
+      scheduled_start: scheduledStart,
+      scheduled_end: scheduledEnd ?? null,
+      rescheduled_at: nowIso,
+      reschedule_count: (existing.reschedule_count || 0) + 1,
+      reschedule_reason: reason?.trim() || existing.reschedule_reason || null,
+      updated_at: nowIso,
+    };
+    store.bookings[bookingId] = updated;
+    flushToDisk(store);
+    return updated;
+  },
+
+  markBookingDisputed(bookingId: string, disputeStatus: "open" | "under_review" | "resolved" = "open"): Booking | null {
     const store = getMemoryContainer();
     const existing = store.bookings[bookingId];
     if (!existing) return null;
     const updated: Booking = {
       ...existing,
-      status,
-      cancellation_reason: cancellationReason ?? existing.cancellation_reason,
-      final_cost: status === "completed" ? existing.final_cost ?? existing.estimated_cost : existing.final_cost,
+      dispute_status: disputeStatus,
+      payment_status: disputeStatus === "open" || disputeStatus === "under_review" ? "disputed" : existing.payment_status,
       updated_at: new Date().toISOString(),
     };
     store.bookings[bookingId] = updated;
     flushToDisk(store);
     return updated;
+  },
+
+  saveReview(review: Review): Review {
+    const store = getMemoryContainer();
+    store.reviews[review.id] = review;
+    // Also mirror onto worker profile's reviews collection for instant dashboard display
+    const wp = store.workerProfiles[review.worker_profile_id];
+    if (wp) {
+      const reviewer = store.accounts[review.customer_id];
+      const existingList = wp.reviews || [];
+      if (!existingList.some((r) => r.id === review.id)) {
+        wp.reviews = [
+          {
+            id: review.id,
+            customerName: reviewer?.full_name || "Verified Customer",
+            rating: review.rating,
+            qualityRating: review.quality_rating ?? review.rating,
+            punctualityRating: review.punctuality_rating ?? review.rating,
+            comment: review.comment || "",
+            contractorSigned: Boolean(review.contractor_signed),
+            createdAt: review.created_at,
+          },
+          ...existingList,
+        ];
+        wp.updated_at = new Date().toISOString();
+      }
+    }
+    flushToDisk(store);
+    return review;
+  },
+
+  findReviewByBookingId(bookingId: string): Review | null {
+    const store = getMemoryContainer();
+    for (const r of Object.values(store.reviews)) {
+      if (r.booking_id === bookingId) return r;
+    }
+    return null;
+  },
+
+  getWorkerReviews(workerProfileId: string): Review[] {
+    const store = getMemoryContainer();
+    return Object.values(store.reviews)
+      .filter((r) => r.worker_profile_id === workerProfileId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveBookingDispute(dispute: DemoBookingDisputeRecord): DemoBookingDisputeRecord {
+    const store = getMemoryContainer();
+    store.bookingDisputes[dispute.id] = dispute;
+    flushToDisk(store);
+    return dispute;
+  },
+
+  getDisputesByBookingId(bookingId: string): DemoBookingDisputeRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.bookingDisputes)
+      .filter((d) => d.booking_id === bookingId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  findActiveDisputeByBookingAndRaiser(
+    bookingId: string,
+    userId: string
+  ): DemoBookingDisputeRecord | null {
+    const store = getMemoryContainer();
+    for (const d of Object.values(store.bookingDisputes)) {
+      if (
+        d.booking_id === bookingId &&
+        d.raised_by_user_id === userId &&
+        (d.status === "open" || d.status === "under_review")
+      ) {
+        return d;
+      }
+    }
+    return null;
+  },
+
+  createNotification(input: {
+    user_id: string;
+    booking_id?: string | null;
+    type: DemoNotificationRecord["type"];
+    title: string;
+    body: string;
+    action_url?: string | null;
+  }): DemoNotificationRecord {
+    const store = getMemoryContainer();
+    const record: DemoNotificationRecord = {
+      id: `notif-${crypto.randomUUID().slice(0, 12)}`,
+      user_id: input.user_id,
+      booking_id: input.booking_id ?? null,
+      type: input.type,
+      title: input.title,
+      body: input.body,
+      action_url: input.action_url ?? null,
+      is_read: false,
+      read_at: null,
+      created_at: new Date().toISOString(),
+    };
+    store.notifications[record.id] = record;
+    flushToDisk(store);
+    return record;
+  },
+
+  getUserNotifications(userId: string): DemoNotificationRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.notifications)
+      .filter((n) => n.user_id === userId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  markNotificationsRead(
+    userId: string,
+    options: { notificationId?: string; markAllRead?: boolean }
+  ): number {
+    const store = getMemoryContainer();
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+    for (const n of Object.values(store.notifications)) {
+      if (n.user_id !== userId || n.is_read) continue;
+      if (options.markAllRead || (options.notificationId && n.id === options.notificationId)) {
+        n.is_read = true;
+        n.read_at = nowIso;
+        updatedCount += 1;
+      }
+    }
+    if (updatedCount > 0) flushToDisk(store);
+    return updatedCount;
   },
 
   isProofConsumed(jti: string): boolean {

@@ -74,6 +74,8 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
         workerProfileId={data.profile.id}
         workerName={data.profile.fullName}
         prefilledService={selectedService}
+        offeredServices={data.skills.map((s) => s.name)}
+        dailyRateEstimate={data.profile.dailyRateMin}
       />
 
       {/* QR Verification Modal */}

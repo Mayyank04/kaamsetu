@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { addReview } from "@/lib/supabase/db/reviews";
+import { addReview, checkReviewEligibility } from "@/lib/supabase/db/reviews";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { AppError } from "@/lib/errors/app-error";
 import { requireAuthenticatedUser, AuthError } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
@@ -17,9 +18,36 @@ const createReviewSchema = z.object({
   rating: z.number().int().min(1).max(5),
   quality_rating: z.number().int().min(1).max(5).optional(),
   punctuality_rating: z.number().int().min(1).max(5).optional(),
-  comment: z.string().min(5, "Comment must be at least 5 characters"),
+  comment: z.string().trim().min(5, "Comment must be at least 5 characters").max(1500),
   contractor_signed: z.boolean().optional().default(false),
 });
+
+export async function GET(request: NextRequest) {
+  try {
+    const user = await requireAuthenticatedUser();
+    const { searchParams } = new URL(request.url);
+    const workerProfileId = searchParams.get("worker_profile_id")?.trim();
+    const bookingId = searchParams.get("booking_id")?.trim() || undefined;
+
+    if (!workerProfileId) {
+      return NextResponse.json(
+        { success: false, message: "worker_profile_id query parameter is required." },
+        { status: 400 }
+      );
+    }
+
+    const eligibility = await checkReviewEligibility(user.id, workerProfileId, bookingId);
+    return createSuccessResponse(eligibility);
+  } catch (error) {
+    if (error instanceof AppError) {
+      return NextResponse.json(
+        { success: false, code: error.code, message: error.message, error: error.message },
+        { status: error.statusCode }
+      );
+    }
+    return handleApiError(error);
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -54,7 +82,11 @@ export async function POST(request: NextRequest) {
 
         if (existingReview) {
           return NextResponse.json(
-            { success: false, message: "A verified review has already been submitted for this service booking." },
+            {
+              success: false,
+              code: "DUPLICATE_REVIEW",
+              message: "A verified review has already been submitted for this service booking.",
+            },
             { status: 409 }
           );
         }
@@ -101,7 +133,7 @@ export async function POST(request: NextRequest) {
 
     if (bookingRecord.status !== "completed") {
       return NextResponse.json(
-        { success: false, message: "Reviews can only be submitted for completed service contracts." },
+        { success: false, message: "Reviews can only be submitted for completed service bookings." },
         { status: 400 }
       );
     }
@@ -118,9 +150,15 @@ export async function POST(request: NextRequest) {
     });
 
     return createSuccessResponse(review, {
-      message: "Customer verified review successfully anchored to worker profile.",
+      message: "Verified customer review saved and added to the worker profile.",
     });
   } catch (error) {
+    if (error instanceof AppError) {
+      return NextResponse.json(
+        { success: false, code: error.code, message: error.message, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     return handleApiError(error);
   }
 }

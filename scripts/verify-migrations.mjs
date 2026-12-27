@@ -571,6 +571,166 @@ export function runLivePostgresVerification() {
       if (Number(revAll.stdout.trim()) !== 1) throw new Error("Expected remaining 1 session revoked, got " + revAll.stdout);
       return "Owner=2/3 sessions; user_mfa_factors denied to clients; selective & global revocation verified";
     });
+
+    // T13: Phase 12 atomic booking creation, idempotency, slot conflict, notifications & disputes RLS
+    runTest("T13: Phase 12 atomic bookings, idempotency, slot conflict, notifications & disputes RLS", () => {
+      const slotIso = "2027-02-15T10:00:00Z";
+      const create1 = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.create_booking_atomic(
+          '44444444-4444-4444-4444-444444440001'::uuid,
+          '55555555-5555-5555-5555-555555550001'::uuid,
+          'Phase 12 Inverter Setup',
+          'Full backup wiring',
+          'GS Road, Paltan Bazaar',
+          'Guwahati',
+          '781001',
+          '${slotIso}'::timestamptz,
+          NULL,
+          1800,
+          'idem-p12-001'
+        )::text;
+        COMMIT;
+      `);
+      const c1 = JSON.parse(create1.stdout.trim());
+      if (!c1.ok || c1.idempotent_replay !== false || Number(c1.booking.platform_commission_amount) !== 0) {
+        throw new Error("Expected fresh zero-commission booking, got: " + create1.stdout);
+      }
+
+      // Replay with same idempotency key returns identical booking ID
+      const replay = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.create_booking_atomic(
+          '44444444-4444-4444-4444-444444440001'::uuid,
+          '55555555-5555-5555-5555-555555550001'::uuid,
+          'Phase 12 Inverter Setup',
+          'Full backup wiring',
+          'GS Road, Paltan Bazaar',
+          'Guwahati',
+          '781001',
+          '${slotIso}'::timestamptz,
+          NULL,
+          1800,
+          'idem-p12-001'
+        )::text;
+        COMMIT;
+      `);
+      const r1 = JSON.parse(replay.stdout.trim());
+      if (!r1.ok || r1.idempotent_replay !== true || r1.booking.id !== c1.booking.id) {
+        throw new Error("Expected idempotent replay of same booking, got: " + replay.stdout);
+      }
+
+      // Duplicate without idempotency key returns DUPLICATE_BOOKING
+      const dup = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.create_booking_atomic(
+          '44444444-4444-4444-4444-444444440001'::uuid,
+          '55555555-5555-5555-5555-555555550001'::uuid,
+          'Phase 12 Inverter Setup',
+          'Full backup wiring',
+          'GS Road, Paltan Bazaar',
+          'Guwahati',
+          '781001',
+          '${slotIso}'::timestamptz,
+          NULL,
+          1800,
+          NULL
+        )::text;
+        COMMIT;
+      `);
+      const d1 = JSON.parse(dup.stdout.trim());
+      if (d1.ok || d1.code !== "DUPLICATE_BOOKING") {
+        throw new Error("Expected DUPLICATE_BOOKING, got: " + dup.stdout);
+      }
+
+      // Worker confirms booking -> customer 2 overlapping request blocked with WORKER_SLOT_CONFLICT
+      const accept = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.transition_booking_atomic(
+          '${c1.booking.id}'::uuid,
+          '33333333-3333-3333-3333-333333330001'::uuid,
+          'worker',
+          'confirmed',
+          NULL,
+          NULL
+        )::text;
+        COMMIT;
+      `);
+      const a1 = JSON.parse(accept.stdout.trim());
+      if (!a1.ok || a1.booking.status !== "confirmed") {
+        throw new Error("Expected worker accept to confirm booking, got: " + accept.stdout);
+      }
+
+      const conflict = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.create_booking_atomic(
+          '44444444-4444-4444-4444-444444440003'::uuid,
+          '55555555-5555-5555-5555-555555550001'::uuid,
+          'Overlapping AC Repair',
+          'Overlap test',
+          'Zoo Road',
+          'Guwahati',
+          '781001',
+          '2027-02-15T11:00:00Z'::timestamptz,
+          NULL,
+          1200,
+          'idem-p12-overlap'
+        )::text;
+        COMMIT;
+      `);
+      const cf = JSON.parse(conflict.stdout.trim());
+      if (cf.ok || cf.code !== "WORKER_SLOT_CONFLICT") {
+        throw new Error("Expected WORKER_SLOT_CONFLICT, got: " + conflict.stdout);
+      }
+
+      // Verify notifications RLS isolates recipient vs unrelated customer
+      const workerNotifCount = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        SELECT count(*) FROM public.user_notifications WHERE is_read = false;
+        COMMIT;
+      `);
+      const otherNotifCount = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440003';
+        SELECT count(*) FROM public.user_notifications;
+        COMMIT;
+      `);
+      if (Number(workerNotifCount.stdout.trim()) < 1 || Number(otherNotifCount.stdout.trim()) !== 0) {
+        throw new Error(`Notifications RLS isolation failed: worker=${workerNotifCount.stdout}, other=${otherNotifCount.stdout}`);
+      }
+
+      // Verify booking_disputes participant-only RLS
+      const dispInsert = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440001';
+        INSERT INTO public.booking_disputes (booking_id, raised_by_user_id, raised_by_role, category, reason)
+        VALUES ('${c1.booking.id}'::uuid, '44444444-4444-4444-4444-444444440001'::uuid, 'customer', 'support_help', 'Need scheduling assistance for Guwahati site access');
+        COMMIT;
+      `);
+      if (dispInsert.status !== 0) throw new Error("Customer participant dispute insert failed: " + dispInsert.stderr);
+
+      const outsiderDisp = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440003';
+        SELECT count(*) FROM public.booking_disputes;
+        COMMIT;
+      `);
+      if (Number(outsiderDisp.stdout.trim()) !== 0) {
+        throw new Error("Outsider saw booking disputes: " + outsiderDisp.stdout);
+      }
+
+      return "Idempotent replay, active duplicate guard, slot conflict, notifications RLS & disputes participant RLS verified";
+    });
   });
 
   // ---------------------------------------------------------------------------

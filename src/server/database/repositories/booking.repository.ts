@@ -1,27 +1,38 @@
 /**
  * KAAMSETU — Booking Repository
- * Encapsulates booking lifecycle queries and strictly enforces zero commission.
+ * Encapsulates atomic booking lifecycle queries and strictly enforces zero commission.
  */
 
 import { assertServerOnly } from "@/server/guard/server-only";
 import {
-  createBooking as dbCreateBooking,
+  AtomicCreateBookingResult,
+  createBookingAtomic,
+  createBookingDispute,
+  EnrichedCustomerBooking,
   getCustomerBookings,
+  getUserNotifications,
   getWorkerBookings,
-  updateBookingStatus as dbUpdateBookingStatus,
   InsertBooking,
+  listBookingDisputes,
+  markUserNotificationsRead,
+  rescheduleBookingAtomic,
+  transitionBookingAtomic,
+  updateBookingStatus as dbUpdateBookingStatus,
 } from "@/lib/supabase/db/bookings";
-
-assertServerOnly("src/server/database/repositories/booking.repository");
+import { DemoBookingDisputeRecord, DemoNotificationRecord } from "@/lib/demo/local-demo-store";
 import { Booking, BookingStatus } from "@/types/database.types";
 import { NotFoundError, ValidationError } from "@/lib/errors/app-error";
 
+assertServerOnly("src/server/database/repositories/booking.repository");
+
 export class BookingRepository {
   /**
-   * Creates a service booking, strictly enforcing platform_commission_amount = 0.00
+   * Atomically creates a service booking with idempotency, duplicate guard, slot-conflict check,
+   * and permanent platform_commission_amount = 0.00 enforcement.
    */
-  public static async create(input: InsertBooking): Promise<Booking> {
-    // Permanent Constitutional Invariant check
+  public static async createAtomic(
+    input: InsertBooking & { idempotency_key?: string | null }
+  ): Promise<AtomicCreateBookingResult> {
     const rawInput = input as Record<string, unknown>;
     if (
       "platform_commission_amount" in rawInput &&
@@ -33,26 +44,46 @@ export class BookingRepository {
       );
     }
 
-    return dbCreateBooking(input);
+    return createBookingAtomic(input);
   }
 
-  /**
-   * Retrieves bookings for a customer
-   */
-  public static async findByCustomer(customerId: string): Promise<Booking[]> {
+  public static async create(input: InsertBooking): Promise<Booking> {
+    const { booking } = await this.createAtomic(input);
+    return booking;
+  }
+
+  public static async findByCustomer(customerId: string): Promise<EnrichedCustomerBooking[]> {
     return getCustomerBookings(customerId);
   }
 
-  /**
-   * Retrieves bookings for a worker
-   */
   public static async findByWorker(workerProfileId: string): Promise<Booking[]> {
     return getWorkerBookings(workerProfileId);
   }
 
-  /**
-   * Updates booking status
-   */
+  public static async transitionAtomic(params: {
+    bookingId: string;
+    actorUserId: string;
+    actorRole: string;
+    actorWorkerProfileId?: string | null;
+    targetStatus: BookingStatus;
+    cancellationReason?: string;
+    finalCost?: number;
+  }): Promise<Booking> {
+    return transitionBookingAtomic(params);
+  }
+
+  public static async rescheduleAtomic(params: {
+    bookingId: string;
+    actorUserId: string;
+    actorRole: string;
+    actorWorkerProfileId?: string | null;
+    newScheduledStart: string;
+    newScheduledEnd?: string | null;
+    reason?: string;
+  }): Promise<Booking> {
+    return rescheduleBookingAtomic(params);
+  }
+
   public static async updateStatus(
     id: string,
     status: BookingStatus,
@@ -63,5 +94,39 @@ export class BookingRepository {
       throw new NotFoundError("Booking", id);
     }
     return updated;
+  }
+
+  public static async createDispute(params: {
+    bookingId: string;
+    actorUserId: string;
+    actorRole: string;
+    actorWorkerProfileId?: string | null;
+    category: DemoBookingDisputeRecord["category"];
+    reason: string;
+  }): Promise<DemoBookingDisputeRecord> {
+    return createBookingDispute(params);
+  }
+
+  public static async listDisputes(params: {
+    bookingId: string;
+    actorUserId: string;
+    actorRole: string;
+    actorWorkerProfileId?: string | null;
+  }): Promise<DemoBookingDisputeRecord[]> {
+    return listBookingDisputes(params);
+  }
+
+  public static async getNotifications(userId: string): Promise<{
+    notifications: DemoNotificationRecord[];
+    unreadCount: number;
+  }> {
+    return getUserNotifications(userId);
+  }
+
+  public static async markNotificationsRead(
+    userId: string,
+    options: { notificationId?: string; markAllRead?: boolean }
+  ): Promise<{ updatedCount: number; unreadCount: number }> {
+    return markUserNotificationsRead(userId, options);
   }
 }

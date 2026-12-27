@@ -108,10 +108,12 @@ async function mapLocalWorkerToDashboard(
   const rawBookings = localDemoStore.getWorkerBookings(localWp.id);
   const bookings: DashboardBooking[] = rawBookings.map((b) => {
     const cust = localDemoStore.findAccountById(b.customer_id);
+    const contactUnlocked = b.status === "confirmed" || b.status === "in_progress";
     return {
       id: b.id,
       bookingReference: b.booking_reference,
       clientName: cust?.full_name || "Customer",
+      clientPhone: contactUnlocked ? cust?.phone : undefined,
       serviceTitle: b.service_title,
       description: b.description || "",
       locationAddress: b.location_address,
@@ -121,6 +123,10 @@ async function mapLocalWorkerToDashboard(
       estimatedCost: b.estimated_cost,
       finalCost: b.final_cost ?? null,
       status: b.status,
+      cancellationReason: b.cancellation_reason ?? null,
+      rescheduleCount: b.reschedule_count ?? 0,
+      paymentStatus: b.payment_status ?? "direct_on_completion",
+      disputeStatus: b.dispute_status ?? "none",
       createdAt: b.created_at,
     };
   });
@@ -664,22 +670,29 @@ export async function getWorkerDashboardData(
         : [];
 
       const resolvedBookings: DashboardBooking[] = Array.isArray(worker.bookings)
-        ? worker.bookings.map((b: any) => ({
-          id: b.id,
-          bookingReference: b.booking_reference || b.id,
-          clientName: b.client_name || "Customer",
-          clientPhone: b.client_phone,
-          serviceTitle: b.service_title,
-          description: b.description || "",
-          locationAddress: b.location_address || "",
-          locationCity: b.location_city || worker.city,
-          scheduledStart: b.scheduled_start,
-          scheduledEnd: b.scheduled_end || undefined,
-          estimatedCost: Number(b.estimated_cost || 0),
-          finalCost: b.final_cost !== null && b.final_cost !== undefined ? Number(b.final_cost) : null,
-          status: b.status || "requested",
-          createdAt: b.created_at,
-        }))
+        ? worker.bookings.map((b: any) => {
+          const contactUnlocked = b.status === "confirmed" || b.status === "in_progress";
+          return {
+            id: b.id,
+            bookingReference: b.booking_reference || b.id,
+            clientName: b.client_name || "Customer",
+            clientPhone: contactUnlocked ? b.client_phone : undefined,
+            serviceTitle: b.service_title,
+            description: b.description || "",
+            locationAddress: b.location_address || "",
+            locationCity: b.location_city || worker.city,
+            scheduledStart: b.scheduled_start,
+            scheduledEnd: b.scheduled_end || undefined,
+            estimatedCost: Number(b.estimated_cost || 0),
+            finalCost: b.final_cost !== null && b.final_cost !== undefined ? Number(b.final_cost) : null,
+            status: b.status || "requested",
+            cancellationReason: b.cancellation_reason ?? null,
+            rescheduleCount: b.reschedule_count ?? 0,
+            paymentStatus: b.payment_status ?? "direct_on_completion",
+            disputeStatus: b.dispute_status ?? "none",
+            createdAt: b.created_at,
+          };
+        })
         : [];
 
       const resolvedWorkRecords: DashboardWorkRecord[] = Array.isArray(worker.work_records) ? worker.work_records : [];

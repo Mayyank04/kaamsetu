@@ -422,6 +422,14 @@ export interface Database {
           estimated_cost: number | null;
           final_cost: number | null;
           platform_commission_amount?: number;
+          payment_status?: "direct_on_completion" | "pending_settlement" | "settled_direct" | "disputed" | "waived_cancelled";
+          idempotency_key?: string | null;
+          rescheduled_at?: string | null;
+          reschedule_count?: number;
+          reschedule_reason?: string | null;
+          worker_completed_at?: string | null;
+          customer_confirmed_at?: string | null;
+          dispute_status?: "none" | "open" | "under_review" | "resolved";
           status: BookingStatus;
           cancellation_reason: string | null;
           created_at: string;
@@ -442,6 +450,14 @@ export interface Database {
           estimated_cost?: number | null;
           final_cost?: number | null;
           platform_commission_amount?: number;
+          payment_status?: "direct_on_completion" | "pending_settlement" | "settled_direct" | "disputed" | "waived_cancelled";
+          idempotency_key?: string | null;
+          rescheduled_at?: string | null;
+          reschedule_count?: number;
+          reschedule_reason?: string | null;
+          worker_completed_at?: string | null;
+          customer_confirmed_at?: string | null;
+          dispute_status?: "none" | "open" | "under_review" | "resolved";
           status?: BookingStatus;
           cancellation_reason?: string | null;
           created_at?: string;
@@ -462,6 +478,14 @@ export interface Database {
           estimated_cost?: number | null;
           final_cost?: number | null;
           platform_commission_amount?: number;
+          payment_status?: "direct_on_completion" | "pending_settlement" | "settled_direct" | "disputed" | "waived_cancelled";
+          idempotency_key?: string | null;
+          rescheduled_at?: string | null;
+          reschedule_count?: number;
+          reschedule_reason?: string | null;
+          worker_completed_at?: string | null;
+          customer_confirmed_at?: string | null;
+          dispute_status?: "none" | "open" | "under_review" | "resolved";
           status?: BookingStatus;
           cancellation_reason?: string | null;
           created_at?: string;
@@ -483,6 +507,103 @@ export interface Database {
             referencedColumns: ["id"];
           }
         ];
+      };
+
+      user_notifications: {
+        Row: {
+          id: string;
+          user_id: string;
+          booking_id: string | null;
+          type:
+            | "booking_requested"
+            | "booking_accepted"
+            | "booking_declined"
+            | "booking_started"
+            | "booking_completed"
+            | "booking_rescheduled"
+            | "booking_cancelled"
+            | "booking_dispute_opened"
+            | "review_received"
+            | "system_notice";
+          title: string;
+          body: string;
+          action_url: string | null;
+          is_read: boolean;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          booking_id?: string | null;
+          type:
+            | "booking_requested"
+            | "booking_accepted"
+            | "booking_declined"
+            | "booking_started"
+            | "booking_completed"
+            | "booking_rescheduled"
+            | "booking_cancelled"
+            | "booking_dispute_opened"
+            | "review_received"
+            | "system_notice";
+          title: string;
+          body: string;
+          action_url?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          is_read?: boolean;
+          read_at?: string | null;
+        };
+        Relationships: [];
+      };
+
+      booking_disputes: {
+        Row: {
+          id: string;
+          booking_id: string;
+          raised_by_user_id: string;
+          raised_by_role: "customer" | "worker" | "contractor" | "admin";
+          category:
+            | "no_show"
+            | "work_quality"
+            | "pricing_mismatch"
+            | "safety_conduct"
+            | "cancellation_dispute"
+            | "support_help";
+          reason: string;
+          status: "open" | "under_review" | "resolved" | "closed";
+          resolution_notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          booking_id: string;
+          raised_by_user_id: string;
+          raised_by_role: "customer" | "worker" | "contractor" | "admin";
+          category:
+            | "no_show"
+            | "work_quality"
+            | "pricing_mismatch"
+            | "safety_conduct"
+            | "cancellation_dispute"
+            | "support_help";
+          reason: string;
+          status?: "open" | "under_review" | "resolved" | "closed";
+          resolution_notes?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: "open" | "under_review" | "resolved" | "closed";
+          resolution_notes?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
 
       reviews: {

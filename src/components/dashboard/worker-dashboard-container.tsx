@@ -468,17 +468,24 @@ export function WorkerDashboardContainer({
 
   const handleUpdateBookingStatus = async (
     bookingId: string,
-    status: "confirmed" | "completed" | "cancelled"
+    status: "confirmed" | "in_progress" | "completed" | "cancelled",
+    cancellationReason?: string
   ) => {
     const res = await fetch(`/api/worker/bookings/${bookingId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        cancellation_reason: cancellationReason?.trim() || undefined,
+      }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
       toast.error(
-        json.error?.message || json.message || "Failed to update booking status"
+        json.error?.message ||
+          (typeof json.error === "string" ? json.error : null) ||
+          json.message ||
+          "Failed to update booking status"
       );
       return;
     }
@@ -489,6 +496,7 @@ export function WorkerDashboardContainer({
           ? {
               ...b,
               status,
+              cancellationReason: cancellationReason?.trim() || b.cancellationReason,
               finalCost:
                 status === "completed"
                   ? b.finalCost ?? b.estimatedCost

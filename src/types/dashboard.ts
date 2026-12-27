@@ -55,6 +55,10 @@ export interface DashboardBooking {
   estimatedCost: number | null;
   finalCost?: number | null;
   status: "requested" | "confirmed" | "in_progress" | "completed" | "cancelled";
+  cancellationReason?: string | null;
+  rescheduleCount?: number;
+  paymentStatus?: string;
+  disputeStatus?: string;
   createdAt: string;
 }
 
