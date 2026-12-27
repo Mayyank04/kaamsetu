@@ -97,6 +97,16 @@ export function InstitutionalHeader() {
 
   const partnerLinks = [
     {
+      href: "/verify",
+      label: "Verify a Skill Card",
+      desc: "Check any Registry ID or QR card status",
+    },
+    {
+      href: "/explore-professions",
+      label: "Explore Professions",
+      desc: "Browse all recognized craft & repair trades",
+    },
+    {
       href: "/vendor/dashboard",
       label: t.header?.vendorHub || "Local Vendors & Shops",
       desc: "Manage shop catalogue & trade hours",
@@ -210,7 +220,7 @@ export function InstitutionalHeader() {
                 <DropdownMenuSeparator />
                 {partnerLinks.map((p) => (
                   <DropdownMenuItem key={p.href} asChild className="cursor-pointer py-2 px-2.5 rounded-sm">
-                    <Link href={p.href} className="flex flex-col items-start gap-0.5">
+                    <Link href={p.href} prefetch={false} className="flex flex-col items-start gap-0.5">
                       <span className="font-bold text-xs text-brand-ink">{p.label}</span>
                       <span className="text-xs text-muted-foreground">{p.desc}</span>
                     </Link>

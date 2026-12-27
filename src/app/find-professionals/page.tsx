@@ -266,9 +266,9 @@ export default function FindProfessionalsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-ivory text-charcoal pb-16">
+    <div className="min-h-screen bg-ivory dark:bg-background text-foreground pb-16">
       {/* 1. Dignified Marketplace Header */}
-      <section className="bg-forest text-ivory border-b border-forest-700/60 pt-10 pb-12 px-4 sm:px-6 lg:px-8">
+      <section className="bg-forest dark:bg-forest-900 text-ivory border-b border-forest-700/60 dark:border-border pt-10 pb-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-6xl mx-auto space-y-6">
           {/* Pilot Badge & Breadcrumb */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -288,19 +288,19 @@ export default function FindProfessionalsPage() {
 
           {/* Heading */}
           <div className="space-y-2 max-w-3xl">
-            <h1 className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-ivory">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-ivory">
               Find the right professional
             </h1>
-            <p className="text-sm sm:text-base text-ivory/80 leading-relaxed font-sans">
-              Connect directly with verified plumbers, electricians, carpenters, AC technicians and skilled trade artisans. Direct phone contacts, no middlemen, zero platform deductions.
+            <p className="text-sm sm:text-base text-ivory/85 leading-relaxed font-sans">
+              Connect directly with plumbers, electricians, carpenters, AC technicians, and skilled craftspeople. Clear verification labels, no middlemen, and ₹0.00 platform commission.
             </p>
           </div>
 
           {/* Search & Location Bar */}
-          <div className="bg-ivory rounded-md p-2.5 sm:p-3 shadow-sovereign-md border border-forest/20 grid grid-cols-1 md:grid-cols-12 gap-2 text-charcoal">
+          <div className="bg-ivory dark:bg-card rounded-md p-2.5 sm:p-3 shadow-sovereign-md border border-forest/20 dark:border-border grid grid-cols-1 md:grid-cols-12 gap-2 text-foreground">
             {/* Search Input */}
             <div className="relative md:col-span-7 flex items-center">
-              <Search className="w-5 h-5 text-forest/60 ml-3 shrink-0" aria-hidden="true" />
+              <Search className="w-5 h-5 text-forest/60 dark:text-brand-ink ml-3 shrink-0" aria-hidden="true" />
               <input
                 type="text"
                 value={searchQuery}
@@ -308,7 +308,7 @@ export default function FindProfessionalsPage() {
                 onFocus={() => setIsSearchFocused(true)}
                 onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
                 placeholder="What service do you need? Try electrician, plumber, carpenter..."
-                className="w-full pl-3 pr-8 py-2.5 bg-transparent text-sm text-charcoal placeholder:text-charcoal-muted/70 focus:outline-none"
+                className="w-full min-h-[44px] pl-3 pr-8 py-2.5 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                 aria-label="Search professions, skills, or service keywords"
                 data-testid="input-marketplace-search"
               />
@@ -316,7 +316,7 @@ export default function FindProfessionalsPage() {
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  className="p-1 mr-2 text-charcoal-muted hover:text-forest"
+                  className="p-2 mr-1 text-muted-foreground hover:text-brand-ink"
                   aria-label="Clear search"
                 >
                   <X className="w-4 h-4" />
@@ -325,8 +325,8 @@ export default function FindProfessionalsPage() {
 
               {/* Suggestions Dropdown */}
               {isSearchFocused && !searchQuery && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-ivory border border-forest/20 rounded-md shadow-sovereign-md z-30 p-3 space-y-2 animate-in fade-in">
-                  <span className="text-[11px] font-mono font-bold text-forest uppercase tracking-wider block">
+                <div className="absolute top-full left-0 right-0 mt-1 bg-card border border-border rounded-md shadow-sovereign-md z-30 p-3 space-y-2 animate-in fade-in">
+                  <span className="text-[11px] font-mono font-bold text-brand-ink uppercase tracking-wider block">
                     Popular Services
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -335,7 +335,7 @@ export default function FindProfessionalsPage() {
                         key={kw}
                         type="button"
                         onMouseDown={() => setSearchQuery(kw)}
-                        className="text-xs px-2.5 py-1 rounded-xs bg-forest/5 hover:bg-forest/10 border border-forest/15 text-forest font-medium transition-colors"
+                        className="min-h-[36px] text-xs px-2.5 py-1 rounded-xs bg-surface-subtle hover:bg-surface-elevated border border-border text-brand-ink font-medium transition-colors"
                       >
                         {kw}
                       </button>
@@ -346,17 +346,17 @@ export default function FindProfessionalsPage() {
             </div>
 
             {/* City Selector */}
-            <div className="relative md:col-span-3 flex items-center border-t md:border-t-0 md:border-l border-forest/15 pt-2 md:pt-0 md:pl-2">
-              <MapPin className="w-4 h-4 text-forest/70 ml-2 shrink-0" aria-hidden="true" />
+            <div className="relative md:col-span-3 flex items-center border-t md:border-t-0 md:border-l border-border pt-2 md:pt-0 md:pl-2">
+              <MapPin className="w-4 h-4 text-forest/70 dark:text-brand-ink ml-2 shrink-0" aria-hidden="true" />
               <select
                 value={selectedCity}
                 onChange={(e) => setSelectedCity(e.target.value)}
-                className="w-full pl-2 pr-6 py-2 bg-transparent text-xs sm:text-sm font-medium text-forest focus:outline-none cursor-pointer"
+                className="w-full min-h-[44px] pl-2 pr-6 py-2 bg-transparent text-xs sm:text-sm font-medium text-brand-ink focus:outline-none cursor-pointer"
                 aria-label="Filter by locality or city"
                 data-testid="select-city"
               >
                 {locations.map((loc) => (
-                  <option key={loc.value} value={loc.value}>
+                  <option key={loc.value} value={loc.value} className="bg-card text-foreground">
                     {loc.label}
                   </option>
                 ))}
@@ -413,13 +413,13 @@ export default function FindProfessionalsPage() {
 
       {/* 2. Structured Category Discovery Grid */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        <div className="flex items-center justify-between border-b border-forest/15 pb-3">
+        <div className="flex items-center justify-between border-b border-forest/15 dark:border-border pb-3">
           <div>
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-forest">
+            <h2 className="text-xl sm:text-2xl font-bold text-forest dark:text-brand-ink">
               Browse by Profession
             </h2>
-            <p className="text-xs text-charcoal-muted">
-              12 structured trade categories with verified local service providers
+            <p className="text-xs text-muted-foreground">
+              12 structured trade categories with local service providers
             </p>
           </div>
           {selectedCategory !== "all" && (
@@ -429,9 +429,9 @@ export default function FindProfessionalsPage() {
                 setSelectedCategory("all");
                 setSelectedSubcategory("all");
               }}
-              className="text-xs text-forest underline hover:text-forest-600 font-medium flex items-center gap-1"
+              className="min-h-[44px] px-2 text-xs text-forest dark:text-brand-ink underline font-medium flex items-center gap-1"
             >
-              <RotateCcw className="w-3 h-3" />
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               Reset Category
             </button>
           )}
@@ -448,10 +448,10 @@ export default function FindProfessionalsPage() {
                 key={cat.id}
                 type="button"
                 onClick={() => handleCategoryClick(cat.slug)}
-                className={`group relative flex flex-col items-center justify-center p-3.5 rounded-md border text-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest ${
+                className={`group relative flex flex-col items-center justify-center p-3.5 rounded-md border text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   isSelected
-                    ? "bg-forest text-ivory border-forest shadow-sovereign-sm"
-                    : "bg-card text-charcoal border-forest/15 hover:border-forest/40 hover:bg-forest/5"
+                    ? "bg-primary text-primary-foreground border-primary shadow-sovereign-sm"
+                    : "bg-card text-foreground border-forest/15 dark:border-border hover:border-border-strong hover:bg-surface-subtle"
                 }`}
                 data-testid={`category-card-${cat.slug}`}
                 aria-pressed={isSelected}
@@ -460,7 +460,7 @@ export default function FindProfessionalsPage() {
                   className={`w-10 h-10 rounded-sm flex items-center justify-center mb-2 border transition-colors ${
                     isSelected
                       ? "bg-sand text-forest border-sand"
-                      : "bg-forest/5 text-forest border-forest/15 group-hover:bg-forest/10"
+                      : "bg-forest/5 dark:bg-surface-subtle text-forest dark:text-brand-ink border-forest/15 dark:border-border"
                   }`}
                 >
                   <Icon className="w-5 h-5" />
@@ -470,7 +470,7 @@ export default function FindProfessionalsPage() {
                 </span>
                 <span
                   className={`text-[10px] mt-0.5 line-clamp-1 ${
-                    isSelected ? "text-sand font-medium" : "text-charcoal-muted"
+                    isSelected ? "text-sand dark:text-primary-foreground/85 font-medium" : "text-muted-foreground"
                   }`}
                 >
                   {cat.hindiTitle}

@@ -1,67 +1,55 @@
 import type { Metadata } from "next";
 import { serializeSafeJsonLd } from "@/lib/security/sanitize";
+import { buildPublicMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "How Verification Works | KAAMSETU — Sovereign Skill Recognition",
+export const metadata: Metadata = buildPublicMetadata({
+  title: "How Verification Works | KAAMSETU",
   description:
-    "Discover how KAAMSETU combines voice attestation across 39 languages, peer references, and DigiLocker credentials into a portable, tamper-evident KAAMSCORE.",
+    "See how KAAMSETU turns spoken trade experience across 39 Indian languages into structured skill profiles, scannable QR cards, and transparent verification labels.",
+  path: "/how-it-works",
   keywords: [
     "Skill Verification",
     "KAAMSCORE",
-    "DigiLocker Integration",
     "Voice Skill Extraction",
-    "Informal Worker Credentialing",
+    "Digital Skill Card India",
+    "Zero Commission Workforce",
   ],
-  alternates: {
-    canonical: "/how-it-works",
-  },
-  openGraph: {
-    title: "How Verification Works | KAAMSETU",
-    description:
-      "Voice attestation in 39 languages, peer endorsements, and verifiable digital skill passports for Indian craftspersons.",
-    url: "https://kaamsetu-neon.vercel.app/how-it-works",
-    siteName: "KAAMSETU",
-  },
-};
+});
 
 const faqJsonLd = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  "mainEntity": [
+  mainEntity: [
     {
       "@type": "Question",
-      "name": "How does KAAMSETU verify a worker's craft without academic degrees?",
-      "acceptedAnswer": {
+      name: "How does KAAMSETU verify a worker's craft without academic degrees?",
+      acceptedAnswer: {
         "@type": "Answer",
-        "text":
-          "KAAMSETU uses a 4-phase verification protocol: 1) Voice attestation in the worker's native language, 2) Algorithmic skill classification, 3) Peer reference endorsements from prior clients or site supervisors, and 4) Optional DigiLocker identity and vocational certificate linkage.",
+        text: "KAAMSETU separates verification into clear stages: voice or text self-declaration in 39 languages, phone OTP verification proving mobile access, peer endorsements from prior clients or site supervisors, and optional training institute credentials.",
       },
     },
     {
       "@type": "Question",
-      "name": "Does KAAMSETU charge commission on artisan wages?",
-      "acceptedAnswer": {
+      name: "Does KAAMSETU charge commission on artisan wages?",
+      acceptedAnswer: {
         "@type": "Answer",
-        "text":
-          "No. A permanent constitutional invariant of KAAMSETU is platform_commission_amount = ₹0.00. 100% of agreed compensation is paid directly between the client and the artisan.",
+        text: "No. KAAMSETU permanently sets platform_commission_amount to ₹0.00. Workers keep 100% of the wages agreed with customers and contractors.",
       },
     },
     {
       "@type": "Question",
-      "name": "What is KAAMSCORE?",
-      "acceptedAnswer": {
+      name: "What does Phone Verified prove?",
+      acceptedAnswer: {
         "@type": "Answer",
-        "text":
-          "KAAMSCORE is a multi-dimensional reputation score (out of 1000) reflecting verified tenure, peer recommendations, voice attestation precision, and validated identity credentials.",
+        text: "Phone Verified confirms the worker proved access to their mobile number via a one-time SMS code. It does not represent a government ID check or background check.",
       },
     },
     {
       "@type": "Question",
-      "name": "Where is KAAMSETU currently operating?",
-      "acceptedAnswer": {
+      name: "Where is KAAMSETU currently operating?",
+      acceptedAnswer: {
         "@type": "Answer",
-        "text":
-          "Digital skill profile generation and search is available nationwide across all 36 States and Union Territories. Active commercial dispatch and pilot services are authorized in Guwahati Urban and Shillong Urban under CLASS_B_CONTROLLED_ROLLOUT.",
+        text: "Digital skill profiles and search work across all 36 States and Union Territories. Direct booking dispatch is currently authorized in Guwahati Urban and Shillong Urban under Class B Controlled Rollout.",
       },
     },
   ],

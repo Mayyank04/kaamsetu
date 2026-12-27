@@ -12,6 +12,7 @@ import { I18nProvider } from "@/lib/i18n/i18n-context";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import { WebVitalsReporter } from "@/components/monitoring/web-vitals-reporter";
 import { serializeSafeJsonLd } from "@/lib/security/sanitize";
+import { getCanonicalAppUrl, SITE_CONFIG } from "@/lib/config/site";
 import "./globals.css";
 
 // Self-hosted typography: Plus_Jakarta_Sans and Indic Noto fonts (Noto_Sans_Devanagari, Noto_Sans_Bengali, Noto_Sans_Tamil, Noto_Sans_Telugu)
@@ -73,10 +74,13 @@ const notoTelugu = localFont({
   display: "swap",
 });
 
+const canonicalUrl = getCanonicalAppUrl();
+
 export const metadata: Metadata = {
+  metadataBase: new URL(canonicalUrl),
   title: "KAAMSETU | India's Skill Identity & Workforce Platform",
   description:
-    "Every skill deserves to be seen, even without a degree. Digital skill profiles, multilingual voice translation, and direct work discovery across India.",
+    "Every skill deserves to be seen, even without a degree. Digital skill profiles, multilingual voice translation across 39 Indian languages, and direct work discovery with zero platform commission.",
   keywords: [
     "KAAMSETU",
     "Digital Skill Identity",
@@ -84,8 +88,37 @@ export const metadata: Metadata = {
     "KAAMSCORE",
     "Multilingual Translator",
     "Artisan Recognition",
+    "Find Professionals Guwahati",
+    "Find Professionals Shillong",
   ],
   authors: [{ name: "KAAMSETU Platform" }],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "KAAMSETU | India's Skill Identity & Workforce Platform",
+    description:
+      "Every skill deserves to be seen, even without a degree. Record your craft in 39 languages, share a scannable QR skill card, and connect directly with customers at 0% commission.",
+    url: canonicalUrl,
+    siteName: SITE_CONFIG.name,
+    locale: "en_IN",
+    type: "website",
+    images: [
+      {
+        url: `${canonicalUrl}/opengraph-image`,
+        width: 1200,
+        height: 630,
+        alt: `${SITE_CONFIG.name} — ${SITE_CONFIG.mission}`,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "KAAMSETU | India's Skill Identity & Workforce Platform",
+    description:
+      "Digital skill profiles in 39 Indian languages, QR credential verification, and direct customer discovery with ₹0.00 commission.",
+    images: [`${canonicalUrl}/opengraph-image`],
+  },
   icons: {
     icon: "/favicon.ico",
     apple: "/icons/icon-512.svg",
@@ -108,40 +141,42 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-const rootJsonLd = {
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Organization",
-      "@id": "https://kaamsetu-neon.vercel.app/#organization",
-      "name": "KAAMSETU",
-      "alternateName": "कामसेतु",
-      "url": "https://kaamsetu-neon.vercel.app",
-      "logo": "https://kaamsetu-neon.vercel.app/icons/icon-512.svg",
-      "description":
-        "Sovereign skill identity and workforce platform for skilled craftspersons and artisans across India.",
-    },
-    {
-      "@type": "WebSite",
-      "@id": "https://kaamsetu-neon.vercel.app/#website",
-      "url": "https://kaamsetu-neon.vercel.app",
-      "name": "KAAMSETU",
-      "description": "Every skill deserves to be seen, even without a degree.",
-      "publisher": {
-        "@id": "https://kaamsetu-neon.vercel.app/#organization",
+function buildRootJsonLd() {
+  const origin = getCanonicalAppUrl();
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${origin}/#organization`,
+        name: SITE_CONFIG.name,
+        alternateName: SITE_CONFIG.localizedName,
+        url: origin,
+        logo: `${origin}/icons/icon-512.svg`,
+        description:
+          "Digital skill identity and workforce discovery platform for skilled craftspeople and artisans across India with permanent zero commission on worker wages.",
       },
-      "potentialAction": {
-        "@type": "SearchAction",
-        "target": {
-          "@type": "EntryPoint",
-          "urlTemplate":
-            "https://kaamsetu-neon.vercel.app/find-professionals?search={search_term_string}",
+      {
+        "@type": "WebSite",
+        "@id": `${origin}/#website`,
+        url: origin,
+        name: SITE_CONFIG.name,
+        description: SITE_CONFIG.mission,
+        publisher: {
+          "@id": `${origin}/#organization`,
         },
-        "query-input": "required name=search_term_string",
+        potentialAction: {
+          "@type": "SearchAction",
+          target: {
+            "@type": "EntryPoint",
+            urlTemplate: `${origin}/find-professionals?search={search_term_string}`,
+          },
+          "query-input": "required name=search_term_string",
+        },
       },
-    },
-  ],
-};
+    ],
+  };
+}
 
 export default async function RootLayout({
   children,
@@ -150,6 +185,7 @@ export default async function RootLayout({
 }>) {
   const requestHeaders = await headers();
   const nonce = requestHeaders.get("x-nonce") ?? undefined;
+  const rootJsonLd = buildRootJsonLd();
 
   return (
     <html

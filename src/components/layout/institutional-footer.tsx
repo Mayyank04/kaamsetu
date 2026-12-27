@@ -55,13 +55,18 @@ export function InstitutionalFooter() {
             </h4>
             <ul className="space-y-1.5 text-ivory/85">
               <li>
+                <Link href="/verify" className={FOOTER_LINK_CLASS}>
+                  Verify a Skill Card
+                </Link>
+              </li>
+              <li>
                 <Link href="/how-it-works" className={FOOTER_LINK_CLASS}>
-                  KAAMSCORE™ Trust Index
+                  How Verification Works
                 </Link>
               </li>
               <li>
                 <Link href="/onboarding" className={FOOTER_LINK_CLASS}>
-                  Multilingual Voice Attestation
+                  Create Your Skill Profile
                 </Link>
               </li>
               <li>
@@ -70,8 +75,8 @@ export function InstitutionalFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/explore" className={FOOTER_LINK_CLASS}>
-                  Browse Trade Categories
+                <Link href="/translate" className={FOOTER_LINK_CLASS}>
+                  39-Language Translator
                 </Link>
               </li>
             </ul>
@@ -80,27 +85,27 @@ export function InstitutionalFooter() {
           {/* For Employers & Contractors */}
           <div className="space-y-3 text-xs">
             <h4 className="font-bold uppercase tracking-widest text-sand-300">
-              Contractors &amp; Enterprise
+              Contractors &amp; Partners
             </h4>
             <ul className="space-y-1.5 text-ivory/85">
               <li>
-                <Link href="/explore" className={FOOTER_LINK_CLASS}>
-                  Search Master Craftspeople
+                <Link href="/explore-professions" className={FOOTER_LINK_CLASS}>
+                  Browse Craft Professions
                 </Link>
               </li>
               <li>
-                <Link href="/how-it-works" className={FOOTER_LINK_CLASS}>
-                  Verification API &amp; Specifications
+                <Link href="/contractor/dashboard" prefetch={false} className={FOOTER_LINK_CLASS}>
+                  Contractor Workspace
                 </Link>
               </li>
               <li>
-                <Link href="/about" className={FOOTER_LINK_CLASS}>
-                  The Trust Deficit Problem
+                <Link href="/institution/dashboard" prefetch={false} className={FOOTER_LINK_CLASS}>
+                  Training Institute Registry
                 </Link>
               </li>
               <li>
-                <Link href="/about" className={FOOTER_LINK_CLASS}>
-                  Anti-Fraud Peer Vouching
+                <Link href="/vendor/dashboard" prefetch={false} className={FOOTER_LINK_CLASS}>
+                  Local Vendor Hub
                 </Link>
               </li>
             </ul>
@@ -118,7 +123,7 @@ export function InstitutionalFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/explore" className={FOOTER_LINK_CLASS}>
+                <Link href="/explore-professions" className={FOOTER_LINK_CLASS}>
                   Explore Professions
                 </Link>
               </li>

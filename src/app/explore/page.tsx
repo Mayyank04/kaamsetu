@@ -51,6 +51,15 @@ export default function ExplorePage() {
       const saved = localStorage.getItem("kaamsetu_recent_searches");
       if (saved) setRecentSearches(JSON.parse(saved));
     } catch {}
+    if (typeof window !== "undefined") {
+      const urlParams = new URLSearchParams(window.location.search);
+      const q = urlParams.get("search") || urlParams.get("q");
+      const cat = urlParams.get("category");
+      const city = urlParams.get("city");
+      if (q) setSearchQuery(q);
+      if (cat) setSelectedCategory(cat);
+      if (city) setSelectedLocation(city);
+    }
   }, []);
 
   const addRecentSearch = (term: string) => {
@@ -282,32 +291,26 @@ export default function ExplorePage() {
   return (
     <div className="space-y-12 pb-24">
       {/* 1. Header Banner */}
-      <section className="relative overflow-hidden border-b border-forest/15 bg-card pt-14 pb-16">
-        <div className="absolute inset-0 bg-paper-grid opacity-35 pointer-events-none" />
-
-        <div className="container relative mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl text-center space-y-4">
-          <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-xs bg-forest/10 px-3 py-1 border border-forest/20 text-xs font-bold text-forest uppercase tracking-wider max-w-full">
-            <ShieldCheck className="h-4 w-4 text-forest shrink-0" />
-            <span>National Credential Registry &amp; Discovery</span>
-          </div>
-
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-forest leading-tight font-serif">
+      <section className="border-b border-border bg-card pt-12 pb-14">
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl text-center space-y-4">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-brand-ink leading-tight">
             {t.explore?.pageTitle || "Find Skilled Professionals Across Trades"}
           </h1>
 
-          <p className="text-sm sm:text-base text-charcoal-muted max-w-2xl mx-auto leading-relaxed">
-            {t.explore?.pageSubtitle || "Every professional profile features documented work experience, peer references, and verifiable trade qualifications."}
+          <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+            {t.explore?.pageSubtitle || "Explore recognized craft and repair trades with documented work experience, spoken languages, and clear verification labels."}
           </p>
 
-          <div className="pt-2">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="border-forest/20 text-forest text-xs"
-            >
-              <Link href="/customer/bookings">
-                <Briefcase className="w-3.5 h-3.5 mr-1.5" />
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+            <Button asChild variant="default" size="sm" className="min-h-[44px] text-xs px-4">
+              <Link href="/find-professionals">
+                <Search className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                Open Guided Marketplace
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="min-h-[44px] text-xs px-4">
+              <Link href="/customer/bookings" prefetch={false}>
+                <Briefcase className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
                 View My Bookings
               </Link>
             </Button>
@@ -317,43 +320,43 @@ export default function ExplorePage() {
 
       {/* 2. Search & Filters Bar */}
       <section className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-6xl">
-        <div className="rounded-md border border-forest/15 bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-5">
+        <div className="rounded-md border border-border bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-5">
           {/* Profile Type Navigation: All vs Services vs Vendors */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-forest/10 pb-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-divider pb-4">
             <button
               type="button"
               onClick={() => setSelectedProfileType("all")}
-              className={`px-3 py-1.5 rounded-xs text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-xs text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                 selectedProfileType === "all"
-                  ? "bg-forest text-ivory shadow-xs font-bold"
-                  : "bg-forest/5 text-forest hover:bg-forest/10"
+                  ? "bg-primary text-primary-foreground shadow-xs font-bold"
+                  : "bg-surface-subtle text-brand-ink hover:bg-surface-elevated border border-border"
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.explore?.allListings || "All Listings"}</span>
             </button>
             <button
               type="button"
               onClick={() => setSelectedProfileType("service_professional")}
-              className={`px-3 py-1.5 rounded-xs text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-xs text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                 selectedProfileType === "service_professional"
-                  ? "bg-forest text-ivory shadow-xs font-bold"
-                  : "bg-forest/5 text-forest hover:bg-forest/10"
+                  ? "bg-primary text-primary-foreground shadow-xs font-bold"
+                  : "bg-surface-subtle text-brand-ink hover:bg-surface-elevated border border-border"
               }`}
             >
-              <Briefcase className="h-3.5 w-3.5" />
+              <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.explore?.serviceProfessionals || "Service Professionals"}</span>
             </button>
             <button
               type="button"
               onClick={() => setSelectedProfileType("goods_vendor")}
-              className={`px-3 py-1.5 rounded-xs text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-xs text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
                 selectedProfileType === "goods_vendor"
-                  ? "bg-forest text-ivory shadow-xs font-bold"
-                  : "bg-forest/5 text-forest hover:bg-forest/10"
+                  ? "bg-primary text-primary-foreground shadow-xs font-bold"
+                  : "bg-surface-subtle text-brand-ink hover:bg-surface-elevated border border-border"
               }`}
             >
-              <Store className="h-3.5 w-3.5" />
+              <Store className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{t.explore?.vendorsAndArtisans || "Local Vendors & Goods"}</span>
             </button>
           </div>

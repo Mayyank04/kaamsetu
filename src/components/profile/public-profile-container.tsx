@@ -10,6 +10,7 @@ import { WorkHistoryView } from "@/components/dashboard/work-history-view";
 import { ReviewsView } from "@/components/dashboard/reviews-view";
 import { BookingRequestDialog } from "@/components/profile/booking-request-dialog";
 import { QRDialog } from "@/components/profile/qr-dialog";
+import { getCanonicalAppUrl } from "@/lib/config/site";
 
 interface PublicProfileContainerProps {
   data: WorkerDashboardData;
@@ -28,7 +29,7 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
   const profileUrl =
     typeof window !== "undefined"
       ? window.location.href
-      : `https://kaamsetu.in/profile/${data.profile.slug}`;
+      : `${getCanonicalAppUrl()}/profile/${data.profile.slug}`;
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-in fade-in duration-500">
