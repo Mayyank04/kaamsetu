@@ -25,7 +25,9 @@ export async function GET() {
       .select("*, skills(*)")
       .eq("worker_profile_id", wp.id);
 
-    const workerSkills = (skills || []).map((s: any) => s.skills?.name_en || "");
+    const workerSkills = (skills || []).map(
+      (s: { skills?: { name?: string } }) => s.skills?.name || ""
+    );
 
     // Fetch open opportunities
     const { data: opps, error: oppsError } = await supabase
@@ -41,12 +43,14 @@ export async function GET() {
 
     const candidate = {
       id: wp.id,
-      primaryTrade: (wp.occupations as any)?.title_en || "General Craftsperson",
+      primaryTrade:
+        (wp.occupations as { name?: string } | null)?.name ||
+        "General Craftsperson",
       skills: workerSkills,
-      operatingDistrict: wp.operating_city || "Kamrup Metropolitan",
-      availability: (wp.availability_status as any) || "available",
+      operatingDistrict: wp.city || wp.district || "Kamrup Metropolitan",
+      availability: (wp.availability_status as "available" | "on_site" | "unavailable") || "available",
       kaamscore: wp.kaamscore || 650,
-      experienceYears: wp.experience_years,
+      experienceYears: wp.years_experience ?? 0,
     };
 
     const opportunitiesWithMatches = (opps || []).map((opp) => {

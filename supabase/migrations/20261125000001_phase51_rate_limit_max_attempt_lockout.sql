@@ -2,6 +2,7 @@
 -- When an attempt reaches p_max_attempts (count + 1 = p_max_attempts), set blocked_until immediately
 -- so get_rate_limit_status() reports is_blocked = true after N failed attempts without waiting for N+1.
 
+DROP FUNCTION IF EXISTS public.check_and_increment_rate_limit(TEXT, INT, INT, INT);
 CREATE OR REPLACE FUNCTION public.check_and_increment_rate_limit(
     p_key TEXT,
     p_max_attempts INT,

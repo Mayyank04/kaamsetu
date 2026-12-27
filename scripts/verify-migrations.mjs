@@ -1,0 +1,648 @@
+#!/usr/bin/env node
+/**
+ * KAAMSETU 2.0 — Database Migration Verifier, Schema-Drift Detector & Live PostgreSQL RLS Runner
+ *
+ * Modes:
+ *   node scripts/verify-migrations.mjs           -> Static migration/drift audit + Live PG tests if initdb available
+ *   node scripts/verify-migrations.mjs --static  -> Static migration & TypeScript schema-drift check only (CI-safe)
+ *   node scripts/verify-migrations.mjs --live    -> Requires local PostgreSQL binaries (initdb/pg_ctl/psql)
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const ROOT = process.cwd();
+const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
+const TYPES_FILE = path.join(ROOT, "src/types/database.types.ts");
+
+export function findPgBin() {
+  for (const dir of ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]) {
+    if (
+      fs.existsSync(path.join(dir, "initdb")) &&
+      fs.existsSync(path.join(dir, "pg_ctl")) &&
+      fs.existsSync(path.join(dir, "psql"))
+    ) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+const SUPABASE_STUB_SQL = `
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin') THEN CREATE ROLE supabase_admin NOLOGIN SUPERUSER; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticator') THEN CREATE ROLE authenticator NOLOGIN NOINHERIT; END IF;
+END $$;
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon;
+
+CREATE SCHEMA IF NOT EXISTS auth;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS auth.users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email TEXT UNIQUE,
+  phone TEXT UNIQUE,
+  encrypted_password TEXT,
+  raw_user_meta_data JSONB DEFAULT '{}'::jsonb,
+  raw_app_meta_data JSONB DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION auth.uid()
+RETURNS UUID LANGUAGE sql STABLE AS $$
+  SELECT NULLIF(
+    COALESCE(
+      current_setting('request.jwt.claim.sub', true),
+      (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
+    ),
+    ''
+  )::uuid;
+$$;
+
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS TEXT LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+    current_user
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION auth.jwt()
+RETURNS JSONB LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb);
+$$;
+
+CREATE SCHEMA IF NOT EXISTS storage;
+GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS storage.buckets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  public BOOLEAN DEFAULT false,
+  file_size_limit BIGINT,
+  allowed_mime_types TEXT[],
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS storage.objects (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  bucket_id TEXT REFERENCES storage.buckets(id),
+  name TEXT,
+  owner UUID,
+  metadata JSONB,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated, service_role;
+GRANT SELECT ON storage.objects TO anon;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION storage.foldername(name TEXT)
+RETURNS TEXT[] LANGUAGE sql IMMUTABLE AS $$
+  SELECT string_to_array(regexp_replace(name, '^/+', ''), '/');
+$$;
+`;
+
+export function runStaticMigrationAndDriftAudit() {
+  const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort();
+  const errors = [];
+  const warnings = [];
+
+  if (files.length < 49) {
+    errors.push(`Expected >= 49 migrations, found ${files.length}`);
+  }
+
+  // Check duplicate numeric prefixes
+  const seenPrefixes = new Map();
+  for (const f of files) {
+    const prefix = f.split("_")[0];
+    if (seenPrefixes.has(prefix)) {
+      errors.push(`Duplicate migration timestamp prefix '${prefix}': ${seenPrefixes.get(prefix)} & ${f}`);
+    }
+    seenPrefixes.set(prefix, f);
+  }
+
+  // Check latest migrations do NOT re-introduce USING (true) public SELECT on public.profiles
+  for (const f of files) {
+    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, f), "utf8");
+    if (
+      f >= "20261118000001" &&
+      /CREATE\s+POLICY[\s\S]{0,120}?ON\s+public\.profiles\s+FOR\s+SELECT[\s\S]{0,60}?USING\s*\(\s*true\s*\)/i.test(sql)
+    ) {
+      errors.push(`Dangerous public.profiles SELECT USING (true) policy detected in ${f}`);
+    }
+  }
+
+  // Schema-drift check against src/types/database.types.ts
+  const typesSrc = fs.readFileSync(TYPES_FILE, "utf8");
+  const requiredTypeTokens = [
+    'AppRole = "worker" | "vendor" | "customer" | "contractor" | "admin" | "institution"',
+    "email_verified",
+    "phone_e164",
+    "category_slug",
+    "platform_commission_amount",
+    "otp_challenges",
+    "consumed_verification_proofs",
+    "service_coverage_areas",
+    "supported_languages",
+    "contractor_jobs",
+    "vendors",
+    "phone_uniqueness_audit",
+    "verify_and_consume_otp",
+    "consume_verification_proof",
+  ];
+  const missingTypeTokens = requiredTypeTokens.filter((tok) => !typesSrc.includes(tok));
+  if (missingTypeTokens.length > 0) {
+    errors.push(`Schema drift detected — missing tokens in src/types/database.types.ts: ${missingTypeTokens.join(", ")}`);
+  }
+
+  return {
+    migrationCount: files.length,
+    latestMigration: files[files.length - 1],
+    errors,
+    warnings,
+    passed: errors.length === 0,
+  };
+}
+
+function withDisposablePostgres(port, fn) {
+  const pgBin = findPgBin();
+  if (!pgBin) throw new Error("PostgreSQL binaries (initdb/pg_ctl/psql) not found.");
+
+  const dataDir = `/tmp/kaamsetu-pg-verify-${port}-${Date.now()}`;
+  const logFile = `${dataDir}.log`;
+  const run = (bin, args, envExtra = {}) =>
+    spawnSync(path.join(pgBin, bin), args, {
+      encoding: "utf8",
+      env: { ...process.env, PGOPTIONS: "--client-min-messages=warning", ...envExtra },
+    });
+
+  const psql = (sql, file = null) => {
+    const args = ["-h", "127.0.0.1", "-p", String(port), "-d", "kaamsetu_verify", "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A"];
+    if (file) {
+      args.push("-f", file);
+      return run("psql", args);
+    }
+    return spawnSync(path.join(pgBin, "psql"), args, {
+      encoding: "utf8",
+      input: sql,
+      env: { ...process.env, PGOPTIONS: "--client-min-messages=warning" },
+    });
+  };
+
+  try {
+    const init = run("initdb", ["-D", dataDir, "--auth=trust", "--encoding=UTF8", "--no-locale"]);
+    if (init.status !== 0) throw new Error("initdb failed: " + init.stderr);
+
+    const start = run("pg_ctl", ["-D", dataDir, "-l", logFile, "-o", `-p ${port} -k /tmp`, "start"]);
+    if (start.status !== 0) throw new Error("pg_ctl start failed: " + start.stderr);
+
+    const cdb = run("createdb", ["-h", "127.0.0.1", "-p", String(port), "kaamsetu_verify"]);
+    if (cdb.status !== 0) throw new Error("createdb failed: " + cdb.stderr);
+
+    const stubPath = path.join(dataDir, "supabase_stub.sql");
+    fs.writeFileSync(stubPath, SUPABASE_STUB_SQL);
+    const stubRes = psql(null, stubPath);
+    if (stubRes.status !== 0) throw new Error("Supabase stub failed: " + stubRes.stderr);
+
+    return fn({ psql, dataDir });
+  } finally {
+    run("pg_ctl", ["-D", dataDir, "-m", "immediate", "stop"]);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(logFile, { force: true });
+  }
+}
+
+export function runLivePostgresVerification() {
+  const files = fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort();
+  const report = {
+    executedAt: new Date().toISOString(),
+    emptyDb: { total: files.length, passed: 0, failed: [], catalog: {} },
+    upgradeDb: { splitIndex: 36, seededPreserved: false, failed: [], checks: {} },
+    behavioralTests: [],
+    passed: false,
+  };
+
+  // ---------------------------------------------------------------------------
+  // SUITE A: EMPTY DISPOSABLE DATABASE (ALL 49 MIGRATIONS)
+  // ---------------------------------------------------------------------------
+  withDisposablePostgres(55433, ({ psql }) => {
+    for (const f of files) {
+      const res = psql(null, path.join(MIGRATIONS_DIR, f));
+      if (res.status === 0) {
+        report.emptyDb.passed++;
+      } else {
+        report.emptyDb.failed.push({ file: f, error: (res.stderr || "").trim() });
+      }
+    }
+
+    const catRes = psql(`
+      SELECT json_build_object(
+        'tablesTotal', (SELECT count(*) FROM pg_tables WHERE schemaname = 'public'),
+        'tablesRlsOn', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true),
+        'tablesRlsOff', COALESCE((SELECT json_agg(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = false), '[]'::json),
+        'secdefNoSearchPath', COALESCE((SELECT json_agg(p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef = true AND (p.proconfig IS NULL OR NOT EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%'))), '[]'::json),
+        'publicExecSecdef', COALESCE((SELECT json_agg(p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef = true AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('public', p.oid, 'EXECUTE'))), '[]'::json),
+        'appRoles', (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'app_role'),
+        'storageBuckets', (SELECT json_agg(id ORDER BY id) FROM storage.buckets),
+        'storagePoliciesCount', (SELECT count(*) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'),
+        'publicPoliciesCount', (SELECT count(*) FROM pg_policies WHERE schemaname = 'public'),
+        'zeroCommissionCheckExists', EXISTS(SELECT 1 FROM pg_constraint WHERE conname = 'chk_bookings_zero_commission')
+      )::text;
+    `);
+    report.emptyDb.catalog = JSON.parse(catRes.stdout.trim());
+
+    // -------------------------------------------------------------------------
+    // SUITE C: LIVE BEHAVIORAL, RLS, CROSS-TENANT, OTP, PROOF & ZERO-COMMISSION TESTS
+    // -------------------------------------------------------------------------
+    const seedTestFixturesSql = `
+      INSERT INTO public.occupations (id, name, hindi_name, slug, nsqf_level)
+      VALUES ('11111111-1111-1111-1111-111111111101', 'Electrician', 'इलेक्ट्रीशियन', 'electrician-test', 4)
+      ON CONFLICT DO NOTHING;
+
+      INSERT INTO auth.users (id, email, phone, raw_user_meta_data) VALUES
+        ('33333333-3333-3333-3333-333333330001', 'phone.w1@phone.kaamsetu.internal', '+919876543210', '{"full_name":"Rameshwar Sharma","role":"worker","phone":"9876543210"}'),
+        ('33333333-3333-3333-3333-333333330002', 'phone.w2@phone.kaamsetu.internal', '+919876543211', '{"full_name":"Sunita Devi","role":"worker","phone":"09876543211","optional_email":"Sunita@Example.COM"}'),
+        ('44444444-4444-4444-4444-444444440001', 'phone.c1@phone.kaamsetu.internal', '+919876543212', '{"full_name":"Vikrant Customer","role":"customer","phone":"+91 98765 43212"}'),
+        ('44444444-4444-4444-4444-444444440003', 'phone.c2@phone.kaamsetu.internal', '+919876543213', '{"full_name":"Pooja Customer","role":"customer","phone":"9876543213"}'),
+        ('44444444-4444-4444-4444-444444440004', 'phone.con@phone.kaamsetu.internal', '+919876543214', '{"full_name":"Aarav Contractor","role":"contractor","phone":"9876543214"}')
+      ON CONFLICT DO NOTHING;
+
+      INSERT INTO public.worker_profiles (id, user_id, registry_id, slug, occupation_id, headline, city, state, pincode, is_published)
+      VALUES
+        ('55555555-5555-5555-5555-555555550001', '33333333-3333-3333-3333-333333330001', 'IN-AS-2026-0001-KS', 'rameshwar-guwahati', '11111111-1111-1111-1111-111111111101', 'Master Electrician', 'Guwahati', 'Assam', '781001', true),
+        ('55555555-5555-5555-5555-555555550002', '33333333-3333-3333-3333-333333330002', 'IN-AS-2026-0002-KS', 'sunita-private-draft', '11111111-1111-1111-1111-111111111101', 'Weaver Draft', 'Guwahati', 'Assam', '781005', false);
+
+      INSERT INTO public.bookings (id, customer_id, worker_profile_id, service_title, location_address, location_city, scheduled_start, estimated_cost, platform_commission_amount, status)
+      VALUES
+        ('66666666-6666-6666-6666-666666660001', '44444444-4444-4444-4444-444444440001', '55555555-5555-5555-5555-555555550001', 'Panel Wiring', 'GS Road Dispur', 'Guwahati', now() + interval '1 day', 1500, 0.00, 'requested');
+    `;
+    const seedRes = psql(seedTestFixturesSql);
+    if (seedRes.status !== 0) throw new Error("Behavioral seed failed: " + seedRes.stderr);
+
+    const runTest = (name, fn) => {
+      try {
+        const detail = fn();
+        report.behavioralTests.push({ name, passed: true, detail });
+      } catch (err) {
+        report.behavioralTests.push({ name, passed: false, error: err.message });
+      }
+    };
+
+    // T1: Normalized Phone Uniqueness Across Personas + Trigger Auto-Normalization
+    runTest("T1: Normalized phone_e164 auto-populated & rejects duplicate formatted phone across roles", () => {
+      const checkNorm = psql("SELECT phone_e164 FROM public.profiles WHERE id = '33333333-3333-3333-3333-333333330001';");
+      if (checkNorm.stdout.trim() !== "+919876543210") throw new Error("Expected +919876543210, got " + checkNorm.stdout);
+
+      const dupAttempt = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data)
+        VALUES ('99999999-9999-9999-9999-999999990001', 'dup@phone.kaamsetu.internal', '{"full_name":"Dup Customer","role":"customer","phone":"09876543210"}');
+      `);
+      if (dupAttempt.status === 0) throw new Error("Duplicate normalized phone across different role should have failed!");
+      return "Blocked formatted duplicate '09876543210' against '+919876543210'";
+    });
+
+    // T2: Nullable email allowed for multiple users & case-insensitive unique for non-null email
+    runTest("T2: Nullable email permits multiple NULL accounts & enforces case-insensitive non-null uniqueness", () => {
+      const nullCount = psql("SELECT count(*) FROM public.profiles WHERE email IS NULL;");
+      if (Number(nullCount.stdout.trim()) < 3) throw new Error("Expected >= 3 NULL-email accounts, got " + nullCount.stdout);
+
+      const dupEmail = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data)
+        VALUES ('99999999-9999-9999-9999-999999990002', 'dup2@phone.kaamsetu.internal', '{"full_name":"Dup Email","role":"customer","phone":"9876549999","optional_email":"SUNITA@example.com"}');
+      `);
+      if (dupEmail.status === 0) throw new Error("Case-insensitive duplicate email should have failed!");
+      return `${nullCount.stdout.trim()} NULL-email accounts coexist; case-insensitive duplicate blocked`;
+    });
+
+    // T3: Anonymous & Cross-User profiles PII Lockdown (Positive + Negative Controls)
+    runTest("T3: RLS blocks anon & cross-user SELECT on public.profiles while allowing owner & safe public view", () => {
+      const anonRes = psql("BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.profiles; COMMIT;");
+      if (anonRes.status === 0 && Number(anonRes.stdout.trim()) !== 0) {
+        throw new Error("Anon read " + anonRes.stdout.trim() + " rows from public.profiles!");
+      }
+      const crossRes = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        SELECT count(*) FROM public.profiles WHERE id = '33333333-3333-3333-3333-333333330002';
+        COMMIT;
+      `);
+      if (Number(crossRes.stdout.trim()) !== 0) throw new Error("Worker A read Worker B profile!");
+
+      const ownerRes = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330002';
+        SELECT phone_e164 || '|' || email FROM public.profiles WHERE id = '33333333-3333-3333-3333-333333330002';
+        COMMIT;
+      `);
+      if (!ownerRes.stdout.includes("+919876543211|sunita@example.com")) {
+        throw new Error("Positive control failed for owner read: " + ownerRes.stdout);
+      }
+      return "Anon=0, Cross-User=0, Owner=1 (positive control verified)";
+    });
+
+    // T4: Private draft worker_profile isolation + cross-user write protection
+    runTest("T4: Unpublished worker draft hidden from anon/other users & cross-user UPDATE blocked", () => {
+      const anonPublished = psql("BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.worker_profiles; COMMIT;");
+      if (Number(anonPublished.stdout.trim()) !== 1) throw new Error("Expected 1 published profile for anon, got " + anonPublished.stdout);
+
+      const crossUpdate = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        WITH u AS (UPDATE public.worker_profiles SET headline = 'Hacked' WHERE id = '55555555-5555-5555-5555-555555550002' RETURNING id)
+        SELECT count(*) FROM u;
+        COMMIT;
+      `);
+      if (Number(crossUpdate.stdout.trim()) !== 0) throw new Error("Worker A updated Worker B profile!");
+      return "Anon sees only published (1/2); cross-user UPDATE affected 0 rows";
+    });
+
+    // T5: Cross-tenant bookings isolation + protected internal tables + read-only reference tables
+    runTest("T5: Bookings tenant isolation + service_coverage_areas/supported_languages read-only for anon", () => {
+      const custB = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440003';
+        SELECT count(*) FROM public.bookings;
+        COMMIT;
+      `);
+      if (Number(custB.stdout.trim()) !== 0) throw new Error("Customer B read Customer A booking!");
+
+      const custA = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440001';
+        SELECT count(*) FROM public.bookings;
+        COMMIT;
+      `);
+      if (Number(custA.stdout.trim()) !== 1) throw new Error("Customer A positive control failed!");
+
+      const anonRefRead = psql("BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.service_coverage_areas; COMMIT;");
+      if (anonRefRead.status !== 0 || Number(anonRefRead.stdout.trim()) < 2) throw new Error("Anon read of service_coverage_areas failed");
+
+      const anonRefWrite = psql("BEGIN; SET LOCAL ROLE anon; DELETE FROM public.service_coverage_areas; COMMIT;");
+      if (anonRefWrite.status === 0) throw new Error("Anon DELETE on service_coverage_areas should have failed!");
+
+      const anonOtp = psql("BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM public.otp_challenges; COMMIT;");
+      if (anonOtp.status === 0) throw new Error("Anon access to otp_challenges should be denied!");
+      return "Customer B=0, Customer A=1; ref tables read-only for anon; otp_challenges denied";
+    });
+
+    // T6: Storage RLS on BOTH portfolio-images & worker-avatars
+    runTest("T6: Storage RLS enforces strict folder ownership on portfolio-images & worker-avatars", () => {
+      const okPortfolio = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        INSERT INTO storage.objects (bucket_id, name) VALUES ('portfolio-images', '33333333-3333-3333-3333-333333330001/work1.jpg');
+        INSERT INTO storage.objects (bucket_id, name) VALUES ('worker-avatars', '33333333-3333-3333-3333-333333330001/avatar.jpg');
+        COMMIT;
+      `);
+      if (okPortfolio.status !== 0) throw new Error("Owner storage upload failed: " + okPortfolio.stderr);
+
+      const badPortfolio = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        INSERT INTO storage.objects (bucket_id, name) VALUES ('worker-avatars', '33333333-3333-3333-3333-333333330002/spoof.jpg');
+        COMMIT;
+      `);
+      if (badPortfolio.status === 0) throw new Error("Cross-user avatar upload should have been blocked by RLS!");
+      return "Owner uploads passed on both buckets; cross-user folder upload blocked";
+    });
+
+    // T7: Atomic Single-Use OTP Consumption + Replay Prevention + Least-Privilege Execute
+    runTest("T7: verify_and_consume_otp is atomic, single-use, and denied to anon/authenticated", () => {
+      const anonExec = psql("BEGIN; SET LOCAL ROLE anon; SELECT * FROM public.verify_and_consume_otp('h1', 'o1'); COMMIT;");
+      if (anonExec.status === 0) throw new Error("Anon should not be able to execute verify_and_consume_otp!");
+
+      psql(`INSERT INTO public.otp_challenges (phone_hash, otp_hash, role, expires_at) VALUES ('ph_test', 'oh_good', 'worker', now() + interval '5 minutes');`);
+      const badOtp = psql("BEGIN; SET LOCAL ROLE service_role; SELECT status_code FROM public.verify_and_consume_otp('ph_test', 'oh_wrong'); COMMIT;");
+      if (badOtp.stdout.trim() !== "INVALID_OTP") throw new Error("Expected INVALID_OTP, got " + badOtp.stdout);
+
+      const goodOtp = psql("BEGIN; SET LOCAL ROLE service_role; SELECT status_code FROM public.verify_and_consume_otp('ph_test', 'oh_good'); COMMIT;");
+      if (goodOtp.stdout.trim() !== "VERIFIED") throw new Error("Expected VERIFIED, got " + goodOtp.stdout);
+
+      const replayOtp = psql("BEGIN; SET LOCAL ROLE service_role; SELECT status_code FROM public.verify_and_consume_otp('ph_test', 'oh_good'); COMMIT;");
+      if (replayOtp.stdout.trim() !== "ALREADY_CONSUMED") throw new Error("Expected ALREADY_CONSUMED, got " + replayOtp.stdout);
+      return "Anon denied; wrong->INVALID_OTP, right->VERIFIED, replay->ALREADY_CONSUMED";
+    });
+
+    // T8: Durable Single-Use Proof Replay Protection RPC
+    runTest("T8: consume_verification_proof enforces single-use replay protection & expiry rejection", () => {
+      const first = psql("BEGIN; SET LOCAL ROLE service_role; SELECT consumed || ':' || reason FROM public.consume_verification_proof('jti-001', 'ph_test', now() + interval '15 minutes'); COMMIT;");
+      if (first.stdout.trim() !== "true:CONSUMED") throw new Error("Expected true:CONSUMED, got " + first.stdout);
+
+      const replay = psql("BEGIN; SET LOCAL ROLE service_role; SELECT consumed || ':' || reason FROM public.consume_verification_proof('jti-001', 'ph_test', now() + interval '15 minutes'); COMMIT;");
+      if (replay.stdout.trim() !== "false:ALREADY_CONSUMED") throw new Error("Expected false:ALREADY_CONSUMED, got " + replay.stdout);
+
+      const expired = psql("BEGIN; SET LOCAL ROLE service_role; SELECT consumed || ':' || reason FROM public.consume_verification_proof('jti-exp', 'ph_test', now() - interval '1 minute'); COMMIT;");
+      if (expired.stdout.trim() !== "false:EXPIRED") throw new Error("Expected false:EXPIRED, got " + expired.stdout);
+      return "First=CONSUMED, Replay=ALREADY_CONSUMED, Expired=EXPIRED";
+    });
+
+    // T9: Zero-Commission CHECK + Anti-Self-Booking + Strict Booking State Machine
+    runTest("T9: Database rejects non-zero commission, self-booking, and invalid booking state jumps", () => {
+      const badComm = psql(`
+        INSERT INTO public.bookings (customer_id, worker_profile_id, service_title, location_address, location_city, scheduled_start, estimated_cost, platform_commission_amount)
+        VALUES ('44444444-4444-4444-4444-444444440001', '55555555-5555-5555-5555-555555550001', 'Commission Hack', 'GS Road', 'Guwahati', now() + interval '2 days', 1000, 100.00);
+      `);
+      if (badComm.status === 0) throw new Error("Non-zero commission insert should have been rejected!");
+
+      const selfBook = psql(`
+        INSERT INTO public.bookings (customer_id, worker_profile_id, service_title, location_address, location_city, scheduled_start, estimated_cost, platform_commission_amount)
+        VALUES ('33333333-3333-3333-3333-333333330001', '55555555-5555-5555-5555-555555550001', 'Self Book', 'GS Road', 'Guwahati', now() + interval '2 days', 1000, 0.00);
+      `);
+      if (selfBook.status === 0) throw new Error("Self-booking insert should have been rejected!");
+
+      const skipState = psql(`UPDATE public.bookings SET status = 'completed' WHERE id = '66666666-6666-6666-6666-666666660001';`);
+      if (skipState.status === 0) throw new Error("Jumping requested -> completed should have been rejected!");
+
+      const validFlow = psql(`
+        UPDATE public.bookings SET status = 'confirmed' WHERE id = '66666666-6666-6666-6666-666666660001';
+        UPDATE public.bookings SET status = 'in_progress' WHERE id = '66666666-6666-6666-6666-666666660001';
+        UPDATE public.bookings SET status = 'completed', final_cost = 1500 WHERE id = '66666666-6666-6666-6666-666666660001';
+      `);
+      if (validFlow.status !== 0) throw new Error("Valid booking lifecycle failed: " + validFlow.stderr);
+
+      const reopen = psql(`UPDATE public.bookings SET status = 'cancelled' WHERE id = '66666666-6666-6666-6666-666666660001';`);
+      if (reopen.status === 0) throw new Error("Reopening completed booking should have failed!");
+      return "Non-zero commission, self-booking, state-skip, and terminal reopen all blocked";
+    });
+
+    // T10: Anti-privilege-escalation trigger on profiles (blocks self-promotion & verification spoofing)
+    runTest("T10: Trigger blocks authenticated self-promotion to admin & verification spoofing on public.profiles", () => {
+      psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        UPDATE public.profiles
+        SET role = 'admin', is_verified = true, phone_verified = true, phone_verification_status = 'sms_verified', email_verified = true
+        WHERE id = '33333333-3333-3333-3333-333333330001';
+        COMMIT;
+      `);
+      const after = psql(`SELECT role::text || '|' || is_verified || '|' || phone_verified || '|' || phone_verification_status || '|' || email_verified FROM public.profiles WHERE id = '33333333-3333-3333-3333-333333330001';`);
+      if (after.stdout.trim() !== "worker|false|false|not_verified|false") {
+        throw new Error("Privilege escalation or verification spoofing succeeded: " + after.stdout.trim());
+      }
+      return "Role & all verification flags stayed locked (worker|false|false|not_verified|false)";
+    });
+
+    // T11: Rate-limiter RPC schema alignment (check_and_increment_rate_limit + get_rate_limit_status + clear_rate_limit)
+    runTest("T11: Rate-limiter RPCs operate atomically on auth_rate_limits.count without column drift", () => {
+      const inc1 = psql("BEGIN; SET LOCAL ROLE service_role; SELECT allowed || ':' || current_count FROM public.check_and_increment_rate_limit('rl_test_k', 2, 60, 300); COMMIT;");
+      if (inc1.stdout.trim() !== "true:1") throw new Error("Expected true:1, got " + inc1.stdout);
+
+      const inc2 = psql("BEGIN; SET LOCAL ROLE service_role; SELECT allowed || ':' || current_count FROM public.check_and_increment_rate_limit('rl_test_k', 2, 60, 300); COMMIT;");
+      if (inc2.stdout.trim() !== "true:2") throw new Error("Expected true:2, got " + inc2.stdout);
+
+      const status = psql("BEGIN; SET LOCAL ROLE service_role; SELECT is_blocked || ':' || current_count || ':' || (remaining_seconds > 0) FROM public.get_rate_limit_status('rl_test_k'); COMMIT;");
+      if (status.stdout.trim() !== "true:2:true") throw new Error("Expected true:2:true, got " + status.stdout);
+
+      const cleared = psql("BEGIN; SET LOCAL ROLE service_role; SELECT public.clear_rate_limit('rl_test_k'); SELECT is_blocked || ':' || current_count FROM public.get_rate_limit_status('rl_test_k'); COMMIT;");
+      if (!cleared.stdout.includes("false:0")) throw new Error("Expected false:0 after clear, got " + cleared.stdout);
+      return "check_and_increment -> locked(2/2) -> get_rate_limit_status(true:2) -> clear(false:0)";
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // SUITE B: REPRESENTATIVE PRE-EXISTING SCHEMA UPGRADE TEST (1..36 -> SEED -> 37..49)
+  // ---------------------------------------------------------------------------
+  withDisposablePostgres(55434, ({ psql }) => {
+    const legacyFiles = files.slice(0, 36);
+    const upgradeFiles = files.slice(36);
+
+    for (const f of legacyFiles) {
+      const res = psql(null, path.join(MIGRATIONS_DIR, f));
+      if (res.status !== 0) {
+        report.upgradeDb.failed.push({ phase: "legacy", file: f, error: (res.stderr || "").trim() });
+      }
+    }
+
+    // Seed pre-existing Phase-40-era rows (legacy 10-digit phones, NULL emails, existing booking)
+    const legacySeed = psql(`
+      INSERT INTO public.occupations (id, name, hindi_name, slug, nsqf_level)
+      VALUES ('11111111-1111-1111-1111-111111111109', 'Plumber', 'प्लंबर', 'plumber-legacy', 4)
+      ON CONFLICT DO NOTHING;
+
+      INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+        ('77777777-7777-7777-7777-777777770001', 'legacy1@phone.kaamsetu.internal', '{"full_name":"Legacy Worker 1","role":"worker","phone":"9876500001"}'),
+        ('77777777-7777-7777-7777-777777770002', 'legacy2@phone.kaamsetu.internal', '{"full_name":"Legacy Customer","role":"customer","phone":"09876500002"}');
+
+      UPDATE public.profiles SET email = NULL WHERE id = '77777777-7777-7777-7777-777777770001';
+      UPDATE public.profiles SET email = NULL WHERE id = '77777777-7777-7777-7777-777777770002';
+
+      INSERT INTO public.worker_profiles (id, user_id, registry_id, slug, occupation_id, headline, city, state, pincode, is_published)
+      VALUES ('88888888-8888-8888-8888-888888880001', '77777777-7777-7777-7777-777777770001', 'IN-AS-2025-9999-KS', 'legacy-plumber-guwahati', '11111111-1111-1111-1111-111111111109', 'Legacy Plumber', 'Guwahati', 'Assam', '781001', true);
+
+      INSERT INTO public.bookings (id, booking_reference, customer_id, worker_profile_id, service_title, location_address, location_city, scheduled_start, estimated_cost, status)
+      VALUES ('88888888-8888-8888-8888-888888880002', 'BK-LEGACY-01', '77777777-7777-7777-7777-777777770002', '88888888-8888-8888-8888-888888880001', 'Pipe Leak Fix', 'Panbazar', 'Guwahati', now() + interval '1 day', 900, 'requested');
+    `);
+    if (legacySeed.status !== 0) {
+      report.upgradeDb.failed.push({ phase: "legacy_seed", file: "seed", error: legacySeed.stderr });
+    }
+
+    for (const f of upgradeFiles) {
+      const res = psql(null, path.join(MIGRATIONS_DIR, f));
+      if (res.status !== 0) {
+        report.upgradeDb.failed.push({ phase: "upgrade", file: f, error: (res.stderr || "").trim() });
+      }
+    }
+
+    const verifyUpgrade = psql(`
+      SELECT json_build_object(
+        'profilesCount', (SELECT count(*) FROM public.profiles WHERE id IN ('77777777-7777-7777-7777-777777770001','77777777-7777-7777-7777-777777770002')),
+        'workerNormalizedPhone', (SELECT phone_e164 FROM public.profiles WHERE id = '77777777-7777-7777-7777-777777770001'),
+        'customerNormalizedPhone', (SELECT phone_e164 FROM public.profiles WHERE id = '77777777-7777-7777-7777-777777770002'),
+        'bookingCommission', (SELECT platform_commission_amount::text FROM public.bookings WHERE id = '88888888-8888-8888-8888-888888880002'),
+        'tablesRlsOff', COALESCE((SELECT json_agg(c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = false), '[]'::json)
+      )::text;
+    `);
+    const checks = JSON.parse(verifyUpgrade.stdout.trim());
+    report.upgradeDb.checks = checks;
+    report.upgradeDb.seededPreserved =
+      checks.profilesCount === 2 &&
+      checks.workerNormalizedPhone === "+919876500001" &&
+      checks.customerNormalizedPhone === "+919876500002" &&
+      checks.bookingCommission === "0.00" &&
+      checks.tablesRlsOff.length === 0;
+  });
+
+  const cat = report.emptyDb.catalog;
+  const allBehPassed = report.behavioralTests.every((t) => t.passed);
+  report.passed =
+    report.emptyDb.failed.length === 0 &&
+    cat.tablesRlsOff.length === 0 &&
+    cat.secdefNoSearchPath.length === 0 &&
+    cat.publicExecSecdef.length === 0 &&
+    cat.zeroCommissionCheckExists === true &&
+    report.upgradeDb.failed.length === 0 &&
+    report.upgradeDb.seededPreserved === true &&
+    allBehPassed;
+
+  return report;
+}
+
+// CLI execution
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = new Set(process.argv.slice(2));
+  const staticOnly = args.has("--static");
+  const requireLive = args.has("--live");
+
+  const staticRes = runStaticMigrationAndDriftAudit();
+  console.log(
+    `[STATIC MIGRATION & DRIFT CHECK] Migrations: ${staticRes.migrationCount} (latest: ${staticRes.latestMigration}) | Errors: ${staticRes.errors.length}`
+  );
+  if (!staticRes.passed) {
+    for (const e of staticRes.errors) console.error("  ✗", e);
+    process.exit(1);
+  }
+  console.log("  ✓ Static migration ordering, PII policy guard, and TypeScript schema-drift check passed.");
+
+  if (staticOnly) process.exit(0);
+
+  const pgBin = findPgBin();
+  if (!pgBin) {
+    if (requireLive) {
+      console.error("✗ Local PostgreSQL binaries (initdb/pg_ctl/psql) not found for --live mode.");
+      process.exit(1);
+    }
+    console.log("  ℹ Local PostgreSQL not installed; skipping live disposable DB execution (run on a host with Postgres for full live check).");
+    process.exit(0);
+  }
+
+  console.log(`\n[LIVE POSTGRESQL VERIFICATION] Using binaries in ${pgBin}...`);
+  const live = runLivePostgresVerification();
+  console.log(`  Empty DB Migrations: ${live.emptyDb.passed}/${live.emptyDb.total} PASS (${live.emptyDb.failed.length} failed)`);
+  if (live.emptyDb.failed.length) {
+    for (const f of live.emptyDb.failed) console.error("    ✗", f.file, "->", f.error);
+  }
+  console.log("  Catalog Audit:", JSON.stringify(live.emptyDb.catalog));
+  console.log(`  Upgrade DB (1..36 -> seed -> 37..49): failed=${live.upgradeDb.failed.length}, preserved=${live.upgradeDb.seededPreserved}, checks=${JSON.stringify(live.upgradeDb.checks)}`);
+  for (const t of live.behavioralTests) {
+    console.log(`  ${t.passed ? "✓" : "✗"} ${t.name} ${t.passed ? `(${t.detail})` : `— ${t.error}`}`);
+  }
+
+  if (!live.passed) {
+    process.exit(1);
+  }
+  console.log("\n✓ ALL LIVE POSTGRESQL EMPTY-DB, UPGRADE, RLS, SECURITY DEFINER, OTP, PROOF & ZERO-COMMISSION CHECKS PASSED.");
+}

@@ -19,6 +19,7 @@ ALTER TABLE public.otp_challenges
     ADD COLUMN IF NOT EXISTS verification_mode TEXT NOT NULL DEFAULT 'sandbox';
 
 -- 3. Stored Procedure: Updated verify_and_consume_otp preserving 2-argument compatibility
+DROP FUNCTION IF EXISTS public.verify_and_consume_otp(TEXT, TEXT);
 CREATE OR REPLACE FUNCTION public.verify_and_consume_otp(
     p_phone_hash TEXT,
     p_otp_hash TEXT
@@ -81,7 +82,7 @@ BEGIN
         RETURN;
     END IF;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
 
 REVOKE ALL ON FUNCTION public.verify_and_consume_otp(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_and_consume_otp(TEXT, TEXT) TO service_role;

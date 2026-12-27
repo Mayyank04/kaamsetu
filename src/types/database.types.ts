@@ -33,7 +33,10 @@ export interface Database {
           id: string;
           role: AppRole;
           full_name: string;
+          email?: string | null;
+          email_verified?: boolean;
           phone: string | null;
+          phone_e164?: string | null;
           avatar_url: string | null;
           is_verified: boolean;
           account_status?: string;
@@ -51,7 +54,10 @@ export interface Database {
           id: string;
           role?: AppRole;
           full_name: string;
+          email?: string | null;
+          email_verified?: boolean;
           phone?: string | null;
+          phone_e164?: string | null;
           avatar_url?: string | null;
           is_verified?: boolean;
           account_status?: string;
@@ -65,7 +71,10 @@ export interface Database {
           id?: string;
           role?: AppRole;
           full_name?: string;
+          email?: string | null;
+          email_verified?: boolean;
           phone?: string | null;
+          phone_e164?: string | null;
           avatar_url?: string | null;
           is_verified?: boolean;
           account_status?: string;
@@ -189,6 +198,11 @@ export interface Database {
           product_catalog?: VendorProduct[] | Json;
           delivery_available?: boolean;
           contact_preference?: ContactPreference;
+          phone_verification_status?: string;
+          category_slug?: string | null;
+          subcategories?: string[];
+          is_dispatch_eligible?: boolean;
+          dispatch_status?: string;
           created_at: string;
           updated_at: string;
         };
@@ -263,6 +277,11 @@ export interface Database {
           product_catalog?: VendorProduct[] | Json;
           delivery_available?: boolean;
           contact_preference?: ContactPreference;
+          phone_verification_status?: string;
+          category_slug?: string | null;
+          subcategories?: string[];
+          is_dispatch_eligible?: boolean;
+          dispatch_status?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -385,10 +404,12 @@ export interface Database {
           description: string | null;
           location_address: string;
           location_city: string;
+          location_pincode?: string | null;
           scheduled_start: string;
           scheduled_end: string | null;
           estimated_cost: number | null;
           final_cost: number | null;
+          platform_commission_amount?: number;
           status: BookingStatus;
           cancellation_reason: string | null;
           created_at: string;
@@ -403,10 +424,12 @@ export interface Database {
           description?: string | null;
           location_address: string;
           location_city: string;
+          location_pincode?: string | null;
           scheduled_start: string;
           scheduled_end?: string | null;
           estimated_cost?: number | null;
           final_cost?: number | null;
+          platform_commission_amount?: number;
           status?: BookingStatus;
           cancellation_reason?: string | null;
           created_at?: string;
@@ -421,10 +444,12 @@ export interface Database {
           description?: string | null;
           location_address?: string;
           location_city?: string;
+          location_pincode?: string | null;
           scheduled_start?: string;
           scheduled_end?: string | null;
           estimated_cost?: number | null;
           final_cost?: number | null;
+          platform_commission_amount?: number;
           status?: BookingStatus;
           cancellation_reason?: string | null;
           created_at?: string;
@@ -5178,12 +5203,415 @@ export interface Database {
         };
         Relationships: [];
       };
+      otp_challenges: {
+        Row: {
+          id: string;
+          phone_hash: string;
+          otp_hash: string;
+          role: string | null;
+          full_name: string | null;
+          intent: string | null;
+          attempts: number;
+          max_attempts: number;
+          expires_at: string;
+          consumed: boolean;
+          consumed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          phone_hash: string;
+          otp_hash: string;
+          role?: string | null;
+          full_name?: string | null;
+          intent?: string | null;
+          attempts?: number;
+          max_attempts?: number;
+          expires_at: string;
+          consumed?: boolean;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          phone_hash?: string;
+          otp_hash?: string;
+          role?: string | null;
+          full_name?: string | null;
+          intent?: string | null;
+          attempts?: number;
+          max_attempts?: number;
+          expires_at?: string;
+          consumed?: boolean;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      consumed_verification_proofs: {
+        Row: {
+          jti: string;
+          phone_hash: string;
+          consumed_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          jti: string;
+          phone_hash: string;
+          consumed_at?: string;
+          expires_at: string;
+        };
+        Update: {
+          jti?: string;
+          phone_hash?: string;
+          consumed_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [];
+      };
+
+      phone_uniqueness_audit: {
+        Row: {
+          id: string;
+          profile_id: string;
+          raw_phone: string | null;
+          normalized_phone_e164: string | null;
+          audit_status: "duplicate_phone" | "invalid_phone" | "normalized";
+          detected_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id: string;
+          raw_phone?: string | null;
+          normalized_phone_e164?: string | null;
+          audit_status: "duplicate_phone" | "invalid_phone" | "normalized";
+          detected_at?: string;
+        };
+        Update: {
+          id?: string;
+          profile_id?: string;
+          raw_phone?: string | null;
+          normalized_phone_e164?: string | null;
+          audit_status?: "duplicate_phone" | "invalid_phone" | "normalized";
+          detected_at?: string;
+        };
+        Relationships: [];
+      };
+
+      service_coverage_areas: {
+        Row: {
+          id: string;
+          zone_code?: string | null;
+          zone_name?: string | null;
+          state: string;
+          district?: string | null;
+          districts?: string[];
+          city?: string | null;
+          pincode_prefix?: string | null;
+          pincode_ranges?: Json;
+          operating_tier: string;
+          capabilities?: Json;
+          is_dispatch_active?: boolean;
+          is_active?: boolean;
+          created_at: string;
+          updated_at?: string;
+        };
+        Insert: {
+          id?: string;
+          zone_code?: string | null;
+          zone_name?: string | null;
+          state: string;
+          district?: string | null;
+          city?: string | null;
+          pincode_prefix?: string | null;
+          operating_tier?: string;
+          is_dispatch_active?: boolean;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          zone_code?: string | null;
+          zone_name?: string | null;
+          state?: string;
+          district?: string | null;
+          city?: string | null;
+          pincode_prefix?: string | null;
+          operating_tier?: string;
+          is_dispatch_active?: boolean;
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+
+      supported_languages: {
+        Row: {
+          code: string;
+          name: string;
+          native_name: string | null;
+          script: string | null;
+          bcp47_tag: string | null;
+          is_active: boolean;
+          created_at?: string;
+        };
+        Insert: {
+          code: string;
+          name: string;
+          native_name?: string | null;
+          script?: string | null;
+          bcp47_tag?: string | null;
+          is_active?: boolean;
+        };
+        Update: {
+          name?: string;
+          native_name?: string | null;
+          script?: string | null;
+          bcp47_tag?: string | null;
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+
+      contractor_jobs: {
+        Row: {
+          id: string;
+          contractor_id: string;
+          title: string;
+          description: string;
+          trade_category: string;
+          required_workers: number;
+          daily_wage: number;
+          city: string;
+          state: string;
+          district: string | null;
+          pincode: string | null;
+          start_date: string;
+          end_date: string | null;
+          status: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          contractor_id: string;
+          title: string;
+          description: string;
+          trade_category: string;
+          required_workers?: number;
+          daily_wage: number;
+          city: string;
+          state: string;
+          district?: string | null;
+          pincode?: string | null;
+          start_date: string;
+          end_date?: string | null;
+          status?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          title?: string;
+          description?: string;
+          trade_category?: string;
+          required_workers?: number;
+          daily_wage?: number;
+          city?: string;
+          state?: string;
+          district?: string | null;
+          pincode?: string | null;
+          start_date?: string;
+          end_date?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      vendors: {
+        Row: {
+          id: string;
+          user_id: string;
+          business_name: string;
+          display_name: string | null;
+          owner_name: string | null;
+          primary_category_id: string | null;
+          secondary_category_id: string | null;
+          subcategory: string | null;
+          business_description: string | null;
+          preferred_language: string | null;
+          business_phone: string | null;
+          contact_preference: string | null;
+          business_address: string | null;
+          state: string | null;
+          district: string | null;
+          city: string | null;
+          locality: string | null;
+          pincode: string | null;
+          stall_type: string | null;
+          operating_hours: string | null;
+          delivery_available: boolean;
+          product_catalog: Json;
+          services_catalog: Json;
+          business_images: Json;
+          category_attributes: Json;
+          is_draft: boolean;
+          verification_status: string;
+          profile_completion: number;
+          is_published: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          business_name: string;
+          display_name?: string | null;
+          owner_name?: string | null;
+          primary_category_id?: string | null;
+          secondary_category_id?: string | null;
+          subcategory?: string | null;
+          business_description?: string | null;
+          preferred_language?: string | null;
+          business_phone?: string | null;
+          contact_preference?: string | null;
+          business_address?: string | null;
+          state?: string | null;
+          district?: string | null;
+          city?: string | null;
+          locality?: string | null;
+          pincode?: string | null;
+          stall_type?: string | null;
+          operating_hours?: string | null;
+          delivery_available?: boolean;
+          product_catalog?: Json;
+          services_catalog?: Json;
+          business_images?: Json;
+          category_attributes?: Json;
+          is_draft?: boolean;
+          verification_status?: string;
+          profile_completion?: number;
+          is_published?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          business_name?: string;
+          display_name?: string | null;
+          owner_name?: string | null;
+          primary_category_id?: string | null;
+          secondary_category_id?: string | null;
+          subcategory?: string | null;
+          business_description?: string | null;
+          preferred_language?: string | null;
+          business_phone?: string | null;
+          contact_preference?: string | null;
+          business_address?: string | null;
+          state?: string | null;
+          district?: string | null;
+          city?: string | null;
+          locality?: string | null;
+          pincode?: string | null;
+          stall_type?: string | null;
+          operating_hours?: string | null;
+          delivery_available?: boolean;
+          product_catalog?: Json;
+          services_catalog?: Json;
+          business_images?: Json;
+          category_attributes?: Json;
+          is_draft?: boolean;
+          verification_status?: string;
+          profile_completion?: number;
+          is_published?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
-    Views: Record<string, never>;
+    Views: {
+      public_worker_profiles: {
+        Row: {
+          worker_profile_id: string;
+          registry_id: string;
+          slug: string;
+          occupation_id: string;
+          headline: string;
+          bio: string | null;
+          years_experience: number;
+          hourly_rate: number | null;
+          daily_rate_min: number | null;
+          daily_rate_max: number | null;
+          city: string;
+          state: string;
+          pincode: string;
+          service_radius_km: number;
+          languages: string[];
+          kaamscore: number;
+          kaamscore_level: number;
+          aadhaar_verified: boolean;
+          digilocker_linked: boolean;
+          availability_status: AvailabilityState;
+          created_at: string;
+          full_name: string;
+          avatar_url: string | null;
+          profile_verified: boolean;
+          occupation_name: string;
+          occupation_hindi_name: string | null;
+          occupation_slug: string;
+          nsqf_level: number;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
       generate_worker_profile_slug: {
         Args: Record<string, never>;
         Returns: string;
+      };
+      normalize_phone_to_e164: {
+        Args: { p_raw: string };
+        Returns: string | null;
+      };
+      verify_and_consume_otp: {
+        Args: { p_phone_hash: string; p_otp_hash: string };
+        Returns: {
+          success: boolean;
+          status_code: string;
+          role: string | null;
+          full_name: string | null;
+        }[];
+      };
+      consume_verification_proof: {
+        Args: { p_jti: string; p_phone_hash: string; p_expires_at: string };
+        Returns: {
+          consumed: boolean;
+          reason: string;
+        }[];
+      };
+      check_and_increment_rate_limit: {
+        Args: {
+          p_key: string;
+          p_max_attempts: number;
+          p_window_seconds: number;
+          p_block_seconds: number;
+        };
+        Returns: {
+          allowed: boolean;
+          current_count: number;
+          remaining_seconds: number;
+        }[];
+      };
+      get_rate_limit_status: {
+        Args: { p_key: string };
+        Returns: {
+          allowed: boolean;
+          current_count: number;
+          remaining_seconds: number;
+          is_blocked: boolean;
+        }[];
+      };
+      clear_rate_limit: {
+        Args: { p_key: string };
+        Returns: boolean;
       };
     };
     Enums: {

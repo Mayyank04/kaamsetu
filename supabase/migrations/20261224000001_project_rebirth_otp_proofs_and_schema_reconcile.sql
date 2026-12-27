@@ -39,6 +39,7 @@ REVOKE ALL ON TABLE public.otp_challenges FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.otp_challenges TO service_role;
 
 -- 2. Atomic single-use OTP verification & consumption RPC
+DROP FUNCTION IF EXISTS public.verify_and_consume_otp(TEXT, TEXT);
 CREATE OR REPLACE FUNCTION public.verify_and_consume_otp(
   p_phone_hash TEXT,
   p_otp_hash TEXT

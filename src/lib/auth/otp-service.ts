@@ -439,31 +439,76 @@ export async function consumePhoneVerificationProofAsync(
       exp: number;
     };
 
-    if (isConfigured.supabase) {
+    const isStrictLiveProduction =
+      process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+    const hasSupabaseRuntime =
+      isConfigured.supabase &&
+      Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL) &&
+      !process.env.NEXT_PUBLIC_SUPABASE_URL?.includes("placeholder") &&
+      Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
+
+    if (hasSupabaseRuntime) {
       try {
         const adminClient = createAdminClient();
         const phoneHashed = hashRateLimitKey("phone:identity", expectedPhone);
-        const { error: insertErr } = await adminClient
-          .from("consumed_verification_proofs")
-          .insert({
-            jti: decoded.jti,
-            phone_hash: phoneHashed,
-            expires_at: new Date(decoded.exp * 1000).toISOString(),
-          });
+        const expiresIso = new Date(decoded.exp * 1000).toISOString();
 
-        if (insertErr) {
-          // 23505 = primary key conflict -> proof already consumed on another serverless instance!
-          if (insertErr.code === "23505" || insertErr.message?.toLowerCase().includes("duplicate")) {
+        // Preferred path: atomic server-side RPC with automatic expired-proof pruning
+        const { data: rpcData, error: rpcErr } = await adminClient.rpc("consume_verification_proof", {
+          p_jti: decoded.jti,
+          p_phone_hash: phoneHashed,
+          p_expires_at: expiresIso,
+        });
+
+        if (!rpcErr && Array.isArray(rpcData) && rpcData.length > 0) {
+          const row = rpcData[0] as { consumed: boolean; reason?: string };
+          if (!row.consumed) {
             return {
               valid: false,
-              error: "Phone verification token has already been used.",
+              error:
+                row.reason === "EXPIRED"
+                  ? "Phone verification has expired. Please verify again."
+                  : "Phone verification token has already been used.",
             };
           }
-          // Ignore table-not-migrated or network unreachable in non-prod/demo; sync guard still protects this instance
+        } else {
+          // Fallback path if consume_verification_proof RPC is not yet in schema cache: direct PK insert
+          const { error: insertErr } = await adminClient
+            .from("consumed_verification_proofs")
+            .insert({
+              jti: decoded.jti,
+              phone_hash: phoneHashed,
+              expires_at: expiresIso,
+            });
+
+          if (insertErr) {
+            if (insertErr.code === "23505" || insertErr.message?.toLowerCase().includes("duplicate")) {
+              return {
+                valid: false,
+                error: "Phone verification token has already been used.",
+              };
+            }
+            if (isStrictLiveProduction) {
+              return {
+                valid: false,
+                error: "Verification proof service temporarily unavailable. Please retry shortly.",
+              };
+            }
+          }
         }
       } catch {
-        // Network error or table not yet migrated; handled gracefully
+        if (isStrictLiveProduction) {
+          return {
+            valid: false,
+            error: "Verification proof service temporarily unavailable. Please retry shortly.",
+          };
+        }
       }
+    } else if (isStrictLiveProduction) {
+      return {
+        valid: false,
+        error: "Durable verification proof storage is unavailable in production.",
+      };
     }
   } catch {
     return { valid: false, error: "Invalid phone verification proof." };

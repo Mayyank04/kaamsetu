@@ -283,6 +283,27 @@ export async function getPublishedWorkerProfiles(
       query = query.or(`headline.ilike.${q},bio.ilike.${q},city.ilike.${q}`);
     }
 
+    if (filters.categorySlug && filters.categorySlug !== "all") {
+      query = query.eq("category_slug", filters.categorySlug);
+    }
+
+    if (filters.subcategory && filters.subcategory !== "all") {
+      query = query.contains("subcategories", [filters.subcategory]);
+    }
+
+    if (filters.phoneVerificationStatus && filters.phoneVerificationStatus !== "all") {
+      if (filters.phoneVerificationStatus === "verified_any") {
+        query = query.in("phone_verification_status", ["sms_verified", "sandbox_verified"]);
+      } else {
+        query = query.eq("phone_verification_status", filters.phoneVerificationStatus);
+      }
+    }
+
+    if (filters.skill && filters.skill !== "all") {
+      const sk = `%${filters.skill.trim()}%`;
+      query = query.or(`headline.ilike.${sk},bio.ilike.${sk}`);
+    }
+
     if (filters.state && filters.state !== "all") {
       query = query.ilike("state", filters.state);
     }

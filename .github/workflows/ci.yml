@@ -31,6 +31,9 @@ jobs:
       - name: Verify architecture dependency boundaries & acyclic imports
         run: npm run check:boundaries
 
+      - name: Verify SQL migrations ordering, PII guards & schema drift
+        run: npm run check:migrations:static
+
       - name: Run core isolated automated tests
         env:
           NODE_ENV: test

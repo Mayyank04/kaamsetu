@@ -250,7 +250,7 @@ BEGIN
     updated_at = now();
   RETURN new;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
 
 -- Rebind trigger safely
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
@@ -259,6 +259,7 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
 
 -- 13. RATE LIMITING STORED PROCEDURES (SECURITY DEFINER)
+DROP FUNCTION IF EXISTS public.check_and_increment_rate_limit(text, integer, integer, integer);
 CREATE OR REPLACE FUNCTION public.check_and_increment_rate_limit(
   p_key text,
   p_max_attempts integer,
@@ -337,6 +338,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_rate_limit_status(text);
 CREATE OR REPLACE FUNCTION public.get_rate_limit_status(p_key text)
 RETURNS TABLE(
   is_existing boolean,
@@ -384,11 +386,11 @@ ALTER TABLE public.contractor_organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.auth_rate_limits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.otp_challenges ENABLE ROW LEVEL SECURITY;
 
--- Profiles: Authenticated users can read and update their own profile; public can read basic info
+-- Profiles: Authenticated users can read and update ONLY their own profile (no public PII exposure)
 DO $$ BEGIN
-  CREATE POLICY "Profiles are viewable by owner and public"
+  CREATE POLICY "Profiles are viewable by owner"
     ON public.profiles FOR SELECT
-    USING (true);
+    USING (auth.uid() = id);
 EXCEPTION WHEN duplicate_object THEN null; END $$;
 
 DO $$ BEGIN
