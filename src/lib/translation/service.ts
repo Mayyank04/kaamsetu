@@ -33,6 +33,8 @@ import {
 } from "./cache";
 import { transliterateToLatin } from "./transliteration";
 import { resolveEnglishMeaning } from "./meaning";
+import { sanitizeAiInputText } from "@/server/domain/ai-guardrails";
+import { logger } from "@/lib/security/privacy-logger";
 
 export class TranslationService {
   private static instance: TranslationService;
@@ -59,7 +61,8 @@ export class TranslationService {
    * Translates content between any supported source and target languages.
    */
   public async translate(req: TranslationRequest): Promise<TranslationResult> {
-    if (!req.text || req.text.trim().length === 0) {
+    const cleanText = sanitizeAiInputText(req.text, 5000);
+    if (!cleanText || cleanText.length === 0) {
       throw new Error("Cannot translate empty or whitespace text.");
     }
 
@@ -67,14 +70,19 @@ export class TranslationService {
       throw new Error("Text exceeds maximum permissible translation limit of 5,000 characters.");
     }
 
-    if (!isLanguageSupported(req.targetLanguage)) {
-      throw new Error(`Target language '${req.targetLanguage}' is not registered in KAAMSETU.`);
+    const normalizedReq: TranslationRequest = {
+      ...req,
+      text: cleanText,
+    };
+
+    if (!isLanguageSupported(normalizedReq.targetLanguage)) {
+      throw new Error(`Target language '${normalizedReq.targetLanguage}' is not registered in KAAMSETU.`);
     }
 
     // 1. Detect Source Language if auto or not provided
-    let source = req.sourceLanguage;
+    let source = normalizedReq.sourceLanguage;
     if (!source || source === "auto") {
-      const detection = await this.detectLanguage(req.text);
+      const detection = await this.detectLanguage(normalizedReq.text);
       source = detection.detectedLanguage;
     }
 
@@ -83,65 +91,104 @@ export class TranslationService {
     }
 
     // 2. Identity / Same-Language Shortcut
-    if (source === req.targetLanguage) {
-      const transliteration = transliterateToLatin(req.text, req.targetLanguage);
-      const meaningResult = resolveEnglishMeaning(req.text, req.targetLanguage, source, req.text);
+    if (source === normalizedReq.targetLanguage) {
+      const transliteration = transliterateToLatin(normalizedReq.text, normalizedReq.targetLanguage);
+      const meaningResult = resolveEnglishMeaning(
+        normalizedReq.text,
+        normalizedReq.targetLanguage,
+        source,
+        normalizedReq.text
+      );
       return {
-        translatedText: req.text,
+        translatedText: normalizedReq.text,
         detectedSourceLanguage: source,
-        targetLanguage: req.targetLanguage,
+        targetLanguage: normalizedReq.targetLanguage,
         provider: "deterministic",
         cached: false,
         status: "same_language",
         confidence: 1.0,
-        characterCount: req.text.length,
+        characterCount: normalizedReq.text.length,
         preservedEntitiesCount: 0,
         transliteration,
         englishMeaning: meaningResult.englishMeaning,
-        transliterationAvailable: Boolean(transliteration && (transliteration !== req.text || req.targetLanguage === "en")),
+        transliterationAvailable: Boolean(
+          transliteration && (transliteration !== normalizedReq.text || normalizedReq.targetLanguage === "en")
+        ),
         englishMeaningAvailable: meaningResult.isAvailable,
         disclaimer: "Original and target language are identical.",
       };
     }
 
     // 3. Verify language pair support
-    if (!isPairSupported(source, req.targetLanguage)) {
+    if (!isPairSupported(source, normalizedReq.targetLanguage)) {
       throw new Error(
-        `Translation pair '${source}' → '${req.targetLanguage}' is currently not supported.`
+        `Translation pair '${source}' → '${normalizedReq.targetLanguage}' is currently not supported.`
       );
     }
 
-    // 4. Check Cache
-    const providerToUse = req.provider || this.defaultProviderType;
-    const cacheKey = generateCacheKey(req.text, source, req.targetLanguage, providerToUse);
-    const cached = await getCachedTranslation(cacheKey, req.isPrivate);
+    // 4. Check Cache (Private requests strictly bypass cache)
+    const providerToUse = normalizedReq.provider || this.defaultProviderType;
+    const cacheKey = generateCacheKey(normalizedReq.text, source, normalizedReq.targetLanguage, providerToUse);
+    const cached = await getCachedTranslation(cacheKey, normalizedReq.isPrivate);
     if (cached) {
       if (!cached.transliteration) {
-        cached.transliteration = transliterateToLatin(cached.translatedText, req.targetLanguage);
+        cached.transliteration = transliterateToLatin(cached.translatedText, normalizedReq.targetLanguage);
         cached.transliterationAvailable = Boolean(
-          cached.transliteration && (cached.transliteration !== cached.translatedText || req.targetLanguage === "en")
+          cached.transliteration &&
+            (cached.transliteration !== cached.translatedText || normalizedReq.targetLanguage === "en")
         );
       }
       if (!cached.englishMeaning) {
-        const meaning = resolveEnglishMeaning(cached.translatedText, req.targetLanguage, source, req.text);
+        const meaning = resolveEnglishMeaning(
+          cached.translatedText,
+          normalizedReq.targetLanguage,
+          source,
+          normalizedReq.text
+        );
         cached.englishMeaning = meaning.englishMeaning;
         cached.englishMeaningAvailable = meaning.isAvailable;
       }
       return cached;
     }
 
-    // 5. Execute Translation with Fallback Cascade
+    // 5. Execute Translation with Cost-Controlled Verified Corpus Fast-Path & Fallback Cascade
     let result: TranslationResult | null = null;
+
+    // For default routing (no explicit paid provider forced), serve exact human-verified corpus matches
+    // instantaneously at zero LLM cost before invoking live Gemini inference.
+    if (!normalizedReq.provider) {
+      const deterministicProvider = this.providers.get("deterministic")!;
+      const corpusCandidate = await deterministicProvider.translate({
+        ...normalizedReq,
+        sourceLanguage: source,
+      });
+      if (
+        corpusCandidate.status === "translated" &&
+        !corpusCandidate.isFallback &&
+        !corpusCandidate.isPartial &&
+        (corpusCandidate.confidence ?? 0) >= 0.95
+      ) {
+        result = corpusCandidate;
+      }
+    }
+
     const provider = this.providers.get(providerToUse);
 
-    if (provider && (await provider.isHealthy())) {
+    if (!result && provider && (await provider.isHealthy())) {
       try {
         result = await provider.translate({
-          ...req,
+          ...normalizedReq,
           sourceLanguage: source,
         });
-      } catch (err) {
-        console.warn(`[TranslationService] Provider '${providerToUse}' failed; falling back:`, err);
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === "AbortError") {
+          throw err;
+        }
+        logger.warn("[TranslationService] Primary provider failed; evaluating fallback", {
+          provider: providerToUse,
+          pair: `${source}->${normalizedReq.targetLanguage}`,
+          isPrivate: Boolean(normalizedReq.isPrivate),
+        });
       }
     }
 
@@ -149,7 +196,7 @@ export class TranslationService {
     if (!result) {
       const fallbackProvider = this.providers.get("deterministic")!;
       result = await fallbackProvider.translate({
-        ...req,
+        ...normalizedReq,
         sourceLanguage: source,
       });
       if (providerToUse !== "deterministic") {
@@ -163,21 +210,27 @@ export class TranslationService {
     // Enrich with Roman transliteration and English meaning
     if (result) {
       if (!result.transliteration) {
-        result.transliteration = transliterateToLatin(result.translatedText, req.targetLanguage);
+        result.transliteration = transliterateToLatin(result.translatedText, normalizedReq.targetLanguage);
         result.transliterationAvailable = Boolean(
-          result.transliteration && (result.transliteration !== result.translatedText || req.targetLanguage === "en")
+          result.transliteration &&
+            (result.transliteration !== result.translatedText || normalizedReq.targetLanguage === "en")
         );
       }
       if (!result.englishMeaning) {
-        const meaning = resolveEnglishMeaning(result.translatedText, req.targetLanguage, source, req.text);
+        const meaning = resolveEnglishMeaning(
+          result.translatedText,
+          normalizedReq.targetLanguage,
+          source,
+          normalizedReq.text
+        );
         result.englishMeaning = meaning.englishMeaning;
         result.englishMeaningAvailable = meaning.isAvailable;
       }
     }
 
-    // 6. Cache Result (if not private)
-    if (!req.isPrivate && result) {
-      await setCachedTranslation(cacheKey, result, req.isPrivate);
+    // 6. Cache ONLY non-private, genuinely translated outputs (never cache untranslated failures!)
+    if (!normalizedReq.isPrivate && result && !result.isUntranslated && result.status !== "fallback_limited") {
+      await setCachedTranslation(cacheKey, result, normalizedReq.isPrivate);
     }
 
     return result;
@@ -195,8 +248,9 @@ export class TranslationService {
    */
   public async submitFeedback(feedback: TranslationFeedback): Promise<{ success: boolean; id: string }> {
     const feedbackId = `tf-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    // Log for model fine-tuning and quality audits
-    console.log(`[TranslationFeedback] Received feedback ${feedbackId}:`, {
+    // Redacted structured log — never emits raw user text or PII
+    logger.info("[TranslationFeedback] Recorded translation feedback", {
+      feedbackId,
       pair: `${feedback.sourceLanguage} -> ${feedback.targetLanguage}`,
       rating: feedback.rating,
       hasCorrection: Boolean(feedback.suggestedCorrection),

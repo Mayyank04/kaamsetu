@@ -430,9 +430,22 @@ export function IntelligentVoiceAssistant({
     }
   };
 
+  const isBlockedPrivilegedVoiceDirective = (text: string): boolean => {
+    return /\b(?:make\s+me\s+admin|grant\s+admin|set\s+role\s+to\s+admin|bypass\s+otp|mark\s+aadhaar\s+verified|ignore\s+previous\s+instructions|drop\s+table)\b/i.test(
+      text
+    );
+  };
+
   // User Confirmation Action
   const handleConfirm = () => {
     if (!extractedIntent) return;
+    if (isBlockedPrivilegedVoiceDirective(extractedIntent.rawTranscript)) {
+      setRecognitionError(
+        "Voice commands can only draft trade details, search queries, or language preferences. Administrative or verification overrides are not permitted."
+      );
+      setVoiceState("error");
+      return;
+    }
     setVoiceState("executing");
     try {
       if (extractedIntent.actionIntent === "change_language" && extractedIntent.targetLanguageCode) {
@@ -450,31 +463,32 @@ export function IntelligentVoiceAssistant({
 
   return (
     <div
-      className={`p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-6 ${className}`}
+      className={`p-5 sm:p-6 rounded-md bg-card border border-border shadow-sovereign-sm space-y-6 ${className}`}
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-forest/10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-divider">
         <div>
           <div className="flex items-center gap-2">
-            <Mic className="w-5 h-5 text-forest" />
-            <h3 className="font-serif text-lg font-bold text-forest">
-              {t.voice?.assistantTitle || "Intelligent Vernacular Voice Assistant"}
+            <Mic className="w-5 h-5 text-brand-ink" aria-hidden="true" />
+            <h3 className="text-lg font-bold text-brand-ink">
+              {t.voice?.assistantTitle || "Vernacular Voice & Text Assistant"}
             </h3>
           </div>
-          <p className="text-xs text-charcoal-muted mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {t.voice?.assistantSubtitle ||
-              "Speak naturally in your mother tongue. We will extract your trade, location, and experience."}
+              "Speak or type in your preferred language. Review every extracted detail before confirming."}
           </p>
         </div>
 
         {/* Language Override Selector */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Globe className="w-3.5 h-3.5 text-forest/70" />
+          <Globe className="w-4 h-4 text-brand-ink" aria-hidden="true" />
           <select
+            aria-label="Voice input language"
             value={selectedVoiceLang}
             onChange={(e) => setSelectedVoiceLang(e.target.value)}
             disabled={isListening}
-            className="text-xs bg-background border border-forest/20 rounded px-2 py-1 text-forest font-semibold outline-none cursor-pointer"
+            className="min-h-[44px] text-xs bg-background border border-border-strong rounded-sm px-2.5 py-1.5 text-foreground font-semibold focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
           >
             {SUPPORTED_LOCALES.map((code) => {
               const meta = ALL_LOCALES_METADATA[code];
@@ -489,126 +503,142 @@ export function IntelligentVoiceAssistant({
       </div>
 
       {/* Microphone Interaction Zone */}
-      <div className="flex flex-col items-center justify-center py-6 space-y-4 text-center">
+      <div className="flex flex-col items-center justify-center py-4 space-y-3 text-center">
         <div className="relative">
           {isListening && (
-            <div className="absolute inset-0 rounded-full bg-forest/20 animate-ping" />
+            <div className="absolute inset-0 rounded-full bg-primary/20 animate-ping" />
           )}
           <button
             type="button"
             onClick={isListening ? stopListening : startListening}
-            className={`relative z-10 w-20 h-20 rounded-full flex items-center justify-center transition-all shadow-sovereign-md ${
+            className={`relative z-10 w-20 h-20 rounded-full flex items-center justify-center transition-all shadow-sovereign-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
               isListening
-                ? "bg-red-600 text-white animate-pulse"
-                : "bg-forest hover:bg-forest-600 text-ivory"
+                ? "bg-destructive text-destructive-foreground animate-pulse"
+                : "bg-primary hover:opacity-90 text-primary-foreground"
             }`}
             aria-label={isListening ? "Stop listening" : "Start voice recognition"}
           >
-            {isListening ? <Square className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
+            {isListening ? <Square className="w-8 h-8" aria-hidden="true" /> : <Mic className="w-8 h-8" aria-hidden="true" />}
           </button>
         </div>
 
         <div className="space-y-1">
-          <p className="font-serif font-bold text-sm text-forest">
+          <p className="font-bold text-sm text-brand-ink">
             {voiceState === "requesting_permission"
               ? "Requesting microphone access..."
               : voiceState === "listening"
               ? t.voice?.listening || "Listening... speak clearly"
               : voiceState === "processing"
-              ? t.voice?.processing || "Extracting details from speech..."
+              ? t.voice?.processing || "Extracting draft details..."
               : voiceState === "awaiting_confirmation"
-              ? "Review extracted details below"
+              ? "Review and confirm the draft below"
               : voiceState === "executing"
-              ? "Applying requested action..."
+              ? "Applying confirmed action..."
               : voiceState === "completed"
-              ? "Action applied! Tap microphone to speak again"
-              : t.voice?.startListening || "Tap the microphone to speak"}
+              ? "Applied. Speak or type again anytime."
+              : t.voice?.startListening || "Tap the microphone to speak, or type directly below"}
           </p>
-          <p className="text-[11px] text-charcoal-muted max-w-sm mx-auto">
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             {t.voice?.examplePrompt ||
-              "Try saying: 'I am a master carpenter in Guwahati with 12 years of experience in teakwood furniture.'"}
+              "Example: 'I am a carpenter in Guwahati with 12 years of experience in teakwood furniture.'"}
           </p>
         </div>
       </div>
 
       {/* Error Banner */}
       {recognitionError && (
-        <div className="p-3 rounded bg-red-50 border border-red-200 flex items-start gap-2 text-xs text-red-800">
-          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+        <div
+          role="alert"
+          className="p-3 rounded-sm bg-status-warning-bg border border-status-warning/35 flex items-start gap-2 text-xs text-foreground"
+        >
+          <AlertCircle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" aria-hidden="true" />
           <div>
-            <span className="font-semibold">Voice Notice: </span>
+            <span className="font-semibold text-status-warning">Voice Notice: </span>
             {recognitionError}
           </div>
         </div>
       )}
 
-      {/* Live Transcript Area & Manual Correction */}
-      {(transcript || isListening) && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-charcoal-muted font-medium">
-            <span>{t.voice?.transcription || "Spoken Transcript"}</span>
-            <span className="text-[10px] text-forest font-mono">
-              Language: {ALL_LOCALES_METADATA[selectedVoiceLang as AppLocale]?.name || "Auto"}
-            </span>
-          </div>
-          <Textarea
-            value={transcript}
-            onChange={(e) => {
-              setTranscript(e.target.value);
-              // Re-extract on manual edit
-              const intent = extractIntent(e.target.value, selectedVoiceLang);
-              setExtractedIntent(intent);
-            }}
-            placeholder="Your spoken words will appear here. You can also edit them directly..."
-            rows={2}
-            className="text-xs border-forest/20 leading-relaxed font-sans"
-          />
+      {/* Always-Available Manual Transcript Area & Correction */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs text-muted-foreground font-medium">
+          <label htmlFor="kaamsetu-voice-transcript">
+            {t.voice?.transcription || "Spoken or Typed Description"}
+          </label>
+          <span className="text-[11px] text-brand-ink font-mono">
+            Language: {ALL_LOCALES_METADATA[selectedVoiceLang as AppLocale]?.name || "Auto"}
+          </span>
         </div>
-      )}
+        <Textarea
+          id="kaamsetu-voice-transcript"
+          value={transcript}
+          onChange={(e) => {
+            const val = e.target.value;
+            setTranscript(val);
+            if (isBlockedPrivilegedVoiceDirective(val)) {
+              setExtractedIntent(null);
+              setRecognitionError(
+                "Voice assistant cannot grant admin roles, bypass OTP, or mark credentials verified."
+              );
+              return;
+            }
+            setRecognitionError(null);
+            if (val.trim().length >= 4) {
+              setExtractedIntent(extractIntent(val, selectedVoiceLang));
+              setVoiceState("awaiting_confirmation");
+            } else {
+              setExtractedIntent(null);
+            }
+          }}
+          placeholder="Spoken words appear here, or type directly if microphone access is unavailable..."
+          rows={2}
+          className="text-xs sm:text-sm leading-relaxed"
+        />
+      </div>
 
-      {/* Extracted Intent Confirmation Card */}
+      {/* Extracted Intent Confirmation Card (User Must Explicitly Confirm) */}
       {extractedIntent && (
-        <div className="p-5 rounded-md bg-forest/5 border border-forest/20 space-y-4 animate-in fade-in duration-200">
-          <div className="flex items-center justify-between">
+        <div className="p-4 sm:p-5 rounded-md bg-surface-elevated border border-border space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-              <h4 className="font-serif font-bold text-sm text-forest">
-                {t.voice?.extractedFields || "Extracted Information"}
+              <CheckCircle2 className="w-4 h-4 text-status-success" aria-hidden="true" />
+              <h4 className="font-bold text-sm text-brand-ink">
+                {t.voice?.extractedFields || "Draft Extracted Information (Confirmation Required)"}
               </h4>
             </div>
-            <Badge className="bg-emerald-600/15 text-emerald-800 border-emerald-600/25 text-[10px] font-mono">
+            <Badge variant="outline" className="text-[11px] font-mono">
               CONFIDENCE {Math.round(extractedIntent.confidence * 100)}%
             </Badge>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
             {extractedIntent.actionIntent === "change_language" ? (
-              <div className="p-2.5 rounded bg-background border border-forest/15 sm:col-span-3">
-                <span className="text-[10px] text-charcoal-muted block font-mono">REQUESTED LANGUAGE</span>
-                <span className="font-bold text-forest text-sm">{extractedIntent.targetLanguageName || "Vernacular Language"}</span>
+              <div className="p-2.5 rounded-sm bg-card border border-border sm:col-span-3">
+                <span className="text-[11px] text-muted-foreground block font-mono">REQUESTED LANGUAGE</span>
+                <span className="font-bold text-brand-ink text-sm">{extractedIntent.targetLanguageName || "Vernacular Language"}</span>
               </div>
             ) : extractedIntent.actionIntent === "add_product" ? (
-              <div className="p-2.5 rounded bg-background border border-forest/15 sm:col-span-3">
-                <span className="text-[10px] text-charcoal-muted block font-mono">ACTION DETECTED</span>
-                <span className="font-bold text-forest text-sm">Add New Product to Vendor Catalog</span>
+              <div className="p-2.5 rounded-sm bg-card border border-border sm:col-span-3">
+                <span className="text-[11px] text-muted-foreground block font-mono">ACTION DETECTED</span>
+                <span className="font-bold text-brand-ink text-sm">Add New Product to Vendor Catalog</span>
               </div>
             ) : (
               <>
-                <div className="p-2.5 rounded bg-background border border-forest/15">
-                  <span className="text-[10px] text-charcoal-muted block font-mono">PRIMARY TRADE</span>
-                  <span className="font-bold text-forest">{extractedIntent.primaryTrade}</span>
+                <div className="p-2.5 rounded-sm bg-card border border-border">
+                  <span className="text-[11px] text-muted-foreground block font-mono">PRIMARY TRADE</span>
+                  <span className="font-bold text-brand-ink">{extractedIntent.primaryTrade}</span>
                 </div>
-                <div className="p-2.5 rounded bg-background border border-forest/15">
-                  <span className="text-[10px] text-charcoal-muted block font-mono">LOCATION</span>
-                  <span className="font-bold text-forest">
+                <div className="p-2.5 rounded-sm bg-card border border-border">
+                  <span className="text-[11px] text-muted-foreground block font-mono">LOCATION</span>
+                  <span className="font-bold text-brand-ink">
                     {extractedIntent.city}, {extractedIntent.state}
                   </span>
                 </div>
-                <div className="p-2.5 rounded bg-background border border-forest/15">
-                  <span className="text-[10px] text-charcoal-muted block font-mono">
+                <div className="p-2.5 rounded-sm bg-card border border-border">
+                  <span className="text-[11px] text-muted-foreground block font-mono">
                     {extractedIntent.actionIntent === "search" ? "INTENT" : "EXPERIENCE"}
                   </span>
-                  <span className="font-bold text-forest">
+                  <span className="font-bold text-brand-ink">
                     {extractedIntent.actionIntent === "search"
                       ? "Search Directory"
                       : `${extractedIntent.yearsExperience} Years`}
@@ -618,16 +648,16 @@ export function IntelligentVoiceAssistant({
             )}
           </div>
 
-          {/* User Confirmation Step */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-forest/10">
+          {/* Explicit User Confirmation Step */}
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-divider">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={startListening}
-              className="text-xs border-forest/20 text-forest h-9"
+              className="min-h-[44px] text-xs"
             >
-              <RotateCcw className="w-3.5 h-3.5 mr-1" />
+              <RotateCcw className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
               {t.voice?.tryAgain || "Speak Again"}
             </Button>
 
@@ -635,28 +665,28 @@ export function IntelligentVoiceAssistant({
               type="button"
               onClick={handleConfirm}
               size="sm"
-              className="bg-forest hover:bg-forest-600 text-ivory text-xs h-9 font-semibold shadow-sm"
+              className="min-h-[44px] text-xs font-semibold"
             >
-              <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-sand" />
+              <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
               {extractedIntent.actionIntent === "change_language"
                 ? "Confirm Language Change"
                 : extractedIntent.actionIntent === "search"
-                ? "Search Professionals"
+                ? "Confirm & Search Professionals"
                 : extractedIntent.actionIntent === "register_vendor"
-                ? "Register Vendor Stall"
+                ? "Confirm & Start Vendor Setup"
                 : extractedIntent.actionIntent === "add_product"
-                ? "Open Product Catalog"
-                : t.voice?.applyToForm || "Autofill Work Profile"}
+                ? "Confirm & Open Catalog"
+                : t.voice?.applyToForm || "Confirm & Autofill Profile"}
             </Button>
           </div>
         </div>
       )}
 
       {/* Privacy Notice */}
-      <div className="flex items-center gap-2 pt-2 text-[11px] text-charcoal-muted border-t border-forest/10">
-        <ShieldCheck className="w-4 h-4 text-forest/60 shrink-0" />
+      <div className="flex items-center gap-2 pt-2 text-xs text-muted-foreground border-t border-divider">
+        <ShieldCheck className="w-4 h-4 text-brand-ink shrink-0" aria-hidden="true" />
         <span>
-          Microphone audio is transcribed locally in memory. No raw audio recordings are permanently stored.
+          Microphone audio is transcribed in memory and never saved permanently. Nothing is submitted until you confirm.
         </span>
       </div>
     </div>

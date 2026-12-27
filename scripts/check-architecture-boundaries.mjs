@@ -31,6 +31,9 @@ const SERVER_ONLY_PREFIXES = [
   "src/lib/auth/otp-service.ts",
   "src/lib/security/rate-limiter.ts",
   "src/lib/security/auth-rate-limiter.ts",
+  "src/lib/gemini/client.ts",
+  "src/lib/gemini/onboarding-extractor.ts",
+  "src/lib/voice/tts-provider.ts",
 ];
 
 function walkTsFiles(dir) {

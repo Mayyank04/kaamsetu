@@ -20,6 +20,9 @@ export const extractedSkillProfileSchema = z.object({
   recentProjectsSummary: z.string().default(""),
   recommendedCertifications: z.array(z.string()).default([]),
   confidenceScore: z.number().min(0).max(1),
+  extractionMethod: z.enum(["gemini_ai", "deterministic_parser"]).default("deterministic_parser"),
+  requiresUserConfirmation: z.literal(true).default(true),
+  promptInjectionFiltered: z.boolean().optional().default(false),
 });
 
 export type VoiceClaimSubmissionInput = z.infer<typeof voiceClaimSubmissionSchema>;

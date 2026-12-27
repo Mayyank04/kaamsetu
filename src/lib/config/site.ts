@@ -17,7 +17,8 @@ export const SITE_CONFIG = {
   authorizedDispatchZones: ["Guwahati Urban", "Shillong Urban"] as const,
   platformCommissionAmount: 0.0 as const,
   platformCommissionFormatted: "0.00" as const,
-  defaultGeminiModel: "gemini-2.5-flash" as const,
+  defaultGeminiModel: "gemini-3.5-flash-lite" as const,
+  defaultGeminiTtsModel: "gemini-3.8-flash-lite-tts" as const,
 } as const;
 
 /**

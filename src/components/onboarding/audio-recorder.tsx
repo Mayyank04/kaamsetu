@@ -5,6 +5,7 @@ import { Mic, MicOff, Square, Play, RefreshCw, AlertCircle, FileText } from "luc
 import { SupportedLanguageCode } from "@/schemas/onboarding.schema";
 import { ONBOARDING_I18N } from "@/lib/i18n/onboarding";
 import { Button } from "@/components/ui/button";
+import { getSpeechBCP47Tag } from "@/lib/translation/speech";
 
 interface AudioRecorderProps {
   language: SupportedLanguageCode;
@@ -41,49 +42,6 @@ interface SpeechRecognitionInstance {
   onend: () => void;
 }
 
-// Map language codes to BCP-47 for Web Speech API
-const BCP47_MAP: Record<string, string> = {
-  hi: "hi-IN",
-  en: "en-IN",
-  as: "as-IN",
-  bn: "bn-IN",
-  or: "or-IN",
-  pa: "pa-IN",
-  gu: "gu-IN",
-  mr: "mr-IN",
-  ur: "ur-IN",
-  ta: "ta-IN",
-  te: "te-IN",
-  kn: "kn-IN",
-  ml: "ml-IN",
-  ne: "ne-IN",
-  brx: "brx-IN",
-  mni: "mni-IN",
-  ks: "ks-IN",
-  sa: "sa-IN",
-  doi: "doi-IN",
-  kok: "kok-IN",
-  mai: "mai-IN",
-  sat: "sat-IN",
-  sd: "sd-IN",
-  bho: "bho-IN",
-  raj: "raj-IN",
-  hne: "hne-IN",
-  bgc: "bgc-IN",
-  tcy: "tcy-IN",
-  kha: "kha-IN",
-  grt: "grt-IN",
-  lus: "lus-IN",
-  trp: "trp-IN",
-  anp: "anp-IN",
-  mag: "mag-IN",
-  gbm: "gbm-IN",
-  kfy: "kfy-IN",
-  bhb: "bhb-IN",
-  hoc: "hoc-IN",
-  unr: "unr-IN",
-};
-
 export function AudioRecorder({
   language,
   transcript,
@@ -104,23 +62,28 @@ export function AudioRecorder({
   const onChangeTranscriptRef = React.useRef(onChangeTranscript);
   onChangeTranscriptRef.current = onChangeTranscript;
 
+  const speechBcp47 = getSpeechBCP47Tag(language);
+  const languageSpeechSupported = Boolean(speechBcp47);
+
   React.useEffect(() => {
-    // Check Web Speech API availability
+    // Check Web Speech API availability AND whether the selected language has a real BCP-47 speech model
     const SpeechRecognitionClass =
       (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionInstance }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionInstance }).webkitSpeechRecognition;
 
-    if (!SpeechRecognitionClass) {
+    if (!SpeechRecognitionClass || !speechBcp47) {
       setSpeechSupported(false);
       setActiveMode("text");
       return;
     }
 
+    setSpeechSupported(true);
+
     try {
       const recognition = new SpeechRecognitionClass();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = BCP47_MAP[language] || "hi-IN";
+      recognition.lang = speechBcp47;
 
       recognition.onresult = (event: SpeechRecognitionEvent) => {
         let currentTranscript = "";
@@ -172,11 +135,11 @@ export function AudioRecorder({
         clearInterval(timerRef.current);
       }
     };
-  }, [language]);
+  }, [language, speechBcp47]);
 
   const toggleRecording = () => {
     setMicError(null);
-    if (!speechSupported) {
+    if (!speechSupported || !speechBcp47) {
       setActiveMode("text");
       return;
     }
@@ -190,7 +153,7 @@ export function AudioRecorder({
       // Start
       try {
         if (recognitionRef.current) {
-          recognitionRef.current.lang = BCP47_MAP[language] || "hi-IN";
+          recognitionRef.current.lang = speechBcp47;
           recognitionRef.current.start();
         }
         setIsRecording(true);
@@ -221,13 +184,17 @@ export function AudioRecorder({
       {/* Speech Support Warning if voice recognition unavailable */}
       {!speechSupported && (
         <div className="rounded-sm bg-status-warning-bg border border-status-warning/30 p-4 flex items-start gap-3 text-xs text-status-warning">
-          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
+          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
             <strong className="block font-semibold">
-              Browser Voice Recognition Not Detected
+              {!languageSpeechSupported
+                ? `Browser voice input is not available for ${language.toUpperCase()}`
+                : "Browser voice recognition not detected"}
             </strong>
-            <p className="leading-relaxed opacity-90">
-              Your browser does not expose the Web Speech API. Type or paste your craft details below, or load a sample testimony to continue.
+            <p className="leading-relaxed text-foreground">
+              {!languageSpeechSupported
+                ? "Most browsers do not ship a speech recognition model for this regional language yet. Type or paste your trade details below, or load a sample description."
+                : "Your browser does not expose the Web Speech API. Type or paste your craft details below, or load a sample testimony to continue."}
             </p>
           </div>
         </div>
@@ -265,15 +232,30 @@ export function AudioRecorder({
           </div>
 
           {micError && (
-            <div className="rounded-xs bg-terracotta/10 border border-terracotta/30 p-3 text-xs text-terracotta flex items-center justify-between gap-2 text-left">
+            <div
+              role="alert"
+              className="rounded-sm bg-status-warning-bg border border-status-warning/35 p-3 text-xs text-foreground flex flex-wrap items-center justify-between gap-2 text-left"
+            >
               <span>{micError}</span>
-              <button
-                type="button"
-                onClick={() => setMicError(null)}
-                className="font-bold underline text-[11px] shrink-0"
-              >
-                Dismiss
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMicError(null);
+                    setActiveMode("text");
+                  }}
+                  className="font-semibold underline text-brand-ink text-xs"
+                >
+                  Type instead
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMicError(null)}
+                  className="font-semibold underline text-muted-foreground text-xs"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
@@ -311,6 +293,8 @@ export function AudioRecorder({
           value={transcript}
           onChange={(e) => onChangeTranscript(e.target.value)}
           rows={5}
+          lang={language}
+          dir={language === "ur" || language === "ks" || language === "sd" ? "rtl" : "ltr"}
           placeholder={i18n.placeholderTranscript}
           aria-label={i18n.reviewTranscript}
           className="w-full rounded-sm border border-border-strong p-4 text-sm text-foreground bg-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring leading-relaxed font-sans"

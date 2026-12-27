@@ -17,6 +17,9 @@ class PlaybackController {
 
   private currentChannel: AudioChannel | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
+  private currentAudioElement: HTMLAudioElement | null = null;
+  private currentAudioObjectUrl: string | null = null;
+  private currentFetchAbort: AbortController | null = null;
   private listeners: Set<PlaybackListener> = new Set();
 
   private channelStatuses: Record<AudioChannel, ChannelPlaybackStatus> = {
@@ -120,7 +123,17 @@ class PlaybackController {
     status.speed = speed;
     this.notify(status);
 
-    // If currently speaking on this channel, restart seamlessly at new speed
+    // If playing server WAV audio, adjust playbackRate seamlessly in place
+    if (this.currentChannel === channel && this.currentAudioElement && status.state === "speaking") {
+      try {
+        this.currentAudioElement.playbackRate = speed;
+        return;
+      } catch {
+        // fall through to replay
+      }
+    }
+
+    // If currently speaking via browser SpeechSynthesis, restart seamlessly at new speed
     if (this.currentChannel === channel && status.state === "speaking") {
       this.replay(channel);
     }
@@ -144,6 +157,150 @@ class PlaybackController {
    */
   public getStatus(channel: AudioChannel): ChannelPlaybackStatus {
     return { ...this.channelStatuses[channel] };
+  }
+
+  private cleanupServerAudio() {
+    if (this.currentFetchAbort) {
+      try {
+        this.currentFetchAbort.abort();
+      } catch {
+        // ignore
+      }
+      this.currentFetchAbort = null;
+    }
+    if (this.currentAudioElement) {
+      try {
+        this.currentAudioElement.pause();
+        this.currentAudioElement.src = "";
+      } catch {
+        // ignore
+      }
+      this.currentAudioElement = null;
+    }
+    if (this.currentAudioObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.currentAudioObjectUrl);
+      } catch {
+        // ignore
+      }
+      this.currentAudioObjectUrl = null;
+    }
+  }
+
+  /**
+   * Plays real server-synthesized WAV audio via POST /api/voice/tts (provider: "gemini")
+   * with full speed, pause/resume, stop, and mutual-exclusion support.
+   */
+  public async playServerAudio(options: {
+    channel: AudioChannel;
+    text: string;
+    language: string;
+    speed?: PlaybackSpeed;
+    userSelectedLang?: string;
+  }) {
+    if (typeof window === "undefined") return;
+    const trimmed = options.text.trim();
+    if (!trimmed) {
+      this.updateState(options.channel, "failed", "No text provided to speak.");
+      return;
+    }
+
+    this.stopAll();
+
+    const resolution = resolveBestVoice(
+      options.language,
+      trimmed,
+      options.channel,
+      undefined,
+      options.userSelectedLang
+    );
+
+    const status = this.channelStatuses[options.channel];
+    status.text = trimmed;
+    status.language = resolution.resolvedLanguage;
+    status.bcp47 = resolution.bcp47;
+    status.speed = options.speed || status.speed || 1.0;
+    status.audioSource = "server_wav";
+    status.isCrossDialectFallback = false;
+    status.fallbackNote = undefined;
+    status.error = undefined;
+
+    this.currentChannel = options.channel;
+    this.updateState(options.channel, "loading");
+
+    const controller = new AbortController();
+    this.currentFetchAbort = controller;
+
+    try {
+      const res = await fetch("/api/voice/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: trimmed.slice(0, 1000),
+          language: resolution.resolvedLanguage,
+          speed: status.speed,
+          channel: options.channel,
+          provider: "gemini",
+        }),
+        signal: controller.signal,
+      });
+
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.audioGenerated || !json.audioContentBase64) {
+        throw new Error(json.message || json.error || "Server audio synthesis unavailable.");
+      }
+
+      if (controller.signal.aborted || this.currentChannel !== options.channel) return;
+
+      const binary = atob(json.audioContentBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: json.contentType || "audio/wav" });
+      const objectUrl = URL.createObjectURL(blob);
+      this.currentAudioObjectUrl = objectUrl;
+
+      const audio = new Audio(objectUrl);
+      audio.playbackRate = status.speed;
+      this.currentAudioElement = audio;
+
+      audio.onplay = () => {
+        if (this.currentChannel === options.channel) {
+          this.updateState(options.channel, "speaking");
+        }
+      };
+      audio.onpause = () => {
+        if (this.currentChannel === options.channel && !audio.ended) {
+          this.updateState(options.channel, "paused");
+        }
+      };
+      audio.onended = () => {
+        if (this.currentChannel === options.channel) {
+          this.updateState(options.channel, "completed");
+          this.currentChannel = null;
+        }
+        this.cleanupServerAudio();
+      };
+      audio.onerror = () => {
+        if (this.currentChannel === options.channel) {
+          this.updateState(options.channel, "failed", "Unable to play synthesized audio stream.");
+          this.currentChannel = null;
+        }
+        this.cleanupServerAudio();
+      };
+
+      await audio.play();
+    } catch (err: unknown) {
+      if ((err as { name?: string })?.name === "AbortError") {
+        this.updateState(options.channel, "idle");
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "Server audio unavailable.";
+      this.cleanupServerAudio();
+      this.currentChannel = null;
+      this.updateState(options.channel, "failed", `${msg} Try device voice playback instead.`);
+    }
   }
 
   /**
@@ -194,6 +351,7 @@ class PlaybackController {
     status.text = trimmed;
     status.language = resolvedLanguage;
     status.bcp47 = bcp47;
+    status.audioSource = "browser";
     status.speed = speed || status.speed || 1.0;
     status.availableVoices = getVoicesForLanguage(resolvedLanguage, trimmed, channel, userSelectedLang);
     status.selectedVoice = voice;
@@ -281,6 +439,16 @@ class PlaybackController {
     const targetChannel = channel || this.currentChannel;
     if (!targetChannel) return;
 
+    if (this.currentAudioElement && this.currentChannel === targetChannel) {
+      try {
+        this.currentAudioElement.pause();
+        this.updateState(targetChannel, "paused");
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.pause();
@@ -298,6 +466,11 @@ class PlaybackController {
     const targetChannel = channel || this.currentChannel;
     if (!targetChannel) return;
 
+    if (this.currentAudioElement && this.currentChannel === targetChannel) {
+      this.currentAudioElement.play().catch(() => {});
+      return;
+    }
+
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.resume();
@@ -313,6 +486,7 @@ class PlaybackController {
    */
   public stop(channel?: AudioChannel) {
     const targetChannel = channel || this.currentChannel;
+    this.cleanupServerAudio();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -333,6 +507,7 @@ class PlaybackController {
    * Stops all channels immediately
    */
   public stopAll() {
+    this.cleanupServerAudio();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();

@@ -1,13 +1,30 @@
 import { GoogleGenAI } from "@google/genai";
 import { env, isConfigured } from "@/lib/env";
+import { assertServerOnly } from "@/server/guard/server-only";
+import { logger } from "@/lib/security/privacy-logger";
+import {
+  AI_NON_PRIVILEGED_SECURITY_RULES,
+  detectPromptInjectionSignals,
+  executeWithBoundedRetry,
+  sanitizeAiInputText,
+  stripPromptInjectionDirectives,
+  validateAndSanitizeSkillExtraction,
+  wrapUntrustedUserData,
+} from "@/server/domain/ai-guardrails";
+import { getGeminiModelCandidates } from "@/lib/gemini/onboarding-extractor";
+
+assertServerOnly("src/lib/gemini/client");
 
 let geminiInstance: GoogleGenAI | null = null;
+let geminiInstanceKey: string | null = null;
 
 export function getGeminiClient(): GoogleGenAI {
-  if (!geminiInstance) {
+  const activeKey = process.env.GEMINI_API_KEY?.trim() || env.GEMINI_API_KEY || "";
+  if (!geminiInstance || geminiInstanceKey !== activeKey) {
     geminiInstance = new GoogleGenAI({
-      apiKey: env.GEMINI_API_KEY,
+      apiKey: activeKey,
     });
+    geminiInstanceKey = activeKey;
   }
   return geminiInstance;
 }
@@ -22,6 +39,9 @@ export interface VoiceSkillExtractionResult {
   recentProjectsSummary: string;
   recommendedCertifications: string[];
   confidenceScore: number;
+  extractionMethod: "gemini_ai" | "deterministic_parser";
+  requiresUserConfirmation: true;
+  promptInjectionFiltered?: boolean;
 }
 
 /**
@@ -29,106 +49,131 @@ export interface VoiceSkillExtractionResult {
  * for Indian blue-collar and skilled trade workers.
  */
 export const SKILL_EXTRACTOR_SYSTEM_PROMPT = `
-You are the AI Skill & Identity Architect for KAAMSETU, India's sovereign digital skill identity platform.
-Your mission is to listen to or read spoken worker testimonies (often in Hinglish, vernacular Hindi, Tamil, Telugu, Bengali, Marathi, or English),
-and extract high-integrity, structured trade profiles for verified credentialing.
+You are the AI Skill & Identity Architect for KAAMSETU, India's digital skill identity platform.
+Your mission is to read spoken worker testimonies (often in Hinglish, Assamese, Hindi, Bengali, Tamil, Telugu, Marathi, or English)
+and extract a draft structured trade profile that the worker MUST review and confirm before saving.
 
-Extract:
-- Worker full name (if stated)
-- Primary trade/craft (e.g. Master Carpenter & Joiner, Industrial Solar Installer, Certified Mason, Heavy Fleet Driver)
-- Specific tools and equipment handled (e.g., Bosch circular saws, 3-phase inverters, welding rigs)
-- Years of practical hands-on experience
-- Specific vernacular or regional languages spoken
-- Key projects or work environments mentioned
-- Confidence score (0.0 to 1.0)
-Always output clean, valid JSON matching the schema.
-`;
+${AI_NON_PRIVILEGED_SECURITY_RULES}
+
+Extract ONLY these allowed JSON fields:
+- name: Worker full name if stated, otherwise "Craftsperson"
+- primaryTrade: Standardized trade/craft title
+- secondarySkills: Array of stated skills (max 12)
+- yearsOfExperience: Integer years of stated hands-on experience (0 if not stated)
+- spokenLanguages: Array of languages mentioned or used
+- equipmentHandled: Array of specific tools/equipment explicitly mentioned
+- recentProjectsSummary: Brief factual summary of stated work without embellishment
+- recommendedCertifications: Optional relevant NCO/NSQF training suggestions (never claim already certified)
+- confidenceScore: Float 0.0 to 1.0
+
+Always output strictly valid JSON with no markdown wrapper and no extra fields.
+`.trim();
 
 /**
- * Parses spoken audio transcript into a structured worker profile.
+ * Parses spoken audio transcript into a schema-validated draft worker profile.
+ * Always requires explicit user confirmation before any profile persistence.
  */
-import { getGeminiModelCandidates } from "@/lib/gemini/onboarding-extractor";
-
 export async function extractSkillsFromTranscript(
-  transcript: string
+  rawTranscript: string,
+  options?: { signal?: AbortSignal }
 ): Promise<VoiceSkillExtractionResult> {
-  // If not configured with a live key or if live calls fail, extract faithfully from transcript without fabricating claims
+  const sanitizedInput = sanitizeAiInputText(rawTranscript, 5000);
+  const injection = detectPromptInjectionSignals(sanitizedInput);
+  const safeTranscript = injection.suspicious
+    ? stripPromptInjectionDirectives(sanitizedInput) || sanitizedInput
+    : sanitizedInput;
+
   if (!isConfigured.gemini) {
-    return extractFaithfulVoiceProfile(transcript);
+    return extractFaithfulVoiceProfile(safeTranscript, injection.suspicious);
   }
 
   const ai = getGeminiClient();
-  const prompt = `${SKILL_EXTRACTOR_SYSTEM_PROMPT}\n\nSpoken Worker Testimony:\n"${transcript}"\n\nProvide the response strictly as a JSON object matching the VoiceSkillExtractionResult interface.`;
+  const prompt = `${SKILL_EXTRACTOR_SYSTEM_PROMPT}\n\n${wrapUntrustedUserData("spoken_worker_testimony", safeTranscript, 5000)}\n\nReturn strictly a JSON object matching the allowed fields.`;
 
   const candidates = getGeminiModelCandidates();
   let lastError: unknown = null;
 
   for (const model of candidates) {
+    if (options?.signal?.aborted) {
+      throw Object.assign(new Error("Skill extraction cancelled by caller."), { name: "AbortError" });
+    }
+
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-      });
+      const rawText = await executeWithBoundedRetry(
+        async () => {
+          const response = await ai.models.generateContent({
+            model,
+            contents: prompt,
+          });
+          return response.text || "{}";
+        },
+        {
+          timeoutMs: 7000,
+          maxRetries: 1,
+          backoffMs: 500,
+          signal: options?.signal,
+        }
+      );
 
-      const text = response.text || "{}";
-      const cleaned = text.replace(/```json\n?|```/g, "").trim();
+      const cleaned = rawText.replace(/```json\n?|```/g, "").trim();
       const parsed = JSON.parse(cleaned);
+      const validated = validateAndSanitizeSkillExtraction(parsed, "gemini_ai", injection.suspicious);
 
-      if (parsed && typeof parsed === "object" && parsed.primaryTrade) {
-        return {
-          name: parsed.name || "Craftsperson",
-          primaryTrade: parsed.primaryTrade,
-          secondarySkills: Array.isArray(parsed.secondarySkills) ? parsed.secondarySkills : [],
-          yearsOfExperience: typeof parsed.yearsOfExperience === "number" ? parsed.yearsOfExperience : 0,
-          spokenLanguages: Array.isArray(parsed.spokenLanguages) ? parsed.spokenLanguages : ["Hindi"],
-          equipmentHandled: Array.isArray(parsed.equipmentHandled) ? parsed.equipmentHandled : [],
-          recentProjectsSummary: parsed.recentProjectsSummary || "Self-declared trade testimony awaiting verification.",
-          recommendedCertifications: Array.isArray(parsed.recommendedCertifications) ? parsed.recommendedCertifications : [],
-          confidenceScore: typeof parsed.confidenceScore === "number" ? parsed.confidenceScore : 0.85,
-        };
+      if (validated) {
+        return validated;
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       lastError = err;
-      const status = err?.status;
-      if (status === 404) {
-        console.warn(`[GEMINI_CLIENT_404] Model ${model} not found on v1 API, trying next.`);
-        continue;
+      if ((err as { name?: string })?.name === "AbortError") {
+        throw err;
       }
-      if (status === 503 || status === 429) {
-        console.warn(`[GEMINI_CLIENT_TRANSIENT] Model ${model} busy (${status}), trying next.`);
-        continue;
+      const status = (err as { status?: number })?.status;
+      if (status === 400 || status === 401 || status === 403) {
+        logger.warn("[GEMINI_CLIENT_AUTH_OR_BAD_REQ] Skipping remaining live Gemini candidates", { model, status });
+        break;
       }
+      logger.warn("[GEMINI_CLIENT_MODEL_FAILED] Trying next model candidate", { model, status });
     }
   }
 
-  console.warn("[GEMINI_SKILL_FALLBACK] All Gemini models unavailable, returning honest faithful profile:", lastError);
-  return extractFaithfulVoiceProfile(transcript);
+  logger.warn("[GEMINI_SKILL_FALLBACK] Returning deterministic non-invention draft profile", {
+    reason: lastError instanceof Error ? lastError.message : "models_unavailable",
+  });
+  return extractFaithfulVoiceProfile(safeTranscript, injection.suspicious);
 }
 
 /**
  * Parses spoken testimony deterministically without fabricating identities or unearned badges.
  */
-function extractFaithfulVoiceProfile(transcript: string): VoiceSkillExtractionResult {
-  const clean = transcript.trim();
+function extractFaithfulVoiceProfile(
+  transcript: string,
+  promptInjectionFiltered: boolean
+): VoiceSkillExtractionResult {
+  const clean = stripPromptInjectionDirectives(transcript) || transcript.trim();
   const lower = clean.toLowerCase();
 
-  // Detect trade keywords
   let trade = "Skilled Tradesperson";
-  if (lower.includes("electric") || lower.includes("बिजली") || lower.includes("वायरिंग") || lower.includes("wiring")) {
+  if (lower.includes("electric") || lower.includes("बिजली") || lower.includes("वायरिंग") || lower.includes("wiring") || clean.includes("ৱায়াৰিং")) {
     trade = "Electrician & Wireman";
-  } else if (lower.includes("carpent") || lower.includes("बढ़ई") || lower.includes("लकड़ी") || lower.includes("furniture")) {
+  } else if (lower.includes("carpent") || lower.includes("बढ़ई") || lower.includes("लकड़ी") || lower.includes("furniture") || clean.includes("কাঠমিস্ত্ৰী")) {
     trade = "Carpenter & Woodworker";
-  } else if (lower.includes("plumb") || lower.includes("नल") || lower.includes("पाइप") || lower.includes("pipe")) {
+  } else if (lower.includes("plumb") || lower.includes("नल") || lower.includes("पाइप") || lower.includes("pipe") || clean.includes("প্লাম্বাৰ")) {
     trade = "Plumber & Sanitary Technician";
   } else if (lower.includes("mason") || lower.includes("मिस्त्री") || lower.includes("civil") || lower.includes("construction")) {
     trade = "Mason & Civil Craftsman";
-  } else if (lower.includes("solar") || lower.includes("सौर")) {
+  } else if (lower.includes("solar") || lower.includes("सौर") || clean.includes("সৌৰ")) {
     trade = "Solar Panel Technician";
+  } else if (lower.includes("diesel") || lower.includes("battery") || lower.includes("automotive") || lower.includes("ev")) {
+    trade = "Automotive & EV Technician";
   }
 
-  // Detect experience if spoken
-  const yrMatch = clean.match(/(\d+)\s*(?:saal|years|yrs|साल)/i);
-  const years = yrMatch ? parseInt(yrMatch[1], 10) : 1;
+  const yrMatch = clean.match(/(\d+)\s*(?:saal|years|yrs|साल|বছৰ|বছর)/i);
+  const years = yrMatch ? parseInt(yrMatch[1], 10) : 0;
+
+  const equipment: string[] = [];
+  if (lower.includes("bosch")) equipment.push("Bosch Diagnostic & Power Tools");
+  if (lower.includes("megger")) equipment.push("Megger Insulation Tester");
+  if (lower.includes("multimeter")) equipment.push("Digital Multimeter");
 
   return {
     name: "Craftsperson",
@@ -136,9 +181,12 @@ function extractFaithfulVoiceProfile(transcript: string): VoiceSkillExtractionRe
     secondarySkills: ["Vocational Trade Practice"],
     yearsOfExperience: Math.min(60, Math.max(0, years)),
     spokenLanguages: ["Hindi", "English"],
-    equipmentHandled: [],
-    recentProjectsSummary: "Self-declared vocational testimony recorded on platform.",
+    equipmentHandled: equipment,
+    recentProjectsSummary: "Self-declared vocational testimony awaiting worker review and confirmation.",
     recommendedCertifications: [],
-    confidenceScore: 0.70,
+    confidenceScore: 0.7,
+    extractionMethod: "deterministic_parser",
+    requiresUserConfirmation: true,
+    promptInjectionFiltered,
   };
 }

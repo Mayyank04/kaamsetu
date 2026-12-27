@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ZodError } from "zod";
 import { translationService } from "@/lib/translation/service";
+import { languageDetectRequestSchema } from "@/schemas/translation.schema";
 import { validatePublicUtilityRateLimit } from "@/lib/security/rate-limiter";
 import { extractClientIp } from "@/server/auth/cookie";
 import { logger } from "@/lib/security/privacy-logger";
+import { buildQuotaHeaders, checkAiUsageQuota } from "@/server/domain/ai-guardrails";
+import { parseJsonBody } from "@/server/http/api-handler";
+import { ValidationError } from "@/lib/errors";
 
 const MAX_DETECT_BODY_BYTES = 16 * 1024;
 
@@ -15,54 +20,66 @@ export async function POST(req: NextRequest) {
         { success: false, error: rate.reason || "Too many detection requests." },
         {
           status: rate.statusCode || 429,
-          headers: rate.remainingSeconds ? { "Retry-After": String(rate.remainingSeconds) } : undefined,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(rate.remainingSeconds ? { "Retry-After": String(rate.remainingSeconds) } : {}),
+          },
         }
       );
     }
 
-    const rawText = await req.text();
-    if (Buffer.byteLength(rawText, "utf8") > MAX_DETECT_BODY_BYTES) {
-      return NextResponse.json(
-        { success: false, error: "Request payload exceeds 16KB limit." },
-        { status: 413 }
-      );
-    }
-
-    let body: Record<string, unknown>;
-    try {
-      body = JSON.parse(rawText);
-    } catch {
-      return NextResponse.json(
-        { success: false, error: "Malformed JSON body." },
-        { status: 400 }
-      );
-    }
-
-    if (!body.text || typeof body.text !== "string") {
-      return NextResponse.json(
-        { success: false, error: "Text string is required for language detection." },
-        { status: 400 }
-      );
-    }
-
-    if (body.text.length > 5000) {
-      return NextResponse.json(
-        { success: false, error: "Text exceeds maximum 5,000-character limit." },
-        { status: 400 }
-      );
-    }
-
-    const detection = await translationService.detectLanguage(body.text);
-
-    return NextResponse.json({
-      success: true,
-      data: detection,
+    const input = await parseJsonBody(req, languageDetectRequestSchema, {
+      maxBytes: MAX_DETECT_BODY_BYTES,
     });
+
+    const quota = checkAiUsageQuota("ai:detect", clientIp, input.text.length);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { success: false, error: quota.reason || "Detection quota exceeded." },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            ...buildQuotaHeaders(quota),
+          },
+        }
+      );
+    }
+
+    const detection = await translationService.detectLanguage(input.text);
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: detection,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          ...buildQuotaHeaders(quota),
+        },
+      }
+    );
   } catch (error: unknown) {
+    if (error instanceof ValidationError) {
+      const isTooLarge =
+        error.statusCode === 413 || error.message.toLowerCase().includes("exceeds maximum allowed size");
+      const status = isTooLarge ? 413 : 400;
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (error instanceof ZodError) {
+      return NextResponse.json(
+        { success: false, error: error.errors[0]?.message || "Text string is required for language detection." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     logger.error("[API /api/translate/detect] Error", error);
     return NextResponse.json(
       { success: false, error: "Language detection failed." },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

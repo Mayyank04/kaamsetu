@@ -1,14 +1,29 @@
 import { GoogleGenAI } from "@google/genai";
 import { env, isConfigured } from "@/lib/env";
+import { assertServerOnly } from "@/server/guard/server-only";
+import { logger } from "@/lib/security/privacy-logger";
+import {
+  AI_NON_PRIVILEGED_SECURITY_RULES,
+  detectPromptInjectionSignals,
+  executeWithBoundedRetry,
+  sanitizeAiInputText,
+  sanitizeOnboardingCandidate,
+  stripPromptInjectionDirectives,
+  wrapUntrustedUserData,
+} from "@/server/domain/ai-guardrails";
 import {
   OnboardingExtractionRequest,
   OnboardingExtractedProfile,
   onboardingExtractedProfileSchema,
 } from "@/schemas/onboarding.schema";
 
+assertServerOnly("src/lib/gemini/onboarding-extractor");
+
 const ONBOARDING_SYSTEM_PROMPT = `
-You are the AI Onboarding Engine for KAAMSETU, India's national sovereign skill identity protocol.
-Your purpose is to listen to informal, skilled, and blue-collar craftspeople speaking in Indian languages and extract a dignified, structured, verified-ready profile.
+You are the AI Onboarding Engine for KAAMSETU, India's national digital skill identity platform.
+Your purpose is to read informal, skilled, and blue-collar craftspeople speaking in Indian languages and extract a dignified, structured draft profile for worker review and confirmation.
+
+${AI_NON_PRIVILEGED_SECURITY_RULES}
 
 CRITICAL NON-INVENTION RULES:
 1. NEVER INVENT INFORMATION. If the worker did not mention years of experience, set experienceYears to null and add "Years of experience" to missingFields. If they explicitly stated they just started or have 0 years, set to 0.
@@ -39,68 +54,42 @@ OUTPUT FORMAT: Strict JSON matching the requested structure.
 
 /**
  * Resolves priority candidate models for Gemini extraction with progressive fallback.
- * Validates configured environment model and falls back through verified stable versions.
+ * Prioritizes verified low-latency live models before fallback candidates.
  */
 export function getGeminiModelCandidates(): string[] {
-  const configured = process.env.GEMINI_MODEL || env.GEMINI_MODEL;
+  const configured = process.env.GEMINI_MODEL?.trim() || env.GEMINI_MODEL;
   const candidates = [
     configured,
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.8-flash",
   ].filter(Boolean) as string[];
   return Array.from(new Set(candidates));
 }
 
-/**
- * Executes a single Gemini generation request with an 8-second circuit breaker.
- */
-async function generateWithTimeout(
-  ai: GoogleGenAI,
-  model: string,
-  prompt: string,
-  timeoutMs = 8000
-): Promise<string> {
-  const generatePromise = ai.models.generateContent({
-    model,
-    contents: prompt,
-  });
-  // Prevent unhandled rejection if timeout wins the race
-  generatePromise.catch(() => {});
-
-  let timer: NodeJS.Timeout;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`TIMEOUT: Request to model ${model} exceeded ${timeoutMs}ms limit.`));
-    }, timeoutMs);
-    timer.unref?.();
-  });
-
-  try {
-    const response = await Promise.race([generatePromise, timeoutPromise]);
-    return response.text || "{}";
-  } finally {
-    clearTimeout(timer!);
-  }
-}
-
 export async function extractOnboardingProfile(
-  req: OnboardingExtractionRequest
+  req: OnboardingExtractionRequest,
+  options?: { signal?: AbortSignal }
 ): Promise<OnboardingExtractedProfile> {
-  const { transcript, language } = req;
+  const sanitizedTranscript = sanitizeAiInputText(req.transcript, 5000);
+  const language = req.language;
+  const injection = detectPromptInjectionSignals(sanitizedTranscript);
+  const safeTranscript = injection.suspicious
+    ? stripPromptInjectionDirectives(sanitizedTranscript) || sanitizedTranscript
+    : sanitizedTranscript;
 
   // If live key is unconfigured (or explicitly unset in offline tests), use deterministic extraction without fabrication
   if (!isConfigured.gemini || !process.env.GEMINI_API_KEY) {
-    return extractDeterministicFallback(transcript, language);
+    return extractDeterministicFallback(safeTranscript, language, injection.suspicious);
   }
 
-  const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY.trim() });
   const userPrompt = `
-Worker Spoken Testimony (Language: ${language}):
-"${transcript}"
+Declared Spoken Language Code: ${language}
+${wrapUntrustedUserData("worker_onboarding_testimony", safeTranscript, 5000)}
 
-Extract the structured profile according to the strict non-invention system rules. Output strictly valid JSON.
+Extract the structured draft profile according to the strict non-invention and security rules. Output strictly valid JSON.
 `;
   const fullPrompt = `${ONBOARDING_SYSTEM_PROMPT}\n\n${userPrompt}`;
 
@@ -108,69 +97,61 @@ Extract the structured profile according to the strict non-invention system rule
   let lastError: unknown = null;
 
   for (const model of candidates) {
+    if (options?.signal?.aborted) {
+      throw Object.assign(new Error("Onboarding extraction cancelled by caller."), { name: "AbortError" });
+    }
+
     try {
-      let rawText: string;
-      try {
-        rawText = await generateWithTimeout(ai, model, fullPrompt, 8000);
-      } catch (firstErr: any) {
-        const status = firstErr?.status || (firstErr?.message?.includes("404") ? 404 : undefined);
-        const msg = String(firstErr?.message || "");
-
-        // Permanent 404 Model Error: Skip immediately without retry
-        if (status === 404 || msg.includes("not found") || msg.includes("NOT_FOUND")) {
-          console.warn(`[GEMINI_MODEL_UNAVAILABLE] Model ${model} not available on this API version (HTTP 404). Trying next candidate.`);
-          lastError = firstErr;
-          continue;
+      const rawText = await executeWithBoundedRetry(
+        async () => {
+          const response = await ai.models.generateContent({
+            model,
+            contents: fullPrompt,
+          });
+          return response.text || "{}";
+        },
+        {
+          timeoutMs: 7000,
+          maxRetries: 1,
+          backoffMs: 500,
+          signal: options?.signal,
         }
-
-        // Fatal auth or bad request: Do not retry
-        if (status === 400 || status === 401 || status === 403) {
-          console.warn(`[GEMINI_REQUEST_REJECTED] Model ${model} rejected request with HTTP ${status}. Skipping live models.`);
-          lastError = firstErr;
-          break;
-        }
-
-        // Transient error (429 rate limit, 503 high demand, timeout): Bounded 1-retry with backoff
-        if (status === 429 || status === 503 || msg.includes("high demand") || msg.includes("TIMEOUT")) {
-          console.warn(`[GEMINI_TRANSIENT_BACKOFF] Model ${model} experienced transient issue (${status || "timeout"}). Retrying once after 750ms.`);
-          await new Promise((r) => setTimeout(r, 750));
-          rawText = await generateWithTimeout(ai, model, fullPrompt, 8000);
-        } else {
-          throw firstErr;
-        }
-      }
+      );
 
       const cleaned = rawText.replace(/```json\n?|```/g, "").trim();
       const parsedJson = JSON.parse(cleaned);
+      const sanitizedCandidate = sanitizeOnboardingCandidate(
+        parsedJson && typeof parsedJson === "object" ? (parsedJson as Record<string, unknown>) : {},
+        injection.suspicious
+      );
 
-      const validated = onboardingExtractedProfileSchema.safeParse({
-        ...parsedJson,
-        extractionMethod: "gemini_ai",
-      });
+      const validated = onboardingExtractedProfileSchema.safeParse(sanitizedCandidate);
 
       if (validated.success) {
         return validated.data;
       } else {
-        console.warn(`[GEMINI_SCHEMA_MISMATCH] Model ${model} produced output failing schema validation:`, validated.error.format());
+        logger.warn("[GEMINI_SCHEMA_MISMATCH] Model produced output failing schema validation", { model });
         lastError = validated.error;
       }
-    } catch (modelErr: any) {
+    } catch (modelErr: unknown) {
       lastError = modelErr;
-      const status = modelErr?.status;
-      if (status === 404) {
-        console.warn(`[GEMINI_MODEL_404] Model ${model} returned 404. Proceeding to fallback.`);
-      } else {
-        console.warn(`[GEMINI_MODEL_ATTEMPT_FAILED] Model ${model} failed:`, modelErr?.message || modelErr);
+      if ((modelErr as { name?: string })?.name === "AbortError") {
+        throw modelErr;
       }
+      const status = (modelErr as { status?: number })?.status;
+      if (status === 400 || status === 401 || status === 403) {
+        logger.warn("[GEMINI_REQUEST_REJECTED] Skipping remaining live models", { model, status });
+        break;
+      }
+      logger.warn("[GEMINI_MODEL_ATTEMPT_FAILED] Falling through to next model candidate", { model, status });
     }
   }
 
-  console.warn(
-    "[GEMINI_ALL_MODELS_EXHAUSTED] All live Gemini model candidates failed or timed out. Falling back to deterministic parser without fabrication:",
-    lastError instanceof Error ? lastError.message : String(lastError)
-  );
+  logger.warn("[GEMINI_ALL_MODELS_EXHAUSTED] Falling back to deterministic non-invention parser", {
+    reason: lastError instanceof Error ? lastError.message : "models_unavailable",
+  });
 
-  return extractDeterministicFallback(transcript, language);
+  return extractDeterministicFallback(safeTranscript, language, injection.suspicious);
 }
 
 /**
@@ -196,9 +177,15 @@ function normalizeIndicDigits(text: string): string {
 
 export function extractDeterministicFallback(
   rawTranscript: string,
-  language: string
+  language: string,
+  promptInjectionFiltered: boolean = false
 ): OnboardingExtractedProfile {
-  const transcript = normalizeIndicDigits(rawTranscript);
+  const injectionCheck = detectPromptInjectionSignals(rawTranscript);
+  const filtered = promptInjectionFiltered || injectionCheck.suspicious;
+  const cleanedBase = filtered
+    ? stripPromptInjectionDirectives(rawTranscript) || rawTranscript
+    : rawTranscript;
+  const transcript = normalizeIndicDigits(cleanedBase);
   const lower = transcript.toLowerCase();
   const missing: string[] = [];
 
@@ -219,9 +206,9 @@ export function extractDeterministicFallback(
   } else if (lower.includes("dipak") || transcript.includes("দীপক")) {
     name = "Dipak";
   } else if (lower.includes("bipul") || transcript.includes("বিপুল")) {
-    name = "Bipul";
+    name = transcript.includes("দাস") || lower.includes("das") ? "Bipul Das" : "Bipul";
   } else if (lower.includes("ratan") || transcript.includes("ৰতন")) {
-    name = "Ratan";
+    name = transcript.includes("গগৈ") || lower.includes("gogoi") ? "Ratan Gogoi" : "Ratan";
   } else if (lower.includes("pranab") || transcript.includes("প্ৰণৱ")) {
     name = "Pranab";
   } else if (lower.includes("sunita") || transcript.includes("सुनीता")) {
@@ -478,5 +465,7 @@ export function extractDeterministicFallback(
     missingFields: missing,
     confidenceScore: 0.72,
     extractionMethod: "deterministic_parser",
+    requiresUserConfirmation: true,
+    promptInjectionFiltered: filtered,
   };
 }

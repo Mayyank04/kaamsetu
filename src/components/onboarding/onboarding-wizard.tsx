@@ -280,12 +280,25 @@ export function OnboardingWizard({
   };
 
   // Step 2: Canonical Transcript/Voice Extraction via POST /api/worker/onboarding/extract
+  const extractAbortRef = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      extractAbortRef.current?.abort();
+    };
+  }, []);
+
   const handleAnalyze = async () => {
     const cleanTranscript = transcript.trim();
     if (cleanTranscript.length < 10) {
       setAnalysisError("Please speak or type at least 10 characters describing your trade and experience.");
       return;
     }
+
+    extractAbortRef.current?.abort();
+    const controller = new AbortController();
+    extractAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
 
     setIsAnalyzing(true);
     setAnalysisError(null);
@@ -299,6 +312,7 @@ export function OnboardingWizard({
           language,
           inputMode,
         }),
+        signal: controller.signal,
       });
 
       const result = await response.json();
@@ -315,11 +329,18 @@ export function OnboardingWizard({
       setCurrentStep(3);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: unknown) {
-      console.error("Onboarding extraction error:", err);
-      const message =
-        err instanceof Error ? err.message : "Error analyzing testimony. Your input is safely preserved.";
+      const isAbort = (err as { name?: string })?.name === "AbortError";
+      const message = isAbort
+        ? "Analysis timed out or was cancelled. Your text is preserved — please retry."
+        : err instanceof Error
+        ? err.message
+        : "Error analyzing testimony. Your input is safely preserved.";
       setAnalysisError(message);
     } finally {
+      window.clearTimeout(timeoutId);
+      if (extractAbortRef.current === controller) {
+        extractAbortRef.current = null;
+      }
       setIsAnalyzing(false);
     }
   };

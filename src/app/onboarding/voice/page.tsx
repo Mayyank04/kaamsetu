@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 
 export const metadata: Metadata = {
-  title: "AI Voice Attestation Onboarding | KAAMSETU Sovereign Credential",
+  title: "Voice & Text Craft Onboarding | KAAMSETU",
   description:
-    "Speak naturally about your trade and experience in your mother tongue. KAAMSETU uses Gemini Flash 2.5 to map your craft skills and generate your verified credential.",
+    "Speak or type your trade, tools, and experience in your preferred language. Review and confirm every extracted field before creating your KAAMSETU skill profile.",
 };
 
 export default function VoiceOnboardingPage() {

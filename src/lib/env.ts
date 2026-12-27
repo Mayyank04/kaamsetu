@@ -233,9 +233,10 @@ export const isConfigured = {
     !process.env.NEXT_PUBLIC_SUPABASE_URL?.includes("placeholder") &&
     Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) &&
     !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.includes("placeholder"),
-  gemini:
-    Boolean(process.env.GEMINI_API_KEY) &&
-    !process.env.GEMINI_API_KEY?.includes("placeholder"),
+  get gemini(): boolean {
+    const key = process.env.GEMINI_API_KEY?.trim();
+    return Boolean(key && !key.includes("placeholder"));
+  },
   twilio:
     Boolean(process.env.TWILIO_ACCOUNT_SID) &&
     !process.env.TWILIO_ACCOUNT_SID?.includes("placeholder") &&
