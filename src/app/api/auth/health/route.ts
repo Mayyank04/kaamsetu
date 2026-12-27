@@ -48,6 +48,14 @@ export async function GET() {
   const hasHmacSecret = Boolean(
     process.env.RATE_LIMIT_HMAC_SECRET && process.env.RATE_LIMIT_HMAC_SECRET.length >= 32
   );
+  const hasTwilio =
+    Boolean(process.env.TWILIO_ACCOUNT_SID && !process.env.TWILIO_ACCOUNT_SID.includes("placeholder")) &&
+    Boolean(process.env.TWILIO_AUTH_TOKEN && !process.env.TWILIO_AUTH_TOKEN.includes("placeholder")) &&
+    Boolean(process.env.TWILIO_PHONE_NUMBER);
+  const hasEmailProvider = Boolean(
+    (process.env.SMTP_HOST && !process.env.SMTP_HOST.includes("placeholder")) ||
+      (process.env.RESEND_API_KEY && !process.env.RESEND_API_KEY.includes("placeholder"))
+  );
   const mode = process.env.PHONE_OTP_MODE || process.env.AUTH_VERIFICATION_MODE || "sms";
   const deploymentEnv =
     process.env.KAAMSETU_DEPLOYMENT_ENV ||
@@ -84,6 +92,9 @@ export async function GET() {
         message: "Supabase server credentials are not fully configured in the environment.",
         deploymentEnv,
         mode,
+        mfaSupported: true,
+        smsProviderConfigured: hasTwilio,
+        emailProviderConfigured: hasEmailProvider,
         checks,
         missingTables,
         missingColumns,
@@ -119,6 +130,9 @@ export async function GET() {
         details: probeErr instanceof Error ? probeErr.message : String(probeErr),
         deploymentEnv,
         mode,
+        mfaSupported: true,
+        smsProviderConfigured: hasTwilio,
+        emailProviderConfigured: hasEmailProvider,
         checks: [
           ...checks,
           {
@@ -294,19 +308,22 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json(
-      {
-        status: "OPERATIONAL",
-        operational: true,
-        mode,
-        checks,
-        missingTables: [],
-        missingColumns: [],
-        missingRpcs: [],
-        timestamp: new Date().toISOString(),
-      },
-      { status: 200 }
-    );
+      return NextResponse.json(
+        {
+          status: "OPERATIONAL",
+          operational: true,
+          mode,
+          mfaSupported: true,
+          smsProviderConfigured: hasTwilio,
+          emailProviderConfigured: hasEmailProvider,
+          checks,
+          missingTables: [],
+          missingColumns: [],
+          missingRpcs: [],
+          timestamp: new Date().toISOString(),
+        },
+        { status: 200 }
+      );
   } catch (err: unknown) {
     return NextResponse.json(
       {

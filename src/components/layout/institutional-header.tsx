@@ -12,6 +12,7 @@ import {
   LogOut,
   ChevronDown,
   LayoutDashboard,
+  ShieldCheck,
   Globe,
   Check,
   Languages,
@@ -333,6 +334,12 @@ export function InstitutionalHeader() {
                   <Link href={roleDashboard.href} className="flex items-center gap-2 py-2">
                     <LayoutDashboard className="w-4 h-4 text-forest" />
                     <span>{roleDashboard.label}</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/account/security" className="flex items-center gap-2 py-2">
+                    <ShieldCheck className="w-4 h-4 text-forest" />
+                    <span>Account Security &amp; MFA</span>
                   </Link>
                 </DropdownMenuItem>
                 {(user.role === "worker" || user.role === "vendor") && (

@@ -43,6 +43,10 @@ export interface Database {
           phone_verification_status?: string;
           verification_method?: string;
           phone_verified?: boolean;
+          mfa_enabled?: boolean;
+          password_changed_at?: string | null;
+          suspended_at?: string | null;
+          deleted_at?: string | null;
           state?: string | null;
           district?: string | null;
           city?: string | null;
@@ -64,6 +68,10 @@ export interface Database {
           phone_verification_status?: string;
           verification_method?: string;
           phone_verified?: boolean;
+          mfa_enabled?: boolean;
+          password_changed_at?: string | null;
+          suspended_at?: string | null;
+          deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -81,6 +89,10 @@ export interface Database {
           phone_verification_status?: string;
           verification_method?: string;
           phone_verified?: boolean;
+          mfa_enabled?: boolean;
+          password_changed_at?: string | null;
+          suspended_at?: string | null;
+          deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -5526,6 +5538,123 @@ export interface Database {
         };
         Relationships: [];
       };
+      user_sessions: {
+        Row: {
+          id: string;
+          user_id: string;
+          device_label: string;
+          user_agent_hash: string | null;
+          ip_masked: string | null;
+          mfa_verified: boolean;
+          created_at: string;
+          last_seen_at: string;
+          expires_at: string;
+          revoked_at: string | null;
+          revoked_reason: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          device_label?: string;
+          user_agent_hash?: string | null;
+          ip_masked?: string | null;
+          mfa_verified?: boolean;
+          created_at?: string;
+          last_seen_at?: string;
+          expires_at: string;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
+        };
+        Update: {
+          device_label?: string;
+          mfa_verified?: boolean;
+          last_seen_at?: string;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
+        };
+        Relationships: [];
+      };
+      user_mfa_factors: {
+        Row: {
+          id: string;
+          user_id: string;
+          factor_type: string;
+          encrypted_secret: string;
+          is_enabled: boolean;
+          last_verified_step: number | null;
+          enrolled_at: string;
+          verified_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          factor_type?: string;
+          encrypted_secret: string;
+          is_enabled?: boolean;
+          last_verified_step?: number | null;
+          enrolled_at?: string;
+          verified_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          encrypted_secret?: string;
+          is_enabled?: boolean;
+          last_verified_step?: number | null;
+          verified_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_mfa_recovery_codes: {
+        Row: {
+          id: string;
+          user_id: string;
+          code_hash: string;
+          code_salt: string;
+          used_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          code_hash: string;
+          code_salt: string;
+          used_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          used_at?: string | null;
+        };
+        Relationships: [];
+      };
+      email_change_requests: {
+        Row: {
+          id: string;
+          user_id: string;
+          new_email: string;
+          token_hash: string;
+          attempts: number;
+          expires_at: string;
+          consumed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          new_email: string;
+          token_hash: string;
+          attempts?: number;
+          expires_at: string;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          attempts?: number;
+          consumed_at?: string | null;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       public_worker_profiles: {
@@ -5612,6 +5741,14 @@ export interface Database {
       clear_rate_limit: {
         Args: { p_key: string };
         Returns: boolean;
+      };
+      revoke_user_sessions: {
+        Args: {
+          p_user_id: string;
+          p_except_session_id?: string | null;
+          p_reason?: string;
+        };
+        Returns: number;
       };
     };
     Enums: {

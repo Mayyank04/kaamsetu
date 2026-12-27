@@ -9,15 +9,22 @@ import { AppRole } from "@/types/database.types";
 import { AppError } from "@/lib/error/app-error";
 import { verifySessionToken } from "@/lib/auth/otp-service";
 import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { validateTrackedSession } from "@/server/auth/session-store";
 
 export interface AuthenticatedUser {
   id: string;
+  sessionId?: string | null;
   phone: string | null;
   email?: string | null;
+  emailVerified?: boolean;
   fullName: string;
   role: AppRole;
   avatarUrl?: string | null;
   isDemo: boolean;
+  accountStatus?: string;
+  phoneVerificationStatus?: string;
+  mfaEnabled?: boolean;
+  mfaVerified?: boolean;
   workerProfileId?: string | null;
   contractorOrgId?: string | null;
   institutionId?: string | null;
@@ -78,16 +85,22 @@ export async function getAuthenticatedSession(): Promise<{
     } = await supabase.auth.getUser();
 
     if (authUser && !authErr) {
-      // Query verified profile from public.profiles to get authoritative database role
+      // Query verified profile from public.profiles to get authoritative database role & account status
       const { data: profile, error: profileErr } = await supabase
         .from("profiles")
-        .select("id, role, full_name, phone, avatar_url, is_verified")
+        .select("id, role, full_name, phone, email, email_verified, avatar_url, is_verified, account_status, phone_verification_status, mfa_enabled")
         .eq("id", authUser.id)
         .single();
 
       // FAIL CLOSED: Missing profile or DB query failure must never grant fallback role
       if (profileErr || !profile) {
         console.warn(`[AUTH_FAIL_CLOSED] User ${authUser.id} has no profile record or query failed: ${profileErr?.message}`);
+        return { user: null, isDemo: false };
+      }
+
+      // FAIL CLOSED: Suspended or deleted accounts lose access immediately
+      if (profile.account_status && profile.account_status !== "active") {
+        console.warn(`[AUTH_FAIL_CLOSED] User ${authUser.id} account status is ${profile.account_status}`);
         return { user: null, isDemo: false };
       }
 
@@ -154,11 +167,18 @@ export async function getAuthenticatedSession(): Promise<{
       return {
         user: {
           id: authUser.id,
+          sessionId: null,
           phone: profile.phone || authUser.phone || null,
+          email: profile.email || null,
+          emailVerified: Boolean(profile.email_verified),
           fullName: profile.full_name || authUser.user_metadata?.full_name || "Verified User",
           role: verifiedRole,
           avatarUrl: profile.avatar_url || authUser.user_metadata?.avatar_url || null,
           isDemo: false,
+          accountStatus: profile.account_status || "active",
+          phoneVerificationStatus: profile.phone_verification_status || "not_verified",
+          mfaEnabled: Boolean(profile.mfa_enabled),
+          mfaVerified: false,
           workerProfileId,
           contractorOrgId,
           institutionId,
@@ -172,17 +192,28 @@ export async function getAuthenticatedSession(): Promise<{
     // If Supabase client fails, fall through to session cookie check
   }
 
-  // 1.5. Check signed kaamsetu_session cookie (Durable Multi-Instance OTP Session)
+  // 1.5. Check signed kaamsetu_session cookie (Server-Tracked & Revocable Session)
   try {
     const cookieStore = await cookies();
     const sessionCookie = cookieStore.get("kaamsetu_session")?.value;
     if (sessionCookie) {
       const verified = verifySessionToken(sessionCookie);
       if (verified) {
+        // Verify server-side session revocation & expiry status (immediate logout/reset/suspension effect)
+        const trackedStatus = await validateTrackedSession(verified.sid, verified.userId);
+        if (!trackedStatus.active) {
+          return { user: null, isDemo: false };
+        }
+
         let fullName = verified.fullName || "Verified User";
         let verifiedRole: AppRole = verified.role;
         let phone: string | null = verified.phone;
         let email: string | null = verified.email || null;
+        let emailVerified = false;
+        let accountStatus = verified.accountStatus || "active";
+        let phoneVerificationStatus = verified.phoneVerificationStatus || "not_verified";
+        let mfaEnabled = false;
+        let mfaVerified = Boolean(trackedStatus.mfaVerified ?? verified.mfaVerified);
         let workerProfileId: string | null = null;
         let slug: string | null = null;
         let contractorOrgId: string | null = null;
@@ -194,17 +225,23 @@ export async function getAuthenticatedSession(): Promise<{
             const adminClient = createAdminClient();
             const { data: profile } = await adminClient
               .from("profiles")
-              .select("id, role, full_name, phone, email, avatar_url")
+              .select("id, role, full_name, phone, email, email_verified, avatar_url, account_status, phone_verification_status, mfa_enabled")
               .eq("id", verified.userId)
               .maybeSingle();
 
             if (profile) {
+              if (profile.account_status && profile.account_status !== "active") {
+                return { user: null, isDemo: false };
+              }
               const dbRole = profile.role as AppRole;
-              // Do not downgrade verified token role if DB had enum fallback to worker
-              verifiedRole = (dbRole === "worker" && verified.role === "vendor") ? "vendor" : dbRole;
+              verifiedRole = dbRole === "worker" && verified.role === "vendor" ? "vendor" : dbRole;
               fullName = profile.full_name || fullName;
               phone = profile.phone || phone;
               email = profile.email || email;
+              emailVerified = Boolean(profile.email_verified);
+              accountStatus = profile.account_status || "active";
+              phoneVerificationStatus = profile.phone_verification_status || phoneVerificationStatus;
+              mfaEnabled = Boolean(profile.mfa_enabled);
             }
 
             if (verifiedRole === "worker") {
@@ -246,7 +283,7 @@ export async function getAuthenticatedSession(): Promise<{
               }
             }
           } catch {
-            // Use verified token claims on DB query exception
+            // Use verified token claims on DB query exception in non-strict mode
           }
         }
 
@@ -255,10 +292,17 @@ export async function getAuthenticatedSession(): Promise<{
         if (isDemoPersistenceAllowed()) {
           const demoAcc = localDemoStore.findAccountById(verified.userId);
           if (demoAcc) {
+            if (demoAcc.account_status && demoAcc.account_status !== "active") {
+              return { user: null, isDemo: false };
+            }
             fullName = demoAcc.full_name || fullName;
             phone = demoAcc.phone || phone;
-            email = demoAcc.email || email;
+            email = demoAcc.email ?? null;
+            emailVerified = Boolean(demoAcc.email_verified);
             verifiedRole = demoAcc.role || verifiedRole;
+            accountStatus = demoAcc.account_status || "active";
+            phoneVerificationStatus = demoAcc.phone_verification_status || phoneVerificationStatus;
+            mfaEnabled = Boolean(demoAcc.mfa_enabled);
             isDemoAccount = Boolean(demoAcc.is_demo_account);
           }
           if (!workerProfileId) {
@@ -273,12 +317,18 @@ export async function getAuthenticatedSession(): Promise<{
         return {
           user: {
             id: verified.userId,
+            sessionId: verified.sid || null,
             phone,
             email,
+            emailVerified,
             fullName,
             role: verifiedRole,
             avatarUrl: null,
             isDemo: isDemoAccount,
+            accountStatus,
+            phoneVerificationStatus,
+            mfaEnabled,
+            mfaVerified,
             workerProfileId,
             contractorOrgId,
             institutionId,
@@ -388,11 +438,15 @@ export async function requireModerator(): Promise<AuthenticatedUser> {
 
 /**
  * Requires an authenticated admin.
+ * Enforces MFA verification whenever MFA is enabled on the administrative account.
  */
 export async function requireAdmin(): Promise<AuthenticatedUser> {
   const user = await requireAuthenticatedUser();
   if (user.role !== "admin") {
     throw new AuthError("Access denied: Administrative privileges required.", 403);
+  }
+  if (user.mfaEnabled && !user.mfaVerified) {
+    throw new AuthError("Multi-factor authentication verification is required for administrative access.", 403);
   }
   return user;
 }

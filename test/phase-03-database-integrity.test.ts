@@ -115,7 +115,7 @@ describe("Phase 03 — 2. Live Disposable PostgreSQL Empty-DB, Upgrade-DB & RLS 
     assert.strictEqual(report.upgradeDb.checks.customerNormalizedPhone, "+919876500002");
     assert.strictEqual(report.upgradeDb.checks.bookingCommission, "0.00");
 
-    assert.strictEqual(report.behavioralTests.length, 11);
+    assert.strictEqual(report.behavioralTests.length, 12);
     for (const testCase of report.behavioralTests) {
       assert.strictEqual(
         testCase.passed,

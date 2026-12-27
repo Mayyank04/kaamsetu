@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/use-auth";
-import { normalizePhoneNumber } from "@/lib/utilities/phone";
+import { usePhoneVerification } from "@/lib/auth/use-phone-verification";
 
 const COUNTRY_CODES = [
   { code: "+91", label: "India (+91)" },
@@ -87,9 +87,6 @@ export function OnboardingWizard() {
 
   // Direct Auth Form State
   const [authFullName, setAuthFullName] = React.useState("");
-  const [authCountryCode, setAuthCountryCode] = React.useState("+91");
-  const [authPhone, setAuthPhone] = React.useState("");
-  const [authNormalizedPhone, setAuthNormalizedPhone] = React.useState("");
   const [authEmail, setAuthEmail] = React.useState("");
   const [authLoginIdentifier, setAuthLoginIdentifier] = React.useState("");
   const [authPassword, setAuthPassword] = React.useState("");
@@ -98,27 +95,36 @@ export function OnboardingWizard() {
   const [authTermsAccepted, setAuthTermsAccepted] = React.useState(false);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const [authMfaChallengeToken, setAuthMfaChallengeToken] = React.useState<string | null>(null);
+  const [authMfaCode, setAuthMfaCode] = React.useState("");
 
-  // Phone Verification Workflow State inside modal
-  // "idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified"
-  const [authPhoneState, setAuthPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
-  const [authVerificationProof, setAuthVerificationProof] = React.useState<string | null>(null);
-  const [authIsSandbox, setAuthIsSandbox] = React.useState(true);
-  const [authSandboxCode, setAuthSandboxCode] = React.useState<string | null>("123456");
-  const [authOtp, setAuthOtp] = React.useState("");
-  const [authPhoneError, setAuthPhoneError] = React.useState<string | null>(null);
-  const [authOtpError, setAuthOtpError] = React.useState<string | null>(null);
-  const [authResendCooldown, setAuthResendCooldown] = React.useState(0);
-  const [authCopiedOtp, setAuthCopiedOtp] = React.useState(false);
-
-  // Countdown timer for OTP resend cooldown
-  React.useEffect(() => {
-    if (authResendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setAuthResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [authResendCooldown]);
+  // Shared canonical phone verification hook
+  const modalPhoneVerify = usePhoneVerification({
+    intent: "registration",
+    role: "worker",
+    getFullName: () => authFullName || "Prospective Artisan",
+  });
+  const {
+    countryCode: authCountryCode,
+    setCountryCode: setAuthCountryCode,
+    phone: authPhone,
+    setPhone: setAuthPhone,
+    normalizedPhone: authNormalizedPhone,
+    phoneState: authPhoneState,
+    verificationProof: authVerificationProof,
+    isSandbox: authIsSandbox,
+    sandboxCode: authSandboxCode,
+    otp: authOtp,
+    setOtp: setAuthOtp,
+    phoneError: authPhoneError,
+    setPhoneError: setAuthPhoneError,
+    otpError: authOtpError,
+    setOtpError: setAuthOtpError,
+    resendCooldown: authResendCooldown,
+    copiedOtp: authCopiedOtp,
+    copySandboxOtp: handleCopyAuthOtp,
+    resetVerification: handleChangeAuthPhone,
+  } = modalPhoneVerify;
 
   // Support direct test navigation to auth modal via URL query param
   React.useEffect(() => {
@@ -298,132 +304,17 @@ export function OnboardingWizard() {
     await executeSave(approved);
   };
 
-  // Copy testing OTP to clipboard and pre-fill input
-  const handleCopyAuthOtp = () => {
-    const code = authSandboxCode || "123456";
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(code).catch(() => {});
-    }
-    setAuthOtp(code);
-    setAuthCopiedOtp(true);
-    setTimeout(() => setAuthCopiedOtp(false), 2500);
-  };
-
   // User clicks "Verify Phone Number" inside the modal
   const handleSendAuthOtp = async () => {
-    if (authPhoneState === "sending_otp" || authPhoneState === "verifying_otp") return;
     setAuthError(null);
-    setAuthPhoneError(null);
-    setAuthOtpError(null);
-
-    const rawPhoneInput = authPhone.trim().startsWith("+") ? authPhone.trim() : `${authCountryCode}${authPhone.trim()}`;
-    const phoneCheck = normalizePhoneNumber(rawPhoneInput, authCountryCode);
-
-    if (!authPhone.trim() || !phoneCheck.valid) {
-      setAuthPhoneError(phoneCheck.error || "Please enter a valid mobile number.");
-      return;
-    }
-
-    setAuthPhoneState("sending_otp");
-    try {
-      const res = await fetch("/api/auth/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phoneCheck.e164,
-          role: "worker",
-          fullName: authFullName.trim() || "Prospective Artisan",
-          intent: "registration",
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-
-      // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
-      if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
-        setAuthNormalizedPhone(phoneCheck.e164);
-        const serverSandbox = data.isSandbox === true;
-        setAuthIsSandbox(serverSandbox);
-        setAuthSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setAuthResendCooldown(data.retryAfterSeconds);
-        }
-        setAuthPhoneState("otp_sent");
-        setAuthOtp("");
-        return;
-      }
-
-      if (!res.ok || !data.success) {
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setAuthResendCooldown(data.retryAfterSeconds);
-        }
-        throw new Error(data.message || "Failed to send verification code. Please check your number.");
-      }
-
-      setAuthNormalizedPhone(phoneCheck.e164);
-      const serverSandbox = data.isSandbox === true;
-      setAuthIsSandbox(serverSandbox);
-      setAuthSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-      setAuthResendCooldown(data.retryAfterSeconds || 45);
-      setAuthPhoneState("otp_sent");
-      setAuthOtp("");
-    } catch (err: unknown) {
-      setAuthPhoneState("idle");
-      setAuthPhoneError(err instanceof Error ? err.message : "Failed to initiate phone verification.");
-    }
+    await modalPhoneVerify.sendOtp();
   };
 
   // User submits OTP code inside the modal
   const handleConfirmAuthOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setAuthError(null);
-    setAuthOtpError(null);
-
-    const cleanOtp = authOtp.replace(/\D/g, "");
-    if (cleanOtp.length !== 6) {
-      setAuthOtpError("Please enter the 6-digit verification code.");
-      return;
-    }
-
-    setAuthPhoneState("verifying_otp");
-    try {
-      const res = await fetch("/api/auth/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: authNormalizedPhone,
-          otp: cleanOtp,
-          role: "worker",
-          fullName: authFullName.trim() || "Prospective Artisan",
-          intent: "registration",
-          deferAccountCreation: true,
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success || !data.verificationProof) {
-        throw new Error(data.message || "Invalid verification code. Please check and try again.");
-      }
-
-      setAuthVerificationProof(data.verificationProof);
-      setAuthPhoneState("verified");
-    } catch (err: unknown) {
-      setAuthPhoneState("otp_sent");
-      setAuthOtpError(err instanceof Error ? err.message : "Verification failed. Please check the code.");
-    }
-  };
-
-  // Change phone number action inside the modal
-  const handleChangeAuthPhone = () => {
-    setAuthPhoneState("idle");
-    setAuthVerificationProof(null);
-    setAuthOtp("");
-    setAuthOtpError(null);
-    setAuthPhoneError(null);
+    await modalPhoneVerify.verifyOtp();
   };
 
   // Direct Auth Modal Submit (Register with Phone Verification or Sign In)
@@ -495,7 +386,42 @@ export function OnboardingWizard() {
         setAuthLoading(false);
       }
     } else {
-      // Login mode
+      // Login mode (supports inline MFA step-up if enabled on the account)
+      if (authMfaChallengeToken) {
+        if (!authMfaCode.trim()) {
+          setAuthError("Enter your 6-digit authenticator code or recovery code.");
+          return;
+        }
+        setAuthLoading(true);
+        try {
+          const response = await fetch("/api/auth/mfa/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mfaChallengeToken: authMfaChallengeToken,
+              code: authMfaCode.trim(),
+              useRecoveryCode: authMfaCode.includes("-") || authMfaCode.length > 6,
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok || !result.success) {
+            throw new Error(result.message || "Invalid verification code.");
+          }
+          setAuthMfaChallengeToken(null);
+          setAuthMfaCode("");
+          await refreshSession();
+          setShowDirectAuthModal(false);
+          if (pendingSubmission) {
+            await executeSave(pendingSubmission);
+          }
+        } catch (err: unknown) {
+          setAuthError(err instanceof Error ? err.message : "MFA verification failed.");
+        } finally {
+          setAuthLoading(false);
+        }
+        return;
+      }
+
       const identifier = authLoginIdentifier.trim() || authPhone.trim() || authEmail.trim();
       if (!identifier) {
         setAuthError("Please enter your mobile number or email.");
@@ -520,6 +446,12 @@ export function OnboardingWizard() {
         const result = await response.json();
         if (!response.ok || !result.success) {
           throw new Error(result.message || "Invalid credentials.");
+        }
+
+        if (result.mfaRequired && result.mfaChallengeToken) {
+          setAuthMfaChallengeToken(result.mfaChallengeToken);
+          setAuthMfaCode("");
+          return;
         }
 
         await refreshSession();
@@ -909,16 +841,7 @@ export function OnboardingWizard() {
                           type="tel"
                           disabled={authPhoneState === "verified"}
                           value={authPhone}
-                          onChange={(e) => {
-                            setAuthPhone(e.target.value);
-                            setAuthPhoneError(null);
-                            if (authPhoneState === "otp_sent") {
-                              setAuthPhoneState("idle");
-                              setAuthOtp("");
-                              setAuthOtpError(null);
-                              setAuthVerificationProof(null);
-                            }
-                          }}
+                          onChange={(e) => setAuthPhone(e.target.value)}
                           placeholder="98765 43210"
                           maxLength={14}
                           className="w-full h-10 px-3 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest disabled:opacity-75 disabled:bg-surface/50"
@@ -1180,51 +1103,71 @@ export function OnboardingWizard() {
               ) : (
                 <>
                   {/* Login Form */}
-                  <div className="space-y-1 text-left">
-                    <label htmlFor="onboarding-login-identifier" className="text-xs font-semibold text-charcoal block">
-                      Mobile Number or Email <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      id="onboarding-login-identifier"
-                      type="text"
-                      required
-                      value={authLoginIdentifier}
-                      onChange={(e) => setAuthLoginIdentifier(e.target.value)}
-                      placeholder="ramesh@example.com or 9876543210"
-                      className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
-                    />
-                  </div>
-
-                  <div className="space-y-1 text-left">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="onboarding-login-password" className="text-xs font-semibold text-charcoal block">
-                        Password <span className="text-red-500">*</span>
+                  {authMfaChallengeToken ? (
+                    <div className="space-y-1.5 text-left">
+                      <label htmlFor="onboarding-login-mfa" className="text-xs font-semibold text-charcoal block">
+                        Authenticator or Recovery Code <span className="text-red-500">*</span>
                       </label>
-                      <Link href="/auth/forgot-password" target="_blank" className="text-[11px] text-forest hover:underline">
-                        Forgot password?
-                      </Link>
-                    </div>
-                    <div className="relative">
                       <input
-                        id="onboarding-login-password"
-                        type={authShowPassword ? "text" : "password"}
+                        id="onboarding-login-mfa"
+                        type="text"
+                        autoComplete="one-time-code"
                         required
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        placeholder="Enter password"
-                        className="w-full h-10 px-3 pr-9 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                        value={authMfaCode}
+                        onChange={(e) => setAuthMfaCode(e.target.value.toUpperCase().slice(0, 14))}
+                        placeholder="6-digit code or recovery code"
+                        className="w-full h-10 px-3 text-center font-mono text-sm tracking-widest bg-surface border border-forest/25 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setAuthShowPassword(!authShowPassword)}
-                        className="absolute right-2.5 top-2.5 text-charcoal-muted hover:text-forest"
-                        tabIndex={-1}
-                        aria-label={authShowPassword ? "Hide password" : "Show password"}
-                      >
-                        {authShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
                     </div>
-                  </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1 text-left">
+                        <label htmlFor="onboarding-login-identifier" className="text-xs font-semibold text-charcoal block">
+                          Mobile Number or Email <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          id="onboarding-login-identifier"
+                          type="text"
+                          required
+                          value={authLoginIdentifier}
+                          onChange={(e) => setAuthLoginIdentifier(e.target.value)}
+                          placeholder="ramesh@example.com or 9876543210"
+                          className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                        />
+                      </div>
+
+                      <div className="space-y-1 text-left">
+                        <div className="flex items-center justify-between">
+                          <label htmlFor="onboarding-login-password" className="text-xs font-semibold text-charcoal block">
+                            Password <span className="text-red-500">*</span>
+                          </label>
+                          <Link href="/auth/forgot-password" target="_blank" className="text-[11px] text-forest hover:underline">
+                            Forgot password?
+                          </Link>
+                        </div>
+                        <div className="relative">
+                          <input
+                            id="onboarding-login-password"
+                            type={authShowPassword ? "text" : "password"}
+                            required
+                            value={authPassword}
+                            onChange={(e) => setAuthPassword(e.target.value)}
+                            placeholder="Enter password"
+                            className="w-full h-10 px-3 pr-9 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setAuthShowPassword(!authShowPassword)}
+                            className="absolute right-2.5 top-2.5 text-charcoal-muted hover:text-forest"
+                            tabIndex={-1}
+                            aria-label={authShowPassword ? "Hide password" : "Show password"}
+                          >
+                            {authShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
 

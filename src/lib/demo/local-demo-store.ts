@@ -14,6 +14,38 @@ import * as path from "path";
 import * as os from "os";
 import { AppRole, Booking, BookingStatus } from "@/types/database.types";
 
+export interface DemoRecoveryCodeRecord {
+  id: string;
+  hash: string;
+  salt: string;
+  used_at: string | null;
+}
+
+export interface DemoSessionRecord {
+  id: string;
+  user_id: string;
+  device_label: string;
+  user_agent_hash: string | null;
+  ip_masked: string | null;
+  mfa_verified: boolean;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_reason: string | null;
+}
+
+export interface DemoEmailChangeRecord {
+  id: string;
+  user_id: string;
+  new_email: string;
+  token_hash: string;
+  attempts: number;
+  expires_at: string;
+  consumed_at: string | null;
+  created_at: string;
+}
+
 export interface DemoAccountRecord {
   id: string;
   email: string | null;
@@ -22,11 +54,18 @@ export interface DemoAccountRecord {
   phone: string;
   role: AppRole;
   password_hash: string;
-  account_status: "active" | "suspended";
+  account_status: "active" | "suspended" | "deleted";
   phone_verification_status: string;
   verification_method: string;
   phone_verified: boolean;
   is_demo_account: boolean;
+  mfa_enabled?: boolean;
+  mfa_encrypted_secret?: string | null;
+  mfa_last_verified_step?: number | null;
+  mfa_recovery_codes?: DemoRecoveryCodeRecord[];
+  password_changed_at?: string | null;
+  suspended_at?: string | null;
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -76,6 +115,8 @@ interface PersistedDemoData {
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
   bookings: Record<string, Booking>;
   consumedProofJtis: Record<string, number>;
+  sessions: Record<string, DemoSessionRecord>;
+  emailChangeRequests: Record<string, DemoEmailChangeRecord>;
 }
 
 const STORE_FILE_PATH = path.join(os.tmpdir(), "kaamsetu-isolated-demo-store.json");
@@ -122,6 +163,8 @@ function createEmptyStore(): PersistedDemoData {
     workerProfiles: {},
     bookings: {},
     consumedProofJtis: {},
+    sessions: {},
+    emailChangeRequests: {},
   };
 }
 
@@ -137,6 +180,8 @@ function getMemoryContainer(): PersistedDemoData {
           workerProfiles: parsed.workerProfiles || {},
           bookings: parsed.bookings || {},
           consumedProofJtis: parsed.consumedProofJtis || {},
+          sessions: parsed.sessions || {},
+          emailChangeRequests: parsed.emailChangeRequests || {},
         };
       } catch {
         g.__kaamsetu_isolated_demo_store = createEmptyStore();
@@ -329,6 +374,93 @@ export const localDemoStore = {
     const store = getMemoryContainer();
     store.consumedProofJtis[jti] = expSec;
     flushToDisk(store);
+  },
+
+  saveSession(session: DemoSessionRecord): DemoSessionRecord {
+    const store = getMemoryContainer();
+    store.sessions[session.id] = session;
+    flushToDisk(store);
+    return session;
+  },
+
+  getSession(sessionId: string): DemoSessionRecord | null {
+    const store = getMemoryContainer();
+    return store.sessions[sessionId] || null;
+  },
+
+  listUserSessions(userId: string): DemoSessionRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.sessions)
+      .filter((s) => s.user_id === userId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  revokeSession(sessionId: string, userId: string, reason: string): boolean {
+    const store = getMemoryContainer();
+    const s = store.sessions[sessionId];
+    if (!s || s.user_id !== userId || s.revoked_at) return false;
+    s.revoked_at = new Date().toISOString();
+    s.revoked_reason = reason;
+    flushToDisk(store);
+    return true;
+  },
+
+  revokeAllUserSessions(userId: string, reason: string, exceptSessionId: string | null = null): number {
+    const store = getMemoryContainer();
+    const nowIso = new Date().toISOString();
+    let count = 0;
+    for (const s of Object.values(store.sessions)) {
+      if (s.user_id === userId && !s.revoked_at && (!exceptSessionId || s.id !== exceptSessionId)) {
+        s.revoked_at = nowIso;
+        s.revoked_reason = reason;
+        count += 1;
+      }
+    }
+    if (count > 0) flushToDisk(store);
+    return count;
+  },
+
+  markSessionMfaVerified(sessionId: string, userId: string): void {
+    const store = getMemoryContainer();
+    const s = store.sessions[sessionId];
+    if (s && s.user_id === userId) {
+      s.mfa_verified = true;
+      s.last_seen_at = new Date().toISOString();
+      flushToDisk(store);
+    }
+  },
+
+  saveEmailChangeRequest(record: DemoEmailChangeRecord): DemoEmailChangeRecord {
+    const store = getMemoryContainer();
+    store.emailChangeRequests[record.id] = record;
+    flushToDisk(store);
+    return record;
+  },
+
+  getLatestEmailChangeRequest(userId: string): DemoEmailChangeRecord | null {
+    const store = getMemoryContainer();
+    const matches = Object.values(store.emailChangeRequests)
+      .filter((r) => r.user_id === userId && !r.consumed_at)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    return matches[0] || null;
+  },
+
+  markEmailChangeConsumed(id: string): void {
+    const store = getMemoryContainer();
+    const r = store.emailChangeRequests[id];
+    if (r) {
+      r.consumed_at = new Date().toISOString();
+      flushToDisk(store);
+    }
+  },
+
+  incrementEmailChangeAttempt(id: string): number {
+    const store = getMemoryContainer();
+    const r = store.emailChangeRequests[id];
+    if (!r) return 0;
+    r.attempts += 1;
+    flushToDisk(store);
+    return r.attempts;
   },
 
   reset(): void {

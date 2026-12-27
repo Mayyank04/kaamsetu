@@ -24,201 +24,73 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/use-auth";
 import { sanitizeRedirectUrl } from "@/lib/security/redirect";
-import { normalizePhoneNumber } from "@/lib/utilities/phone";
+import { AUTH_COUNTRY_CODES, usePhoneVerification } from "@/lib/auth/use-phone-verification";
 
-const COUNTRY_CODES = [
-  { code: "+91", label: "India (+91)" },
-  { code: "+977", label: "Nepal (+977)" },
-  { code: "+880", label: "Bangladesh (+880)" },
-  { code: "+971", label: "UAE (+971)" },
-  { code: "+65", label: "Singapore (+65)" },
-  { code: "+44", label: "UK (+44)" },
-  { code: "+1", label: "US/Canada (+1)" },
-];
+const COUNTRY_CODES = AUTH_COUNTRY_CODES;
 
 export default function RegisterPage() {
   const router = useRouter();
   const { refreshSession } = useAuth();
 
   // Primary Form State
-  const [role, setRole] = React.useState<"worker" | "contractor" | "customer" | "institution" | "vendor">("worker");
+  const [role, setRoleState] = React.useState<"worker" | "contractor" | "customer" | "institution" | "vendor">("worker");
   const [fullName, setFullName] = React.useState("");
-  const [countryCode, setCountryCode] = React.useState("+91");
-  const [phone, setPhone] = React.useState("");
-  const [normalizedPhone, setNormalizedPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [termsAccepted, setTermsAccepted] = React.useState(false);
 
-  // Phone Verification Workflow State
-  // "idle" -> "sending_otp" -> "otp_sent" -> "verifying_otp" -> "verified"
-  const [phoneState, setPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
-  const [verificationProof, setVerificationProof] = React.useState<string | null>(null);
-  const [verificationStatus, setVerificationStatus] = React.useState<string | null>(null);
-  const [isSandbox, setIsSandbox] = React.useState(false);
-  const [sandboxCode, setSandboxCode] = React.useState<string | null>(null);
-  const [otp, setOtp] = React.useState("");
-  const [resendCooldown, setResendCooldown] = React.useState(0);
-  const [copiedOtp, setCopiedOtp] = React.useState(false);
+  // Shared Canonical Phone Verification Hook (binds proof to phone, intent & role)
+  const phoneVerify = usePhoneVerification({
+    intent: "registration",
+    role,
+    getFullName: () => fullName || "Prospective User",
+  });
+  const {
+    countryCode,
+    setCountryCode,
+    phone,
+    setPhone,
+    normalizedPhone,
+    phoneState,
+    verificationProof,
+    verificationStatus,
+    isSandbox,
+    sandboxCode,
+    otp,
+    setOtp,
+    resendCooldown,
+    copiedOtp,
+    phoneError,
+    otpError,
+    maskDisplayPhone,
+    copySandboxOtp: handleCopyOtp,
+    resetVerification: handleChangePhone,
+  } = phoneVerify;
 
-  const maskDisplayPhone = (raw: string) => {
-    const digits = raw.replace(/\D/g, "");
-    if (digits.length >= 10) {
-      const last10 = digits.slice(-10);
-      return `${countryCode} ${last10.slice(0, 2)}****${last10.slice(6)}`;
+  const setRole = (nextRole: "worker" | "contractor" | "customer" | "institution" | "vendor") => {
+    setRoleState(nextRole);
+    // Verification proofs are bound to the selected role; reset verification if role changes post-verify
+    if (phoneState === "verified" || phoneState === "otp_sent") {
+      phoneVerify.resetVerification();
     }
-    return raw;
   };
 
   // Loading & Error States
   const [isRegistering, setIsRegistering] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [phoneError, setPhoneError] = React.useState<string | null>(null);
-  const [otpError, setOtpError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
-  // Countdown timer for resend cooldown
-  React.useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendCooldown]);
-
-  // Copy testing OTP to clipboard and pre-fill input (sandbox/demo mode only)
-  const handleCopyOtp = () => {
-    if (!isSandbox || !sandboxCode) return;
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(sandboxCode).catch(() => {});
-    }
-    setOtp(sandboxCode);
-    setCopiedOtp(true);
-    setTimeout(() => setCopiedOtp(false), 2500);
-  };
-
-  // Step 2: User clicks "Send verification code" / "Verify phone number"
   const handleSendOtp = async () => {
-    if (phoneState === "sending_otp" || phoneState === "verifying_otp") return;
     setErrorMessage(null);
-    setPhoneError(null);
-    setOtpError(null);
-
-    const rawPhoneInput = phone.trim().startsWith("+") ? phone.trim() : `${countryCode}${phone.trim()}`;
-    const phoneCheck = normalizePhoneNumber(rawPhoneInput, countryCode);
-
-    if (!phone.trim() || !phoneCheck.valid) {
-      setPhoneError(phoneCheck.error || "Please enter a valid mobile number.");
-      return;
-    }
-
-    setPhoneState("sending_otp");
-    try {
-      const res = await fetch("/api/auth/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phoneCheck.e164,
-          role,
-          fullName: fullName.trim() || "Prospective User",
-          intent: "registration",
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-
-      // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
-      if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
-        setNormalizedPhone(phoneCheck.e164);
-        const serverSandbox = data.isSandbox === true;
-        setIsSandbox(serverSandbox);
-        setSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setResendCooldown(data.retryAfterSeconds);
-        }
-        setPhoneState("otp_sent");
-        setOtp("");
-        return;
-      }
-
-      if (!res.ok || !data.success) {
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setResendCooldown(data.retryAfterSeconds);
-        }
-        throw new Error(data.message || "Failed to send verification code. Please check your number.");
-      }
-
-      setNormalizedPhone(phoneCheck.e164);
-      const serverSandbox = data.isSandbox === true;
-      setIsSandbox(serverSandbox);
-      setSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-      setResendCooldown(data.retryAfterSeconds || 45);
-      setPhoneState("otp_sent");
-      setOtp("");
-    } catch (err: unknown) {
-      setPhoneState("idle");
-      setPhoneError(err instanceof Error ? err.message : "Failed to initiate phone verification.");
-    }
+    await phoneVerify.sendOtp();
   };
 
-  // Step 3: User submits OTP code
   const handleVerifyOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (phoneState === "verifying_otp") return;
     setErrorMessage(null);
-    setOtpError(null);
-
-    const cleanOtp = otp.replace(/\D/g, "");
-    if (cleanOtp.length !== 6) {
-      setOtpError("Please enter the 6-digit verification code.");
-      return;
-    }
-
-    setPhoneState("verifying_otp");
-    try {
-      const res = await fetch("/api/auth/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: normalizedPhone,
-          otp: cleanOtp,
-          role,
-          fullName: fullName.trim(),
-          intent: "registration",
-          deferAccountCreation: true,
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success || !data.verificationProof) {
-        throw new Error(data.message || "Invalid verification code. Please check and try again.");
-      }
-
-      setVerificationProof(data.verificationProof);
-      const serverIsSandbox = data.isSandbox === true || data.verificationMethod === "sandbox";
-      setIsSandbox(serverIsSandbox);
-      setVerificationStatus(data.phoneVerificationStatus || (serverIsSandbox ? "sandbox_verified" : "sms_verified"));
-      setPhoneState("verified");
-    } catch (err: unknown) {
-      setPhoneState("otp_sent");
-      setOtpError(err instanceof Error ? err.message : "Verification failed. Please check the code.");
-    }
-  };
-
-  // Change phone number action: unlocks phone input and clears OTP challenge
-  const handleChangePhone = () => {
-    setPhoneState("idle");
-    setVerificationProof(null);
-    setVerificationStatus(null);
-    setOtp("");
-    setOtpError(null);
-    setPhoneError(null);
+    await phoneVerify.verifyOtp();
   };
 
   // Final Registration Submission
@@ -321,8 +193,12 @@ export default function RegisterPage() {
 
         {/* Global Error Banner */}
         {errorMessage && (
-          <div className="p-3.5 rounded-sm bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="p-3.5 rounded-sm bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 animate-in fade-in"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
             <div className="flex-1 text-[13px] leading-relaxed">{errorMessage}</div>
           </div>
         )}
@@ -469,16 +345,7 @@ export default function RegisterPage() {
                     required
                     disabled={phoneState === "verified"}
                     value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (phoneError) setPhoneError(null);
-                      if (phoneState === "otp_sent") {
-                        setPhoneState("idle");
-                        setOtp("");
-                        setOtpError(null);
-                        setVerificationProof(null);
-                      }
-                    }}
+                    onChange={(e) => setPhone(e.target.value)}
                     placeholder={countryCode === "+91" ? "9876543210" : "Mobile number"}
                     maxLength={16}
                     className={`w-full h-11 px-3 text-sm font-mono bg-surface border rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors disabled:opacity-75 disabled:bg-surface/50 ${
@@ -492,7 +359,7 @@ export default function RegisterPage() {
               </div>
 
               {phoneError && (
-                <p className="text-[11px] text-red-600 font-medium">{phoneError}</p>
+                <p role="alert" className="text-[11px] text-red-600 font-medium">{phoneError}</p>
               )}
               {fieldErrors.phone && !phoneError && (
                 <p className="text-[11px] text-red-600 font-medium">{fieldErrors.phone}</p>
@@ -629,13 +496,9 @@ export default function RegisterPage() {
                           if (pasted) {
                             e.preventDefault();
                             setOtp(pasted);
-                            if (otpError) setOtpError(null);
                           }
                         }}
-                        onChange={(e) => {
-                          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
-                          if (otpError) setOtpError(null);
-                        }}
+                        onChange={(e) => setOtp(e.target.value)}
                         placeholder="000000"
                         className="flex-1 h-11 px-3 text-center text-base tracking-[0.35em] font-mono bg-surface border border-forest/25 rounded-xs text-charcoal placeholder:text-charcoal-muted placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-forest transition-colors"
                       />
@@ -661,7 +524,7 @@ export default function RegisterPage() {
                   </div>
 
                   {otpError && (
-                    <p className="text-[11px] text-red-600 font-medium">{otpError}</p>
+                    <p role="alert" className="text-[11px] text-red-600 font-medium">{otpError}</p>
                   )}
 
                   {/* Resend Cooldown & Helper Row */}

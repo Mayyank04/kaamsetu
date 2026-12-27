@@ -165,6 +165,11 @@ export function runStaticMigrationAndDriftAudit() {
     "phone_uniqueness_audit",
     "verify_and_consume_otp",
     "consume_verification_proof",
+    "user_sessions",
+    "user_mfa_factors",
+    "user_mfa_recovery_codes",
+    "email_change_requests",
+    "revoke_user_sessions",
   ];
   const missingTypeTokens = requiredTypeTokens.filter((tok) => !typesSrc.includes(tok));
   if (missingTypeTokens.length > 0) {
@@ -520,6 +525,51 @@ export function runLivePostgresVerification() {
       const cleared = psql("BEGIN; SET LOCAL ROLE service_role; SELECT public.clear_rate_limit('rl_test_k'); SELECT is_blocked || ':' || current_count FROM public.get_rate_limit_status('rl_test_k'); COMMIT;");
       if (!cleared.stdout.includes("false:0")) throw new Error("Expected false:0 after clear, got " + cleared.stdout);
       return "check_and_increment -> locked(2/2) -> get_rate_limit_status(true:2) -> clear(false:0)";
+    });
+
+    // T12: Phase 04 Sessions, MFA Factor Default-Deny & Global Session Revocation RPC
+    runTest("T12: user_sessions RLS isolates devices, MFA tables deny clients, and revoke_user_sessions revokes globally", () => {
+      psql(`
+        INSERT INTO public.user_sessions (id, user_id, device_label, expires_at) VALUES
+          ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0001', '33333333-3333-3333-3333-333333330001', 'Phone A', now() + interval '14 days'),
+          ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0002', '33333333-3333-3333-3333-333333330001', 'Laptop B', now() + interval '14 days'),
+          ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0003', '33333333-3333-3333-3333-333333330002', 'Other User', now() + interval '14 days');
+      `);
+
+      const ownerSess = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        SELECT count(*) FROM public.user_sessions;
+        COMMIT;
+      `);
+      if (Number(ownerSess.stdout.trim()) !== 2) throw new Error("Owner should see only own 2 sessions, got " + ownerSess.stdout);
+
+      const mfaDenied = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '33333333-3333-3333-3333-333333330001';
+        SELECT count(*) FROM public.user_mfa_factors;
+        COMMIT;
+      `);
+      if (mfaDenied.status === 0) throw new Error("Authenticated user should be denied direct access to user_mfa_factors!");
+
+      const revCount = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.revoke_user_sessions('33333333-3333-3333-3333-333333330001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaa0001', 'logout_others');
+        COMMIT;
+      `);
+      if (Number(revCount.stdout.trim()) !== 1) throw new Error("Expected 1 other session revoked, got " + revCount.stdout);
+
+      const revAll = psql(`
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        SELECT public.revoke_user_sessions('33333333-3333-3333-3333-333333330001', NULL, 'password_reset');
+        COMMIT;
+      `);
+      if (Number(revAll.stdout.trim()) !== 1) throw new Error("Expected remaining 1 session revoked, got " + revAll.stdout);
+      return "Owner=2/3 sessions; user_mfa_factors denied to clients; selective & global revocation verified";
     });
   });
 

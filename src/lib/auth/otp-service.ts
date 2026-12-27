@@ -51,11 +51,13 @@ export { normalizeIndianPhone, validateIndianMobile, normalizePhoneNumber };
 export const CURRENT_TERMS_VERSION = "2026.1";
 export const CURRENT_PRIVACY_VERSION = "2026.1";
 
+export type OtpIntent = "registration" | "login" | "password_reset" | "reauth";
+
 export interface SendOtpRequest {
   phone: string;
   role?: string;
   fullName?: string;
-  intent?: "registration" | "login";
+  intent?: OtpIntent;
   termsAccepted?: boolean;
   privacyAccepted?: boolean;
   termsVersion?: string;
@@ -83,7 +85,7 @@ export interface VerifyOtpRequest {
   otp: string;
   role?: string;
   fullName?: string;
-  intent?: "registration" | "login";
+  intent?: OtpIntent;
   deferAccountCreation?: boolean;
   termsAccepted?: boolean;
   privacyAccepted?: boolean;
@@ -127,7 +129,7 @@ interface MemoryOtpRecord {
   plainOtp?: string;
   role: string;
   fullName?: string;
-  intent?: "registration" | "login";
+  intent?: OtpIntent;
   attempts: number;
   maxAttempts: number;
   expiresAt: number;
@@ -208,6 +210,7 @@ export function hashOtpCode(otp: string): string {
  * Strictly fails closed if cryptographic key material is missing.
  */
 export function signSessionToken(payload: {
+  sid?: string;
   userId?: string;
   phone?: string | null;
   email?: string | null;
@@ -217,12 +220,14 @@ export function signSessionToken(payload: {
   phoneVerified?: boolean;
   phoneVerificationStatus?: string;
   accountStatus?: string;
+  mfaVerified?: boolean;
   exp?: number;
 }): string {
   const secret = getRateLimitHmacSecret();
   const userId = payload.userId || `usr-${Date.now()}`;
-  const exp = payload.exp ?? Math.floor(Date.now() / 1000) + 14 * 24 * 60 * 60; // 14 days
-  const data = JSON.stringify({ ...payload, userId, exp });
+  const iat = Math.floor(Date.now() / 1000);
+  const exp = payload.exp ?? iat + 14 * 24 * 60 * 60; // 14 days
+  const data = JSON.stringify({ ...payload, userId, iat, exp });
   const encoded = Buffer.from(data, "utf8").toString("base64url");
   const signature = crypto.createHmac("sha256", secret).update(encoded).digest("base64url");
   return `${encoded}.${signature}`;
@@ -233,6 +238,7 @@ export function signSessionToken(payload: {
  * Strictly fails closed if cryptographic key material is missing.
  */
 export function verifySessionToken(token: string): {
+  sid?: string;
   userId: string;
   phone: string | null;
   email?: string | null;
@@ -242,6 +248,8 @@ export function verifySessionToken(token: string): {
   phoneVerified?: boolean;
   phoneVerificationStatus?: string;
   accountStatus?: string;
+  mfaVerified?: boolean;
+  iat?: number;
 } | null {
   try {
     const parts = token.split(".");
@@ -287,6 +295,7 @@ export function verifySessionToken(token: string): {
     }
 
     return {
+      sid: typeof json.sid === "string" ? json.sid : undefined,
       userId: json.userId,
       phone: json.phone || null,
       email: json.email || null,
@@ -296,6 +305,8 @@ export function verifySessionToken(token: string): {
       phoneVerified: json.phoneVerified,
       phoneVerificationStatus: json.phoneVerificationStatus,
       accountStatus: json.accountStatus,
+      mfaVerified: Boolean(json.mfaVerified),
+      iat: typeof json.iat === "number" ? json.iat : undefined,
     };
   } catch {
     return null;
@@ -305,11 +316,13 @@ export function verifySessionToken(token: string): {
 const consumedProofJtis = new Map<string, number>();
 
 /**
- * Signs a short-lived single-use proof token confirming OTP verification for a phone number.
+ * Signs a short-lived single-use proof token confirming OTP verification for a phone number,
+ * bound strictly to the intended purpose (`intent`) and optional authorized registration role.
  */
 export function signPhoneVerificationProof(params: {
   phone: string;
-  intent: "registration" | "login";
+  intent: OtpIntent;
+  authorizedRole?: AppRole;
   verificationMethod: string;
   phoneVerified: boolean;
   phoneVerificationStatus?: string;
@@ -319,12 +332,13 @@ export function signPhoneVerificationProof(params: {
     jti: crypto.randomUUID(),
     phone: params.phone,
     intent: params.intent,
+    authorizedRole: params.authorizedRole,
     verificationMethod: params.verificationMethod,
     phoneVerified: params.phoneVerified,
     phoneVerificationStatus:
       params.phoneVerificationStatus ||
       (params.verificationMethod === "sandbox" ? "sandbox_verified" : "sms_verified"),
-    exp: Math.floor(Date.now() / 1000) + 15 * 60, // 15-minute registration completion window
+    exp: Math.floor(Date.now() / 1000) + 15 * 60, // 15-minute completion window
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const signature = crypto
@@ -334,14 +348,23 @@ export function signPhoneVerificationProof(params: {
   return `${encoded}.${signature}`;
 }
 
+export interface ProofConsumeOptions {
+  expectedIntent?: OtpIntent;
+  expectedRole?: AppRole;
+}
+
 /**
  * Verifies and atomically consumes a single-use phone verification proof token.
+ * Enforces phone binding, purpose/intent binding, and optional role-context binding.
  */
 export function consumePhoneVerificationProof(
   token: string,
-  expectedPhone: string
+  expectedPhone: string,
+  options?: ProofConsumeOptions
 ): {
   valid: boolean;
+  intent?: OtpIntent;
+  authorizedRole?: AppRole;
   verificationMethod?: string;
   phoneVerified?: boolean;
   phoneVerificationStatus?: string;
@@ -367,7 +390,8 @@ export function consumePhoneVerificationProof(
     const decoded = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as {
       jti?: string;
       phone?: string;
-      intent?: string;
+      intent?: OtpIntent;
+      authorizedRole?: AppRole;
       verificationMethod?: string;
       phoneVerified?: boolean;
       phoneVerificationStatus?: string;
@@ -380,6 +404,18 @@ export function consumePhoneVerificationProof(
     }
     if (decoded.phone !== expectedPhone) {
       return { valid: false, error: "Phone verification does not match submitted mobile number." };
+    }
+    if (options?.expectedIntent && decoded.intent !== options.expectedIntent) {
+      return {
+        valid: false,
+        error: "Phone verification code was issued for a different action. Please verify again.",
+      };
+    }
+    if (options?.expectedRole && decoded.authorizedRole && decoded.authorizedRole !== options.expectedRole) {
+      return {
+        valid: false,
+        error: "Phone verification does not match the selected account role. Please verify again.",
+      };
     }
     if (!decoded.jti) {
       return { valid: false, error: "Invalid verification token identifier." };
@@ -399,6 +435,8 @@ export function consumePhoneVerificationProof(
 
     return {
       valid: true,
+      intent: decoded.intent,
+      authorizedRole: decoded.authorizedRole,
       verificationMethod: decoded.verificationMethod || "sms",
       phoneVerified: Boolean(decoded.phoneVerified),
       phoneVerificationStatus:
@@ -417,16 +455,19 @@ export function consumePhoneVerificationProof(
  */
 export async function consumePhoneVerificationProofAsync(
   token: string,
-  expectedPhone: string
+  expectedPhone: string,
+  options?: ProofConsumeOptions
 ): Promise<{
   valid: boolean;
+  intent?: OtpIntent;
+  authorizedRole?: AppRole;
   verificationMethod?: string;
   phoneVerified?: boolean;
   phoneVerificationStatus?: string;
   error?: string;
 }> {
-  // First run cryptographic signature, expiry, phone binding, and local replay checks
-  const syncResult = consumePhoneVerificationProof(token, expectedPhone);
+  // First run cryptographic signature, expiry, phone/intent/role binding, and local replay checks
+  const syncResult = consumePhoneVerificationProof(token, expectedPhone, options);
   if (!syncResult.valid) {
     return syncResult;
   }
@@ -727,14 +768,18 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
   );
 
   // Account Existence Check:
-  // When logging in, the account must exist. When registering, account must not exist.
+  // When logging in, resetting password, or reauthenticating, the account must exist and be active.
+  // When registering, account must not exist.
   const intent = req.intent;
+  const requiresExistingAccount =
+    intent === "login" || intent === "password_reset" || intent === "reauth";
+
   if (intent && isConfigured.supabase) {
     try {
       const adminClient = createAdminClient();
       const { data: existingProfile, error: queryErr } = await adminClient
         .from("profiles")
-        .select("id")
+        .select("id, account_status")
         .in("phone", phoneVariants)
         .limit(1)
         .maybeSingle();
@@ -751,12 +796,26 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         }
         // In local dev / isolated demo mode when remote Supabase is unreachable, check isolated local demo accounts
         const demoProfile = localDemoStore.findAccountByPhone(formatted) || memoryProfileStore.get(formatted);
-        if (intent === "login" && !demoProfile) {
+        if (requiresExistingAccount && !demoProfile) {
           return {
             success: false,
             code: "ACCOUNT_NOT_FOUND",
             message: "No account found with this mobile number. Please register first.",
             statusCode: 404,
+          };
+        }
+        if (
+          requiresExistingAccount &&
+          demoProfile &&
+          "account_status" in demoProfile &&
+          demoProfile.account_status &&
+          demoProfile.account_status !== "active"
+        ) {
+          return {
+            success: false,
+            code: "ACCOUNT_INACTIVE" as AuthErrorCode,
+            message: "This account is suspended or inactive. Contact support for assistance.",
+            statusCode: 403,
           };
         }
         if (intent === "registration" && demoProfile) {
@@ -771,12 +830,26 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
         const foundProfile =
           existingProfile ||
           (isDemoPersistenceAllowed() ? localDemoStore.findAccountByPhone(formatted) || memoryProfileStore.get(formatted) : null);
-        if (intent === "login" && !foundProfile) {
+        if (requiresExistingAccount && !foundProfile) {
           return {
             success: false,
             code: "ACCOUNT_NOT_FOUND",
             message: "No account found with this mobile number. Please register first.",
             statusCode: 404,
+          };
+        }
+        if (
+          requiresExistingAccount &&
+          foundProfile &&
+          "account_status" in foundProfile &&
+          foundProfile.account_status &&
+          foundProfile.account_status !== "active"
+        ) {
+          return {
+            success: false,
+            code: "ACCOUNT_INACTIVE" as AuthErrorCode,
+            message: "This account is suspended or inactive. Contact support for assistance.",
+            statusCode: 403,
           };
         }
         if (intent === "registration" && foundProfile) {
@@ -801,13 +874,29 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
     }
   } else if (intent) {
     // Offline / dev / test harness without Supabase
-    const memProfile = memoryProfileStore.get(formatted);
-    if (intent === "login" && !memProfile) {
+    const memProfile =
+      (isDemoPersistenceAllowed() ? localDemoStore.findAccountByPhone(formatted) : null) ||
+      memoryProfileStore.get(formatted);
+    if (requiresExistingAccount && !memProfile) {
       return {
         success: false,
         code: "ACCOUNT_NOT_FOUND",
         message: "No account found with this mobile number. Please register first.",
         statusCode: 404,
+      };
+    }
+    if (
+      requiresExistingAccount &&
+      memProfile &&
+      "account_status" in memProfile &&
+      memProfile.account_status &&
+      memProfile.account_status !== "active"
+    ) {
+      return {
+        success: false,
+        code: "ACCOUNT_INACTIVE" as AuthErrorCode,
+        message: "This account is suspended or inactive. Contact support for assistance.",
+        statusCode: 403,
       };
     }
     if (intent === "registration" && memProfile) {
@@ -897,9 +986,9 @@ export async function sendOtp(req: SendOtpRequest): Promise<SendOtpResponse> {
       phoneHash: phoneHashed,
       otpHash: otpHashed,
       plainOtp: isSandbox ? otpCode : undefined,
-      role: req.role || "worker",
+      role: req.role === "admin" ? "worker" : (req.role || "worker"),
       fullName: req.fullName?.trim(),
-      intent: (intent as "registration" | "login") || "login",
+      intent: (intent as OtpIntent) || "login",
       attempts: 0,
       maxAttempts: 5,
       expiresAt: expiresAt.getTime(),
@@ -1007,9 +1096,18 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
   const phoneHashed = hashRateLimitKey("phone:identity", formatted);
   const otpHashed = hashOtpCode(req.otp);
   let verified = false;
-  const validRoles: AppRole[] = ["worker", "vendor", "contractor", "customer", "admin", "institution"];
+  // Strictly forbid privileged 'admin' role self-assignment through OTP verification
+  const publicSelfAssignableRoles: AppRole[] = ["worker", "vendor", "contractor", "customer", "institution"];
+  if (req.role === "admin") {
+    return {
+      success: false,
+      code: "UNAUTHORIZED_ROLE" as AuthErrorCode,
+      message: "Privileged administrative roles cannot be self-assigned.",
+      statusCode: 403,
+    };
+  }
   let resolvedRole: AppRole =
-    req.role && validRoles.includes(req.role as AppRole)
+    req.role && publicSelfAssignableRoles.includes(req.role as AppRole)
       ? (req.role as AppRole)
       : "worker";
   let resolvedName = req.fullName?.trim() || "Verified User";
@@ -1240,12 +1338,23 @@ export async function verifyOtp(req: VerifyOtpRequest): Promise<VerifyOtpRespons
   const verificationMethod = isSandbox ? "sandbox" : "sms";
   const phoneVerified = !isSandbox;
 
-  // If caller requested a single-use verification proof for unified registration,
-  // return immediately BEFORE creating any auth user or profile row.
-  if (req.deferAccountCreation && intent === "registration") {
+  // For deferred registration, password_reset, or reauth intents,
+  // issue a purpose-bound (& role-bound when role is explicitly provided) single-use verification proof
+  if (
+    (req.deferAccountCreation && intent === "registration") ||
+    intent === "password_reset" ||
+    intent === "reauth"
+  ) {
+    const explicitAuthorizedRole =
+      intent === "registration" &&
+      req.role &&
+      publicSelfAssignableRoles.includes(req.role as AppRole)
+        ? (req.role as AppRole)
+        : undefined;
     const verificationProof = signPhoneVerificationProof({
       phone: formatted,
-      intent: "registration",
+      intent,
+      authorizedRole: explicitAuthorizedRole,
       verificationMethod,
       phoneVerified,
       phoneVerificationStatus,

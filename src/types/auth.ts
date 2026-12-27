@@ -10,13 +10,19 @@ export type UserRole =
 
 export interface UserProfile {
   id: string;
+  sessionId?: string | null;
   phone?: string;
-  email?: string;
+  email?: string | null;
+  emailVerified?: boolean;
   fullName: string;
   role: UserRole;
   avatarUrl?: string;
   isPhoneVerified: boolean;
+  phoneVerificationStatus?: string;
   isDigiLockerVerified: boolean;
+  mfaEnabled?: boolean;
+  mfaVerified?: boolean;
+  accountStatus?: string;
   slug?: string;
   trade?: string;
   registryId?: string;
