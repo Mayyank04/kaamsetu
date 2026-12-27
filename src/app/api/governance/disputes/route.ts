@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await query.order("created_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to load governance disputes.");
     }
 
     return NextResponse.json({
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (updateErr) {
-        return NextResponse.json({ error: updateErr.message }, { status: 500 });
+        throw new Error("Failed to transition dispute stage.");
       }
 
       return NextResponse.json({
@@ -136,7 +136,13 @@ export async function POST(req: NextRequest) {
     }
 
     // Default: File new dispute
-    const targetWorkerId = body.workerProfileId || body.workerId;
+    const targetWorkerId =
+      user.role === "worker"
+        ? body.workerProfileId || body.workerId || user.workerProfileId || ""
+        : body.workerProfileId || body.workerId || "";
+    if (!targetWorkerId) {
+      return NextResponse.json({ error: "workerProfileId is required" }, { status: 400 });
+    }
     if (user.role === "worker") {
       await requireOwnedWorkerProfile(targetWorkerId);
     } else if (user.role !== "admin") {
@@ -170,7 +176,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (insertErr) {
-      return NextResponse.json({ error: insertErr.message }, { status: 500 });
+      throw new Error("Failed to file governance dispute.");
     }
 
     return NextResponse.json(

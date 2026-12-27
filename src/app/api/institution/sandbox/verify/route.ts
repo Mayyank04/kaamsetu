@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { AuthError } from "@/lib/auth/server";
+import { handleApiError, createSuccessResponse, ValidationError } from "@/lib/error/handler";
 import {
   verifyInstitutionalCredentialByIdentifier,
   validatePartnerApiKey,
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
       const token = authHeader.replace("Bearer ", "").trim();
       const authResult = await validatePartnerApiKey(token);
       if (!authResult.isValid) {
-        return handleApiError(new Error(`Unauthorized: ${authResult.reason}`));
+        throw new AuthError("Unauthorized: Invalid or expired partner API key.", 401);
       }
       partnerInfo = {
         keyName: authResult.keyRecord?.key_name,
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     const identifier = body.credentialIdentifier || body.identifier;
 
     if (!identifier) {
-      return handleApiError(new Error("credentialIdentifier is required"));
+      throw new ValidationError("credentialIdentifier is required.");
     }
 
     const verification = await verifyInstitutionalCredentialByIdentifier(identifier);
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
       protocolVersion: "2.0",
       timestamp: new Date().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
   try {
     const identifier = req.nextUrl.searchParams.get("identifier");
     if (!identifier) {
-      return handleApiError(new Error("Query parameter 'identifier' is required"));
+      throw new ValidationError("Query parameter 'identifier' is required.");
     }
 
     const verification = await verifyInstitutionalCredentialByIdentifier(identifier);
@@ -57,7 +58,7 @@ export async function GET(req: NextRequest) {
       protocolVersion: "2.0",
       timestamp: new Date().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }

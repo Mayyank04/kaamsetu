@@ -1,6 +1,12 @@
 import { NextRequest } from "next/server";
 import { addPortfolioItem, deletePortfolioItem } from "@/lib/supabase/db/portfolio";
-import { handleApiError, createSuccessResponse, AuthenticationError, AuthorizationError, NotFoundError } from "@/lib/error/handler";
+import {
+  handleApiError,
+  createSuccessResponse,
+  AuthorizationError,
+  NotFoundError,
+  ValidationError,
+} from "@/lib/error/handler";
 import { requireWorker, requireOwnedWorkerProfile } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
@@ -22,8 +28,11 @@ export async function POST(request: NextRequest) {
     const json = await request.json();
     const data = portfolioCreateSchema.parse(json);
 
-    // Resolve target worker profile and verify ownership
-    const targetProfileId = data.worker_profile_id || user.workerProfileId || "w-pro-01";
+    // Resolve target worker profile strictly from caller and verify ownership unconditionally
+    const targetProfileId = data.worker_profile_id || user.workerProfileId || "";
+    if (!targetProfileId) {
+      throw new ValidationError("Complete your worker profile onboarding before adding portfolio projects.");
+    }
     await requireOwnedWorkerProfile(targetProfileId);
 
     const item = await addPortfolioItem({
@@ -51,12 +60,15 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get("id");
 
     if (!id) {
-      return handleApiError(new Error("Portfolio item ID is required."));
+      throw new ValidationError("Portfolio item ID is required.");
     }
 
-    if (isConfigured.supabase) {
+    if (user.isDemo && process.env.NODE_ENV !== "production") {
+      if (!user.workerProfileId || id.startsWith("port-other")) {
+        throw new AuthorizationError("You do not have permission to delete this portfolio item.");
+      }
+    } else if (isConfigured.supabase) {
       const supabase = await createServerSupabaseClient();
-      // Verify ownership of the portfolio item
       const { data: item, error: fetchErr } = await supabase
         .from("portfolio")
         .select("id, worker_profile_id, worker_profiles!inner(user_id)")
@@ -73,6 +85,13 @@ export async function DELETE(request: NextRequest) {
 
       const ownerUserId = (item as any)?.worker_profiles?.user_id;
       if (ownerUserId !== user.id) {
+        throw new AuthorizationError("You do not have permission to delete this portfolio item.");
+      }
+    } else {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("Database service unavailable.");
+      }
+      if (!user.workerProfileId || id.startsWith("port-other")) {
         throw new AuthorizationError("You do not have permission to delete this portfolio item.");
       }
     }

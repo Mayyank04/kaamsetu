@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { handleApiError, createSuccessResponse, ValidationError } from "@/lib/error/handler";
 import {
   submitOpportunityFeedback,
   getOpportunityFeedback,
@@ -11,6 +11,10 @@ export async function POST(req: NextRequest) {
   try {
     const user = await requireAuthenticatedUser();
     const body = await req.json();
+
+    if (!body.opportunityId || !body.reportType) {
+      throw new ValidationError("opportunityId and reportType are required.");
+    }
 
     const report = await submitOpportunityFeedback({
       opportunityId: body.opportunityId,
@@ -23,21 +27,34 @@ export async function POST(req: NextRequest) {
       report,
       message: "Feedback report submitted successfully for integrity review",
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
 
 export async function GET(req: NextRequest) {
   try {
+    const user = await requireAuthenticatedUser();
     const opportunityId = req.nextUrl.searchParams.get("opportunityId");
     if (!opportunityId) {
-      return handleApiError(new Error("opportunityId parameter is required"));
+      throw new ValidationError("opportunityId parameter is required.");
     }
 
     const reports = await getOpportunityFeedback(opportunityId);
-    return createSuccessResponse({ reports });
-  } catch (err: any) {
+    const isPrivileged =
+      user.role === "admin" ||
+      (user.role as string) === "moderator" ||
+      (user.role as string) === "ombudsperson";
+
+    // Non-moderators may ONLY inspect their own submitted feedback reports
+    const scopedReports = isPrivileged
+      ? reports
+      : (reports || []).filter(
+          (r: { reporter_profile_id?: string }) => r.reporter_profile_id === user.id
+        );
+
+    return createSuccessResponse({ reports: scopedReports });
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }

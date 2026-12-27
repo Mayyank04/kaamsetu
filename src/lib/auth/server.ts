@@ -34,8 +34,34 @@ export interface AuthenticatedUser {
 
 export class AuthError extends AppError {
   constructor(message: string, statusCode: number = 401) {
-    super(message, statusCode, statusCode === 403 ? "FORBIDDEN" : "UNAUTHENTICATED");
+    const code =
+      statusCode === 403
+        ? "FORBIDDEN"
+        : statusCode === 404
+          ? "NOT_FOUND"
+          : "UNAUTHENTICATED";
+    super(message, statusCode, code);
     this.name = "AuthError";
+  }
+}
+
+/**
+ * Returns the canonical portal home route for an authenticated role.
+ */
+export function getDashboardPathForRole(role: AppRole | string | undefined): string {
+  switch (role) {
+    case "contractor":
+      return "/contractor/dashboard";
+    case "institution":
+      return "/institution/dashboard";
+    case "vendor":
+      return "/vendor/dashboard";
+    case "customer":
+      return "/customer/bookings";
+    case "admin":
+    case "worker":
+    default:
+      return "/dashboard";
   }
 }
 
@@ -111,12 +137,8 @@ export async function getAuthenticatedSession(): Promise<{
         return { user: null, isDemo: false };
       }
 
-      // Safe role adaptation for database enum compatibility
-      const metaActualRole = authUser.user_metadata?.actual_role as AppRole | undefined;
-      const verifiedRole: AppRole =
-        profile.role === "worker" && metaActualRole === "vendor"
-          ? "vendor"
-          : (profile.role as AppRole);
+      // Authoritative role strictly from public.profiles.role — NEVER user-editable user_metadata
+      const verifiedRole: AppRole = profile.role as AppRole;
 
       // Query role-specific associated entity IDs
       let workerProfileId: string | null = null;
@@ -223,18 +245,29 @@ export async function getAuthenticatedSession(): Promise<{
         if (isConfigured.supabase) {
           try {
             const adminClient = createAdminClient();
-            const { data: profile } = await adminClient
+            const { data: profile, error: profileErr } = await adminClient
               .from("profiles")
               .select("id, role, full_name, phone, email, email_verified, avatar_url, account_status, phone_verification_status, mfa_enabled")
               .eq("id", verified.userId)
               .maybeSingle();
 
+            if (!profileErr && !profile && !isDemoPersistenceAllowed()) {
+              console.warn(`[AUTH_FAIL_CLOSED] Signed session user ${verified.userId} has no public.profiles record.`);
+              return { user: null, isDemo: false };
+            }
+
             if (profile) {
               if (profile.account_status && profile.account_status !== "active") {
                 return { user: null, isDemo: false };
               }
+              const validRoles: AppRole[] = ["worker", "customer", "contractor", "admin", "institution", "vendor"];
               const dbRole = profile.role as AppRole;
-              verifiedRole = dbRole === "worker" && verified.role === "vendor" ? "vendor" : dbRole;
+              if (!dbRole || !validRoles.includes(dbRole)) {
+                console.warn(`[AUTH_FAIL_CLOSED] Signed session user ${verified.userId} has invalid DB role: ${profile.role}`);
+                return { user: null, isDemo: false };
+              }
+              // Authoritative role strictly from public.profiles.role (never overridden by token claim)
+              verifiedRole = dbRole;
               fullName = profile.full_name || fullName;
               phone = profile.phone || phone;
               email = profile.email || email;
@@ -454,6 +487,75 @@ export async function requireAdmin(): Promise<AuthenticatedUser> {
 export const requireAdministrator = requireAdmin;
 
 /**
+ * Enforces that the authenticated institution owns the target institutionId.
+ * Strictly fails closed (403) if institutionId is missing or caller has no owned institution.
+ */
+export async function requireOwnedInstitution(institutionId: string): Promise<AuthenticatedUser> {
+  const user = await requireInstitution();
+  if (user.role === "admin") {
+    return user;
+  }
+
+  if (!institutionId || !institutionId.trim()) {
+    throw new AuthError("Forbidden: Institution scope is required.", 403);
+  }
+
+  if (user.isDemo && process.env.NODE_ENV !== "production") {
+    if (!user.institutionId || user.institutionId !== institutionId) {
+      throw new AuthError("Forbidden: You do not own or manage this institution.", 403);
+    }
+    return user;
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data: institution, error } = await supabase
+    .from("institutions")
+    .select("id, user_id")
+    .eq("id", institutionId)
+    .maybeSingle();
+
+  if (error || !institution || institution.user_id !== user.id) {
+    throw new AuthError("Forbidden: You do not own or manage this institution.", 403);
+  }
+
+  return user;
+}
+
+/**
+ * Enforces that the authenticated vendor owns the target vendorId.
+ */
+export async function requireOwnedVendor(vendorId: string): Promise<AuthenticatedUser> {
+  const user = await requireVendor();
+  if (user.role === "admin") {
+    return user;
+  }
+
+  if (!vendorId || !vendorId.trim()) {
+    throw new AuthError("Forbidden: Vendor scope is required.", 403);
+  }
+
+  if (user.isDemo && process.env.NODE_ENV !== "production") {
+    if (!user.vendorId || user.vendorId !== vendorId) {
+      throw new AuthError("Forbidden: You do not own or manage this vendor account.", 403);
+    }
+    return user;
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data: vendor, error } = await supabase
+    .from("vendors")
+    .select("id, user_id")
+    .eq("id", vendorId)
+    .maybeSingle();
+
+  if (error || !vendor || vendor.user_id !== user.id) {
+    throw new AuthError("Forbidden: You do not own or manage this vendor account.", 403);
+  }
+
+  return user;
+}
+
+/**
  * Enforces that the authenticated institution owns the target cohort.
  */
 export async function requireInstitutionCohortOwnership(cohortId: string): Promise<AuthenticatedUser> {
@@ -462,8 +564,18 @@ export async function requireInstitutionCohortOwnership(cohortId: string): Promi
     return user;
   }
 
-  if (user.isDemo) {
-    if (user.institutionId && cohortId.startsWith("cohort-other")) {
+  if (!cohortId || !cohortId.trim()) {
+    throw new AuthError("Forbidden: Cohort identifier is required.", 403);
+  }
+
+  if (user.isDemo && process.env.NODE_ENV !== "production") {
+    if (!user.institutionId) {
+      throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
+    }
+    if (
+      cohortId.startsWith("cohort-other") ||
+      (cohortId.startsWith("cohort-inst-") && !cohortId.startsWith(`cohort-${user.institutionId}`))
+    ) {
       throw new AuthError("Forbidden: You do not own or have access to this institutional cohort.", 403);
     }
     return user;
@@ -502,8 +614,12 @@ export async function requireOwnedContractorOrg(contractorOrgId: string): Promis
     return user;
   }
 
-  if (user.isDemo) {
-    if (user.contractorOrgId && user.contractorOrgId !== contractorOrgId) {
+  if (!contractorOrgId || !contractorOrgId.trim()) {
+    throw new AuthError("Forbidden: Contractor organization scope is required.", 403);
+  }
+
+  if (user.isDemo && process.env.NODE_ENV !== "production") {
+    if (!user.contractorOrgId || user.contractorOrgId !== contractorOrgId) {
       throw new AuthError("Forbidden: You do not own or manage this contractor organization.", 403);
     }
     return user;
@@ -529,9 +645,13 @@ export async function requireOwnedContractorOrg(contractorOrgId: string): Promis
 export async function requireOwnedWorkerProfile(workerProfileId: string): Promise<AuthenticatedUser> {
   const user = await requireWorker();
 
-  // In demo mode with demo persona, check demo ownership
-  if (user.isDemo) {
-    if (user.workerProfileId && user.workerProfileId !== workerProfileId) {
+  if (!workerProfileId || !workerProfileId.trim()) {
+    throw new AuthError("Forbidden: Worker profile scope is required.", 403);
+  }
+
+  // In non-production demo mode, strictly match against caller's own workerProfileId (never allow null bypass)
+  if (user.isDemo && process.env.NODE_ENV !== "production") {
+    if (!user.workerProfileId || user.workerProfileId !== workerProfileId) {
       throw new AuthError("Forbidden: You do not own this worker profile.", 403);
     }
     return user;
@@ -563,6 +683,7 @@ export async function requirePermission(permission: "manage_payouts" | "moderate
     customer: [],
     contractor: ["manage_payouts"],
     institution: ["export_governance"],
+    vendor: [],
   };
 
   const allowed = rolePermissions[user.role] || [];
@@ -582,7 +703,19 @@ export async function requireResourceOwnership(
   ownerColumn: "user_id" | "worker_profile_id" = "user_id"
 ): Promise<AuthenticatedUser> {
   const user = await requireAuthenticatedUser();
-  if (user.isDemo || user.role === "admin") {
+  if (user.role === "admin") {
+    return user;
+  }
+
+  if (!resourceId || !resourceId.trim()) {
+    throw new AuthError("Resource not found or inaccessible.", 404);
+  }
+
+  if (user.isDemo && process.env.NODE_ENV !== "production") {
+    const expectedVal = ownerColumn === "user_id" ? user.id : user.workerProfileId;
+    if (!expectedVal || resourceId !== expectedVal) {
+      throw new AuthError("Forbidden: You do not own this resource.", 403);
+    }
     return user;
   }
 
@@ -600,7 +733,7 @@ export async function requireResourceOwnership(
   const ownerVal = (data as any)[ownerColumn];
   const expectedVal = ownerColumn === "user_id" ? user.id : user.workerProfileId;
 
-  if (ownerVal !== expectedVal) {
+  if (!expectedVal || ownerVal !== expectedVal) {
     throw new AuthError("Forbidden: You do not own this resource.", 403);
   }
 

@@ -69,6 +69,8 @@ export interface BecknResponse {
 
 export interface OndcValidationResult {
   isValid: boolean;
+  cryptographicallyVerified?: boolean;
+  keyId?: string;
   errorCode?: string;
   errorMessage?: string;
   payloadHash?: string;
@@ -126,35 +128,56 @@ export class OndcAdapter {
       };
     }
 
-    // 4. In mock/sandbox mode without trusted public key, verify valid signature encoding
-    if (!trustedPublicKey) {
-      // Sandbox validation: ensure signature is valid hex or base64
+    // 4. Resolve trusted public key from explicit argument or environment registry
+    const resolvedKey =
+      trustedPublicKey || this.resolveConfiguredPublicKey(params.keyId);
+
+    if (!resolvedKey) {
+      // Production MUST ALWAYS fail closed when no registered ONDC Ed25519 key is configured
+      if (process.env.NODE_ENV === "production") {
+        return {
+          isValid: false,
+          cryptographicallyVerified: false,
+          keyId: params.keyId,
+          errorCode: "10006",
+          errorMessage:
+            "ONDC cryptographic verification key is not configured for production.",
+        };
+      }
+
+      // Non-production format check ONLY (never marks cryptographicallyVerified=true)
       const isHexOrB64 = /^[0-9a-fA-F]{64,}$|^[A-Za-z0-9+/=]{44,}$/.test(params.signature);
       if (!isHexOrB64) {
         return {
           isValid: false,
+          cryptographicallyVerified: false,
+          keyId: params.keyId,
           errorCode: "10004",
           errorMessage: "Cryptographic signature format invalid.",
         };
       }
       return {
         isValid: true,
+        cryptographicallyVerified: false,
+        keyId: params.keyId,
         payloadHash: this.computePayloadHash(requestBody),
       };
     }
 
-    // 5. Ed25519 / HMAC cryptographic verification
+    // 5. Ed25519 cryptographic verification against trusted public key
     try {
       const digest = crypto.createHash("blake2b512").update(requestBody).digest();
       const verified = crypto.verify(
         null,
         digest,
-        crypto.createPublicKey(trustedPublicKey),
+        crypto.createPublicKey(resolvedKey),
         Buffer.from(params.signature, "base64")
       );
       if (!verified) {
         return {
           isValid: false,
+          cryptographicallyVerified: false,
+          keyId: params.keyId,
           errorCode: "10005",
           errorMessage: "Digital signature verification failed against registered network key.",
         };
@@ -162,6 +185,8 @@ export class OndcAdapter {
     } catch {
       return {
         isValid: false,
+        cryptographicallyVerified: false,
+        keyId: params.keyId,
         errorCode: "10005",
         errorMessage: "Cryptographic verification threw error.",
       };
@@ -169,8 +194,29 @@ export class OndcAdapter {
 
     return {
       isValid: true,
+      cryptographicallyVerified: true,
+      keyId: params.keyId,
       payloadHash: this.computePayloadHash(requestBody),
     };
+  }
+
+  /**
+   * Resolves a registered ONDC Ed25519 PEM public key from environment configuration.
+   */
+  public static resolveConfiguredPublicKey(keyId?: string): string | undefined {
+    const rawMap = process.env.ONDC_TRUSTED_PUBLIC_KEYS;
+    if (rawMap && keyId) {
+      try {
+        const parsed = JSON.parse(rawMap) as Record<string, string>;
+        if (parsed && typeof parsed[keyId] === "string" && parsed[keyId].trim()) {
+          return parsed[keyId].trim();
+        }
+      } catch {
+        // Ignore malformed JSON map and fall through to single-key fallback
+      }
+    }
+    const singleKey = process.env.ONDC_TRUSTED_PUBLIC_KEY?.trim();
+    return singleKey || undefined;
   }
 
   /**

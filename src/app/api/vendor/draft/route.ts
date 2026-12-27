@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedSession } from "@/lib/auth/server";
+import { requireVendor } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { handleApiError } from "@/lib/error/handler";
 import { isConfigured } from "@/lib/env";
 
 export async function GET() {
   try {
-    const { user } = await getAuthenticatedSession();
-    if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const user = await requireVendor();
 
     if (!isConfigured.supabase) {
       return NextResponse.json({ success: true, draft: null });
@@ -26,17 +24,14 @@ export async function GET() {
     }
 
     return NextResponse.json({ success: true, draft: draft || null });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    return handleApiError(err);
   }
 }
 
 export async function POST(req: Request) {
   try {
-    const { user } = await getAuthenticatedSession();
-    if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const user = await requireVendor();
 
     const body = await req.json();
     const draftStep = body.draftStep || 1;
@@ -75,17 +70,14 @@ export async function POST(req: Request) {
       draftId: data?.id,
       draftStep,
     });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    return handleApiError(err);
   }
 }
 
 export async function DELETE() {
   try {
-    const { user } = await getAuthenticatedSession();
-    if (!user) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
-    }
+    const user = await requireVendor();
 
     if (isConfigured.supabase) {
       const supabase = await createServerSupabaseClient();
@@ -93,7 +85,7 @@ export async function DELETE() {
     }
 
     return NextResponse.json({ success: true, message: "Draft cleared successfully." });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    return handleApiError(err);
   }
 }

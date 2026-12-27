@@ -161,75 +161,101 @@ export async function POST(request: NextRequest) {
 
       if (!usedLocalDemoFallback) {
 
-      // Resolve email for authentication
-      let emailToAuth: string;
-      if (cleanIdentifier.includes("@")) {
-        const lowerEmail = cleanIdentifier.toLowerCase();
-        // Resolve phone-bound synthetic auth handle via profile lookup first (supports unverified optional email sign-in),
-        // falling back to direct email for legacy pre-Phase-53 accounts.
-        const { data: emailProfile } = await adminClient
-          .from("profiles")
-          .select("id")
-          .eq("email", lowerEmail)
-          .limit(1)
-          .maybeSingle();
-
-        if (emailProfile?.id) {
-          const { data: authUserLookup } = await adminClient.auth.admin.getUserById(emailProfile.id);
-          emailToAuth = authUserLookup?.user?.email || lowerEmail;
-        } else {
-          emailToAuth = lowerEmail;
-        }
-      } else {
-        // Resolve mobile number across E.164 and legacy 10-digit formats
-        const norm = normalizePhoneNumber(cleanIdentifier);
-        const indian = validateIndianMobile(cleanIdentifier);
-        const candidates = Array.from(
-          new Set(
-            [norm.valid ? norm.e164 : "", indian.valid ? indian.clean10 : "", cleanIdentifier].filter(
-              Boolean
-            )
-          )
-        );
-
-        let { data: phoneProfile, error: phoneLookupErr } = await adminClient
-          .from("profiles")
-          .select("id, email, phone, phone_e164")
-          .in("phone_e164", candidates)
-          .limit(1)
-          .maybeSingle();
-
-        if (!phoneProfile && !phoneLookupErr) {
-          const legacyLookup = await adminClient
+        // Resolve email for authentication
+        let emailToAuth: string;
+        if (cleanIdentifier.includes("@")) {
+          const lowerEmail = cleanIdentifier.toLowerCase();
+          // Resolve phone-bound synthetic auth handle via profile lookup first (supports unverified optional email sign-in),
+          // falling back to direct email for legacy pre-Phase-53 accounts.
+          const { data: emailProfile } = await adminClient
             .from("profiles")
-            .select("id, email, phone")
-            .in("phone", candidates)
+            .select("id")
+            .eq("email", lowerEmail)
             .limit(1)
             .maybeSingle();
-          phoneProfile = legacyLookup.data as typeof phoneProfile;
-          phoneLookupErr = legacyLookup.error;
-        }
 
-        if (phoneLookupErr || !phoneProfile) {
-          recordFailedLoginAttempt(cleanIdentifier, clientIp);
-          return NextResponse.json(
-            {
-              success: false,
-              code: "INVALID_CREDENTIALS",
-              message: "Invalid email, mobile number, or password.",
-              correlationId,
-            },
-            { status: 401 }
-          );
-        }
-
-        // Resolve canonical Supabase Auth email from auth.users (handles both synthetic phone handles and legacy accounts)
-        const { data: authUserLookup } = await adminClient.auth.admin.getUserById(phoneProfile.id);
-        if (authUserLookup?.user?.email) {
-          emailToAuth = authUserLookup.user.email;
-        } else if (phoneProfile.email) {
-          emailToAuth = phoneProfile.email.toLowerCase();
+          if (emailProfile?.id) {
+            const { data: authUserLookup } = await adminClient.auth.admin.getUserById(emailProfile.id);
+            emailToAuth = authUserLookup?.user?.email || lowerEmail;
+          } else {
+            emailToAuth = lowerEmail;
+          }
         } else {
+          // Resolve mobile number across E.164 and legacy 10-digit formats
+          const norm = normalizePhoneNumber(cleanIdentifier);
+          const indian = validateIndianMobile(cleanIdentifier);
+          const candidates = Array.from(
+            new Set(
+              [norm.valid ? norm.e164 : "", indian.valid ? indian.clean10 : "", cleanIdentifier].filter(
+                Boolean
+              )
+            )
+          );
+
+          let { data: phoneProfile, error: phoneLookupErr } = await adminClient
+            .from("profiles")
+            .select("id, email, phone, phone_e164")
+            .in("phone_e164", candidates)
+            .limit(1)
+            .maybeSingle();
+
+          if (!phoneProfile && !phoneLookupErr) {
+            const legacyLookup = await adminClient
+              .from("profiles")
+              .select("id, email, phone")
+              .in("phone", candidates)
+              .limit(1)
+              .maybeSingle();
+            phoneProfile = legacyLookup.data as typeof phoneProfile;
+            phoneLookupErr = legacyLookup.error;
+          }
+
+          if (phoneLookupErr || !phoneProfile) {
+            recordFailedLoginAttempt(cleanIdentifier, clientIp);
+            return NextResponse.json(
+              {
+                success: false,
+                code: "INVALID_CREDENTIALS",
+                message: "Invalid email, mobile number, or password.",
+                correlationId,
+              },
+              { status: 401 }
+            );
+          }
+
+          // Resolve canonical Supabase Auth email from auth.users (handles both synthetic phone handles and legacy accounts)
+          const { data: authUserLookup } = await adminClient.auth.admin.getUserById(phoneProfile.id);
+          if (authUserLookup?.user?.email) {
+            emailToAuth = authUserLookup.user.email;
+          } else if (phoneProfile.email) {
+            emailToAuth = phoneProfile.email.toLowerCase();
+          } else {
+            recordFailedLoginAttempt(cleanIdentifier, clientIp);
+            return NextResponse.json(
+              {
+                success: false,
+                code: "INVALID_CREDENTIALS",
+                message: "Invalid email, mobile number, or password.",
+                correlationId,
+              },
+              { status: 401 }
+            );
+          }
+        }
+
+        // Native Supabase Auth sign in using Anon client
+        const anonClient = createClient(
+          env.NEXT_PUBLIC_SUPABASE_URL || "",
+          env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
+          { auth: { autoRefreshToken: false, persistSession: false } }
+        );
+
+        const { data: authData, error: authErr } = await anonClient.auth.signInWithPassword({
+          email: emailToAuth,
+          password,
+        });
+
+        if (authErr || !authData?.user) {
           recordFailedLoginAttempt(cleanIdentifier, clientIp);
           return NextResponse.json(
             {
@@ -241,90 +267,75 @@ export async function POST(request: NextRequest) {
             { status: 401 }
           );
         }
-      }
 
-      // Native Supabase Auth sign in using Anon client
-      const anonClient = createClient(
-        env.NEXT_PUBLIC_SUPABASE_URL || "",
-        env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-        { auth: { autoRefreshToken: false, persistSession: false } }
-      );
+        authenticatedUserId = authData.user.id;
+        userEmail = authData.user.email || emailToAuth;
 
-      const { data: authData, error: authErr } = await anonClient.auth.signInWithPassword({
-        email: emailToAuth,
-        password,
-      });
+        // Query authoritative profile from public.profiles
+        const { data: profile, error: profileErr } = await adminClient
+          .from("profiles")
+          .select("*")
+          .eq("id", authenticatedUserId)
+          .maybeSingle();
 
-      if (authErr || !authData?.user) {
-        recordFailedLoginAttempt(cleanIdentifier, clientIp);
-        return NextResponse.json(
-          {
-            success: false,
-            code: "INVALID_CREDENTIALS",
-            message: "Invalid email, mobile number, or password.",
-            correlationId,
-          },
-          { status: 401 }
-        );
-      }
-
-      authenticatedUserId = authData.user.id;
-      userEmail = authData.user.email || emailToAuth;
-
-      // Query authoritative profile from public.profiles
-      const { data: profile, error: profileErr } = await adminClient
-        .from("profiles")
-        .select("*")
-        .eq("id", authenticatedUserId)
-        .maybeSingle();
-
-      if (profileErr && (profileErr.code === "PGRST205" || profileErr.message?.includes("schema cache"))) {
-        return NextResponse.json(
-          {
-            success: false,
-            code: "SCHEMA_NOT_READY",
-            message: "Database schema migration required: table 'public.profiles' does not exist in Supabase.",
-            correlationId,
-          },
-          { status: 503 }
-        );
-      }
-
-      if (profile) {
-        if (profile.account_status && profile.account_status !== "active") {
+        if (profileErr && (profileErr.code === "PGRST205" || profileErr.message?.includes("schema cache"))) {
           return NextResponse.json(
             {
               success: false,
-              code: "ACCOUNT_INACTIVE",
-              message: "Your account is currently inactive. Please contact support.",
+              code: "SCHEMA_NOT_READY",
+              message: "Database schema migration required: table 'public.profiles' does not exist in Supabase.",
+              correlationId,
+            },
+            { status: 503 }
+          );
+        }
+
+        if (profile) {
+          if (profile.account_status && profile.account_status !== "active") {
+            return NextResponse.json(
+              {
+                success: false,
+                code: "ACCOUNT_INACTIVE",
+                message: "Your account is currently inactive. Please contact support.",
+                correlationId,
+              },
+              { status: 403 }
+            );
+          }
+
+          const validRoles: AppRole[] = ["worker", "contractor", "customer", "institution", "vendor", "admin"];
+          const dbRole = profile.role as AppRole;
+          if (!dbRole || !validRoles.includes(dbRole)) {
+            return NextResponse.json(
+              {
+                success: false,
+                code: "ACCOUNT_ROLE_INVALID",
+                message: "Your account role could not be verified. Please contact support.",
+                correlationId,
+              },
+              { status: 403 }
+            );
+          }
+
+          userFullName = profile.full_name || userFullName;
+          // Authoritative role strictly from public.profiles.role — NEVER user-editable user_metadata
+          userRole = dbRole;
+          userPhone = profile.phone_e164 || profile.phone || userPhone;
+          userEmail = profile.email ?? null;
+          isPhoneVerified = Boolean(profile.phone_verified);
+          phoneVerificationStatus = profile.phone_verification_status || "not_verified";
+        } else {
+          // FAIL CLOSED: Never fall back to client-editable user_metadata for authorization role
+          return NextResponse.json(
+            {
+              success: false,
+              code: "PROFILE_NOT_FOUND",
+              message: "Account profile not found. Please contact support or complete registration.",
               correlationId,
             },
             { status: 403 }
           );
         }
-
-        const meta = authData.user.user_metadata || {};
-        const metaRole = (meta.actual_role || meta.role) as AppRole | undefined;
-
-        userFullName = profile.full_name || userFullName;
-        // Authoritative role resolution strictly from DB profile (never overridden by client request body)
-        const dbRole = profile.role as AppRole;
-        const resolvedRole: AppRole =
-          dbRole === "worker" && metaRole === "vendor" ? "vendor" : dbRole;
-        userRole = resolvedRole;
-        userPhone = profile.phone_e164 || profile.phone || userPhone;
-        userEmail = profile.email ?? null;
-        isPhoneVerified = Boolean(profile.phone_verified);
-        phoneVerificationStatus = profile.phone_verification_status || "not_verified";
-      } else {
-        // Fallback to verified auth metadata only if profile trigger is delayed (never allow admin from metadata)
-        const meta = authData.user.user_metadata || {};
-        const metaCandidate = (meta.actual_role || meta.role) as AppRole | undefined;
-        const safePublicRoles: AppRole[] = ["worker", "contractor", "customer", "institution", "vendor"];
-        userFullName = meta.full_name || userFullName;
-        userRole = metaCandidate && safePublicRoles.includes(metaCandidate) ? metaCandidate : "worker";
-        userPhone = meta.phone || userPhone;
-      }
       }
     }
 
@@ -437,14 +448,14 @@ export async function POST(request: NextRequest) {
       userRole === "worker"
         ? "/dashboard"
         : userRole === "contractor"
-        ? "/contractor/dashboard"
-        : userRole === "vendor"
-        ? "/vendor/dashboard"
-        : userRole === "institution"
-        ? "/institution/dashboard"
-        : userRole === "customer"
-        ? "/customer/bookings"
-        : "/dashboard";
+          ? "/contractor/dashboard"
+          : userRole === "vendor"
+            ? "/vendor/dashboard"
+            : userRole === "institution"
+              ? "/institution/dashboard"
+              : userRole === "customer"
+                ? "/customer/bookings"
+                : "/dashboard";
 
     // 4b. MFA Step-Up Gate: When TOTP MFA is enabled, do NOT issue a session cookie until verified
     const mfaStatus = await getUserMfaStatus(authenticatedUserId);

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { VendorDashboardView } from "@/components/vendor/vendor-dashboard-view";
-import { getAuthenticatedSession } from "@/lib/auth/server";
+import { getAuthenticatedSession, getDashboardPathForRole } from "@/lib/auth/server";
 import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Vendor Hub & Business Dashboard | KAAMSETU",
@@ -12,7 +14,10 @@ export const metadata: Metadata = {
 export default async function VendorDashboardPage() {
   const { user } = await getAuthenticatedSession();
   if (!user) {
-    redirect("/auth/login?redirect=/vendor/dashboard");
+    redirect("/login?redirect=/vendor/dashboard");
+  }
+  if (user.role !== "vendor" && user.role !== "admin") {
+    redirect(getDashboardPathForRole(user.role));
   }
 
   return (

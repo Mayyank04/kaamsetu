@@ -3,7 +3,14 @@ import crypto from "crypto";
 import { requireWorker } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+  NotFoundError,
+  RateLimitError,
+  AppError,
+} from "@/lib/error/handler";
 import { logger } from "@/lib/security/privacy-logger";
 import { validateIdentityExportRateLimit } from "@/lib/security/rate-limiter";
 
@@ -15,17 +22,20 @@ export async function GET(req: NextRequest) {
     const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
     const rateLimit = await validateIdentityExportRateLimit(user.id, clientIp);
     if (!rateLimit.allowed) {
-      return handleApiError(new Error(rateLimit.reason || "Rate limit exceeded"));
+      throw new RateLimitError(rateLimit.reason || "Rate limit exceeded");
     }
 
     const searchParams = req.nextUrl.searchParams;
     const format = (searchParams.get("format") || "json").toLowerCase();
 
     if (format !== "json" && format !== "pdf" && format !== "csv") {
-      return handleApiError(new Error("Invalid format. Supported: 'json', 'pdf', 'csv'"));
+      throw new ValidationError("Invalid format. Supported: 'json', 'pdf', 'csv'.");
     }
 
     if (!isConfigured.supabase) {
+      if (process.env.NODE_ENV === "production") {
+        throw new AppError("Identity export backend is currently unavailable.", 503, "SERVICE_UNAVAILABLE");
+      }
       const mockDossier = {
         workerProfile: {
           fullName: user.fullName,
@@ -90,7 +100,7 @@ export async function GET(req: NextRequest) {
       .single();
 
     if (wpError || !wp) {
-      return handleApiError(new Error("Worker profile not found."));
+      throw new NotFoundError("Worker profile not found.");
     }
 
     // 2. Fetch skills

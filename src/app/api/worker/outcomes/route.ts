@@ -1,20 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireInstitution } from "@/lib/auth/server";
-import { handleApiError } from "@/lib/error/handler";
 import {
-  validateFourTierEarnings,
-  assertWorkerOutcomePrivacy,
-  computeCohortOutcomeComparison,
-} from "@/lib/worker/worker-outcome-measurement-service";
+  AuthError,
+  requireAuthenticatedUser,
+  requireInstitution,
+  requireInstitutionCohortOwnership,
+  requireOwnedWorkerProfile,
+} from "@/lib/auth/server";
+import { handleApiError, ValidationError } from "@/lib/error/handler";
+import { validateFourTierEarnings } from "@/lib/worker/worker-outcome-measurement-service";
 
 export async function GET(req: NextRequest) {
   try {
-    await requireInstitution();
-    const supabase = createAdminClient();
+    const user = await requireInstitution();
     const { searchParams } = new URL(req.url);
     const cohortId = searchParams.get("cohortId");
 
+    if (user.role !== "admin") {
+      if (!cohortId) {
+        throw new ValidationError("cohortId is required for institutional outcome queries.");
+      }
+      await requireInstitutionCohortOwnership(cohortId);
+    }
+
+    const supabase = createAdminClient();
     let query = supabase.from("worker_outcome_cohorts").select("*");
     if (cohortId) {
       query = query.eq("cohort_id", cohortId);
@@ -22,10 +31,10 @@ export async function GET(req: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to retrieve cohort outcome records.");
     }
 
-    // Protect individual earnings privacy in public outputs
+    // Protect individual earnings privacy in institutional outputs
     const sanitized = (data || []).map((row) => {
       const {
         worker_reported_monthly_income,
@@ -48,8 +57,17 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireInstitution();
+    const user = await requireInstitution();
     const body = await req.json();
+
+    if (!body.cohortId || !body.workerProfileId) {
+      throw new ValidationError("cohortId and workerProfileId are required.");
+    }
+
+    if (user.role !== "admin") {
+      await requireInstitutionCohortOwnership(body.cohortId);
+    }
+
     const tierValidation = validateFourTierEarnings({
       workerReported: body.workerReportedMonthlyIncome ?? null,
       customerConfirmed: body.customerConfirmedMonthlyIncome ?? null,
@@ -81,14 +99,17 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to save worker outcome record.");
     }
 
-    return NextResponse.json({
-      success: true,
-      record: data,
-      tierValidation,
-    }, { status: 201 });
+    return NextResponse.json(
+      {
+        success: true,
+        record: data,
+        tierValidation,
+      },
+      { status: 201 }
+    );
   } catch (err: unknown) {
     return handleApiError(err);
   }
@@ -96,30 +117,51 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await requireInstitution();
+    const user = await requireAuthenticatedUser();
     const body = await req.json();
-    if (!body.workerProfileId) {
-      return NextResponse.json({ error: "workerProfileId is required" }, { status: 400 });
+
+    if (user.role === "worker") {
+      const targetWorkerId = body.workerProfileId || user.workerProfileId || "";
+      if (!targetWorkerId) {
+        throw new ValidationError("workerProfileId is required.");
+      }
+      await requireOwnedWorkerProfile(targetWorkerId);
+    } else if (user.role === "institution") {
+      if (!body.workerProfileId || !body.cohortId) {
+        throw new ValidationError("workerProfileId and cohortId are required.");
+      }
+      await requireInstitutionCohortOwnership(body.cohortId);
+    } else if (user.role !== "admin") {
+      throw new AuthError("Forbidden: You do not have permission to update outcome consent.", 403);
+    }
+
+    const targetWorkerProfileId = body.workerProfileId || user.workerProfileId;
+    if (!targetWorkerProfileId) {
+      throw new ValidationError("workerProfileId is required.");
     }
 
     const supabase = createAdminClient();
-    const { data, error } = await supabase
+    let query = supabase
       .from("worker_outcome_cohorts")
       .update({
-        outcome_tracking_opted_in: body.outcomeTrackingOptedIn,
+        outcome_tracking_opted_in: Boolean(body.outcomeTrackingOptedIn),
         updated_at: new Date().toISOString(),
       })
-      .eq("worker_profile_id", body.workerProfileId)
-      .select();
+      .eq("worker_profile_id", targetWorkerProfileId);
 
+    if (user.role === "institution" && body.cohortId) {
+      query = query.eq("cohort_id", body.cohortId);
+    }
+
+    const { data, error } = await query.select();
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to update outcome tracking preference.");
     }
 
     return NextResponse.json({
       success: true,
       updatedCount: data?.length || 0,
-      outcomeTrackingOptedIn: body.outcomeTrackingOptedIn,
+      outcomeTrackingOptedIn: Boolean(body.outcomeTrackingOptedIn),
     });
   } catch (err: unknown) {
     return handleApiError(err);

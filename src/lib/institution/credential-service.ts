@@ -69,6 +69,9 @@ function getSigningSecret(): string {
   const resolution = getSigningKeyForVersion(DEFAULT_KEY_VERSION);
   if (resolution.key) return resolution.key;
   if (process.env.CREDENTIAL_SIGNING_KEY) return process.env.CREDENTIAL_SIGNING_KEY;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("FATAL SECURITY CONFIGURATION: CREDENTIAL_SIGNING_KEY is required in production.");
+  }
   return "kaamsetu-default-test-signing-key-32-chars-long";
 }
 
@@ -224,25 +227,30 @@ export async function verifyInstitutionalCredentialByIdentifier(
 }
 
 /**
- * Suspends an institutional credential
+ * Suspends an institutional credential (optionally scoped to expectedInstitutionId for tenant isolation)
  */
 export async function suspendInstitutionalCredential(
   credentialId: string,
-  reason: string
+  reason: string,
+  expectedInstitutionId?: string | null
 ) {
   const supabase = createAdminClient();
   if (!supabase) throw new Error("Database client unavailable");
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("institutional_credentials")
     .update({
       status: "suspended",
       revocation_reason: reason,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", credentialId)
-    .select()
-    .single();
+    .eq("id", credentialId);
+
+  if (expectedInstitutionId) {
+    query = query.eq("institution_id", expectedInstitutionId);
+  }
+
+  const { data, error } = await query.select().maybeSingle();
 
   if (error) {
     throw new Error(`Failed to suspend credential: ${error.message}`);
@@ -252,16 +260,17 @@ export async function suspendInstitutionalCredential(
 }
 
 /**
- * Revokes an institutional credential permanently
+ * Revokes an institutional credential permanently (optionally scoped to expectedInstitutionId for tenant isolation)
  */
 export async function revokeInstitutionalCredential(
   credentialId: string,
-  reason: string
+  reason: string,
+  expectedInstitutionId?: string | null
 ) {
   const supabase = createAdminClient();
   if (!supabase) throw new Error("Database client unavailable");
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("institutional_credentials")
     .update({
       status: "revoked",
@@ -269,9 +278,13 @@ export async function revokeInstitutionalCredential(
       revocation_reason: reason,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", credentialId)
-    .select()
-    .single();
+    .eq("id", credentialId);
+
+  if (expectedInstitutionId) {
+    query = query.eq("institution_id", expectedInstitutionId);
+  }
+
+  const { data, error } = await query.select().maybeSingle();
 
   if (error) {
     throw new Error(`Failed to revoke credential: ${error.message}`);

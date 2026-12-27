@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
-import { requireWorker, AuthError } from "@/lib/auth/server";
+import { requireWorker, requireOwnedWorkerProfile } from "@/lib/auth/server";
 
 // Magic numbers validation for content verification
 function isValidImageContent(buffer: Buffer, mimeType: string): boolean {
@@ -23,8 +23,9 @@ function isValidImageContent(buffer: Buffer, mimeType: string): boolean {
     );
   }
 
-  // WEBP magic number: RIFF .... WEBP
+  // WEBP magic number: RIFF .... WEBP (requires at least 12 bytes)
   if (mimeType === "image/webp") {
+    if (buffer.length < 12) return false;
     const isRiff =
       buffer[0] === 0x52 &&
       buffer[1] === 0x49 &&
@@ -93,21 +94,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Derive worker profile ID and verify ownership
-    const targetProfileId = requestedProfileId || user.workerProfileId || "w-pro-01";
-
-    if (!user.isDemo && isConfigured.supabase) {
-      const supabase = await createServerSupabaseClient();
-      const { data: profileCheck } = await supabase
-        .from("worker_profiles")
-        .select("id, user_id")
-        .eq("id", targetProfileId)
-        .single();
-
-      if (!profileCheck || profileCheck.user_id !== user.id) {
-        throw new AuthError("Forbidden: Cannot upload portfolio assets to another worker's identity.", 403);
-      }
+    // 4. Derive worker profile ID strictly from caller and verify ownership unconditionally
+    const targetProfileId = requestedProfileId || user.workerProfileId || "";
+    if (!targetProfileId) {
+      return NextResponse.json(
+        { success: false, message: "No worker profile linked to this account. Complete onboarding first." },
+        { status: 400 }
+      );
     }
+
+    await requireOwnedWorkerProfile(targetProfileId);
 
     // 5. Sanitize filename and prevent path traversal
     const safeExt = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
@@ -132,7 +128,7 @@ export async function POST(request: NextRequest) {
       if (uploadError) {
         console.error("Supabase Storage error:", uploadError);
         return NextResponse.json(
-          { success: false, message: "Storage upload failed: " + uploadError.message },
+          { success: false, message: "Storage upload failed. Please try again." },
           { status: 500 }
         );
       }

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateBookingStatus } from "@/lib/supabase/db/bookings";
 import { BookingStatus } from "@/types/database.types";
+import {
+  normalizeBookingStatus,
+  validateBookingTransition,
+} from "@/server/domain/booking-rules";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
 import { requireAuthenticatedUser, AuthError } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -25,13 +29,6 @@ const statusTransitionSchema = z.object({
   cancellation_reason: z.string().optional(),
 });
 
-// Normalized database status mapping
-function normalizeStatus(inputStatus: string): BookingStatus {
-  if (inputStatus === "pending") return "requested";
-  if (inputStatus === "accepted") return "confirmed";
-  return inputStatus as BookingStatus;
-}
-
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -42,7 +39,7 @@ export async function PATCH(
     const json = await request.json();
     const { status, cancellation_reason } = statusTransitionSchema.parse(json);
 
-    const targetStatus = normalizeStatus(status);
+    const targetStatus = normalizeBookingStatus(status);
 
     let bookingRecord: {
       customer_id: string;
@@ -113,17 +110,11 @@ export async function PATCH(
 
     const currentStatus = bookingRecord.status as BookingStatus;
 
-    // Prevent modifications to terminal states
-    if (currentStatus === "completed") {
+    // Enforce canonical booking state machine (blocks terminal edits & invalid skips such as requested -> completed)
+    const transitionCheck = validateBookingTransition(currentStatus, targetStatus);
+    if (!transitionCheck.allowed) {
       return NextResponse.json(
-        { success: false, message: "Completed bookings cannot be modified or reopened." },
-        { status: 400 }
-      );
-    }
-
-    if (currentStatus === "cancelled") {
-      return NextResponse.json(
-        { success: false, message: "Cancelled bookings cannot be reopened. Please submit a new booking request." },
+        { success: false, message: transitionCheck.reason || "Invalid booking status transition." },
         { status: 400 }
       );
     }

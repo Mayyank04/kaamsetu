@@ -37,8 +37,8 @@ function getDashboardForRole(role: string | undefined): string {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 1. Update session cookies with Supabase SSR
-  const { supabaseResponse, user } = await updateSession(request);
+  // 1. Update session cookies and resolve authoritative server/HMAC role (never user_metadata)
+  const { supabaseResponse, user, trustedRole } = await updateSession(request);
 
   // 2. Check protected route access
   const isProtected = PROTECTED_PREFIXES.some((prefix) =>
@@ -51,19 +51,38 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // 2b. Early privileged route boundary check for /admin
-  if (pathname.startsWith("/admin") && user) {
-    const role = (user as any).role || (user as any).user_metadata?.role;
-    if (role !== "admin") {
-      return NextResponse.redirect(new URL(getDashboardForRole(role), request.url));
+  // 2b. Role-isolated portal boundary checks (authoritative trustedRole only)
+  if (user) {
+    if (pathname.startsWith("/admin") && trustedRole !== "admin") {
+      return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
+    }
+    if (
+      pathname.startsWith("/contractor") &&
+      trustedRole !== "contractor" &&
+      trustedRole !== "admin"
+    ) {
+      return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
+    }
+    if (
+      pathname.startsWith("/institution") &&
+      trustedRole !== "institution" &&
+      trustedRole !== "admin"
+    ) {
+      return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
+    }
+    if (
+      pathname.startsWith("/vendor") &&
+      trustedRole !== "vendor" &&
+      trustedRole !== "admin"
+    ) {
+      return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
     }
   }
 
   // 3. Guest routes check (redirect to proper dashboard if already authenticated)
   const isAuthRoute = AUTH_ROUTES.some((route) => pathname.startsWith(route));
   if (isAuthRoute && user) {
-    const role = (user as any).role || (user as any).user_metadata?.role;
-    return NextResponse.redirect(new URL(getDashboardForRole(role), request.url));
+    return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
   }
 
   return supabaseResponse;

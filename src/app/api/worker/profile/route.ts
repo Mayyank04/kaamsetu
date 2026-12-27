@@ -66,9 +66,8 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    if (!user.isDemo && targetWorkerId) {
-      await requireOwnedWorkerProfile(targetWorkerId);
-    }
+    // Always enforce ownership before hitting persistent repository (never skip in demo mode)
+    await requireOwnedWorkerProfile(targetWorkerId);
 
     const updated = await WorkerRepository.update(targetWorkerId, data);
 

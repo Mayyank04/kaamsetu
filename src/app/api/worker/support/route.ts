@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to load worker support assignments.");
     }
 
     return NextResponse.json({ supportAssignments: data });
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to create worker support assignment.");
     }
 
     return NextResponse.json({ assignment: data }, { status: 201 });
@@ -140,7 +140,7 @@ export async function PATCH(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to update worker support assignment.");
     }
 
     const metrics = computeSupportResolutionMetrics({

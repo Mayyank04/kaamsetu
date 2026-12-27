@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { requireContractor } from "@/lib/auth/server";
+import { getAuthenticatedSession, getDashboardPathForRole } from "@/lib/auth/server";
 import { getContractorDashboardData } from "@/lib/supabase/db/contractors";
 import { ContractorDashboardView } from "@/components/dashboard/contractor-dashboard-view";
 
@@ -13,16 +13,17 @@ export const metadata: Metadata = {
 };
 
 export default async function ContractorDashboardPage() {
-  let user;
-  try {
-    user = await requireContractor();
-  } catch (err) {
-    redirect("/auth/login?redirect=/contractor/dashboard");
+  const { user } = await getAuthenticatedSession();
+  if (!user) {
+    redirect("/login?redirect=/contractor/dashboard");
+  }
+  if (user.role !== "contractor" && user.role !== "admin") {
+    redirect(getDashboardPathForRole(user.role));
   }
 
   const dashboardData = await getContractorDashboardData(user.id);
   if (!dashboardData) {
-    redirect("/auth/login");
+    redirect("/login?redirect=/contractor/dashboard");
   }
 
   return (

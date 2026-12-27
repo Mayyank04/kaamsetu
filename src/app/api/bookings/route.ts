@@ -5,6 +5,8 @@ import { createApiHandler, parseJsonBody } from "@/server/http/api-handler";
 import { createBookingRequestSchema } from "@/schemas/booking.schema";
 import { createSuccessResponse, ValidationError } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isConfigured } from "@/lib/env";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 
@@ -12,6 +14,49 @@ export const POST = createApiHandler(
   async (request) => {
     const user = await requireAuthenticatedUser();
     const data = await parseJsonBody(request, createBookingRequestSchema, { maxBytes: 32 * 1024 });
+
+    // Anti-self-booking invariant: a worker cannot book their own worker profile
+    if (user.workerProfileId && user.workerProfileId === data.worker_profile_id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "You cannot create a booking for your own worker profile.",
+          code: "SELF_BOOKING_FORBIDDEN",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (isDemoPersistenceAllowed()) {
+      const localWp = localDemoStore.findWorkerProfileBySlugOrId(data.worker_profile_id);
+      if (localWp && localWp.user_id === user.id) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "You cannot create a booking for your own worker profile.",
+            code: "SELF_BOOKING_FORBIDDEN",
+          },
+          { status: 400 }
+        );
+      }
+    } else if (isConfigured.supabase) {
+      const supabase = await createServerSupabaseClient();
+      const { data: wpOwner } = await supabase
+        .from("worker_profiles")
+        .select("user_id")
+        .eq("id", data.worker_profile_id)
+        .maybeSingle();
+      if (wpOwner && wpOwner.user_id === user.id) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "You cannot create a booking for your own worker profile.",
+            code: "SELF_BOOKING_FORBIDDEN",
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     // Reject explicit non-zero commission attempts (permanent constitutional invariant)
     try {

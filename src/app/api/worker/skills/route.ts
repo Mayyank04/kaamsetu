@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { requireWorker, requireOwnedWorkerProfile } from "@/lib/auth/server";
-import { handleApiError, createSuccessResponse, AuthorizationError, NotFoundError } from "@/lib/error/handler";
+import { handleApiError, createSuccessResponse, AuthorizationError, NotFoundError, ValidationError } from "@/lib/error/handler";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 
@@ -19,6 +19,11 @@ export async function POST(request: NextRequest) {
     const data = createSkillSchema.parse(json);
 
     const targetProfileId = data.worker_profile_id || user.workerProfileId;
+    if (!targetProfileId) {
+      throw new NotFoundError("Complete your worker profile onboarding before adding skills.");
+    }
+
+    await requireOwnedWorkerProfile(targetProfileId);
 
     if (!isConfigured.supabase) {
       if (process.env.NODE_ENV === "production") {
@@ -38,11 +43,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!targetProfileId) {
-      throw new NotFoundError("Complete your worker profile onboarding before adding skills.");
-    }
-
-    await requireOwnedWorkerProfile(targetProfileId);
     const supabase = await createServerSupabaseClient();
 
     // Ensure skill catalog row exists or create a custom self-declared entry
@@ -119,7 +119,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get("id");
 
     if (!id) {
-      throw new Error("Skill ID is required.");
+      throw new ValidationError("Skill ID is required.");
     }
 
     if (!isConfigured.supabase) {

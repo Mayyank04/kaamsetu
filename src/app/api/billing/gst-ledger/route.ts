@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to load GST ledger invoices.");
     }
 
     return NextResponse.json({ success: true, invoices: data || [] });

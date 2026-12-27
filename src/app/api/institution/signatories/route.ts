@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireInstitution } from "@/lib/auth/server";
+import { requireInstitution, requireOwnedInstitution } from "@/lib/auth/server";
 import { handleApiError } from "@/lib/error/handler";
 import { isConfigured } from "@/lib/env";
 import { registerAuthorizedSignatory } from "@/lib/institution/credential-interop-service";
@@ -13,13 +13,15 @@ export async function GET(req: NextRequest) {
     const institutionId =
       user.role === "admin"
         ? requestedInstitutionId
-        : user.institutionId || requestedInstitutionId;
+        : requestedInstitutionId || user.institutionId || "";
 
-    if (!institutionId) {
-      return NextResponse.json({ error: "Missing institutionId parameter" }, { status: 400 });
-    }
-    if (user.role !== "admin" && user.institutionId && user.institutionId !== institutionId) {
-      return NextResponse.json({ error: "Forbidden: Cross-institution signatory access denied" }, { status: 403 });
+    if (user.role === "admin") {
+      if (!institutionId) {
+        return NextResponse.json({ error: "Missing institutionId parameter" }, { status: 400 });
+      }
+    } else {
+      // Strictly enforces ownership and rejects null/unlinked institution accounts with 403
+      await requireOwnedInstitution(institutionId || "");
     }
 
     if (!isConfigured.supabase) {
@@ -41,7 +43,7 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to load institutional signatories.");
     }
 
     return NextResponse.json({ success: true, signatories: data || [] });
@@ -61,8 +63,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (user.role !== "admin" && user.institutionId && user.institutionId !== body.institutionId) {
-      return NextResponse.json({ error: "Forbidden: Cross-institution signatory mutation denied" }, { status: 403 });
+
+    if (user.role !== "admin") {
+      await requireOwnedInstitution(body.institutionId);
     }
 
     const signatory = await registerAuthorizedSignatory({

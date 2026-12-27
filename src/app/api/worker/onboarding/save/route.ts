@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { approvedProfileSubmissionSchema } from "@/schemas/onboarding.schema";
 import { handleApiError, createSuccessResponse } from "@/lib/errors";
-import { requireAuthenticatedUser } from "@/lib/auth/server";
+import { AuthError, requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { OnboardingService } from "@/server/services/onboarding.service";
 import { isIsolatedDemoEnvironment } from "@/lib/env";
@@ -9,6 +9,12 @@ import { isIsolatedDemoEnvironment } from "@/lib/env";
 export async function POST(request: NextRequest) {
   try {
     const user = await requireAuthenticatedUser();
+    if (user.role !== "worker" && user.role !== "admin") {
+      throw new AuthError(
+        "Forbidden: Only worker accounts can create or save a worker skill profile.",
+        403
+      );
+    }
     const json = await request.json();
     const data = approvedProfileSubmissionSchema.parse(json);
 
