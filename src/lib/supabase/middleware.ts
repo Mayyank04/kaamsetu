@@ -83,8 +83,11 @@ async function verifyMiddlewareSessionToken(token: string): Promise<any | null> 
 }
 
 export async function updateSession(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
   let supabaseResponse = NextResponse.next({
-    request,
+    request: {
+      headers: requestHeaders,
+    },
   });
 
   // 1. Supabase Auth Session (if live Supabase is configured)
@@ -103,8 +106,11 @@ export async function updateSession(request: NextRequest) {
               cookiesToSet.forEach(({ name, value }) =>
                 request.cookies.set(name, value)
               );
+              const updatedHeaders = new Headers(request.headers);
               supabaseResponse = NextResponse.next({
-                request,
+                request: {
+                  headers: updatedHeaders,
+                },
               });
               cookiesToSet.forEach(({ name, value, options }) =>
                 supabaseResponse.cookies.set(name, value, options)

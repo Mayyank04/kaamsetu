@@ -22,15 +22,32 @@ const config: Config = {
     },
     extend: {
       spacing: {
+        11: "2.75rem", // 44px minimum accessible touch target
         13: "3.25rem", // 52px
-        18: "4.5rem",  // 72px
+        18: "4.5rem", // 72px
       },
       colors: {
         border: "hsl(var(--border))",
+        "border-strong": "hsl(var(--border-strong))",
+        divider: "hsl(var(--divider))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
+        "brand-ink": "hsl(var(--brand-ink))",
+        surface: {
+          DEFAULT: "hsl(var(--surface))",
+          elevated: "hsl(var(--surface-elevated))",
+          subtle: "hsl(var(--surface-subtle))",
+        },
+        status: {
+          success: "hsl(var(--status-success))",
+          "success-bg": "hsl(var(--status-success-bg))",
+          warning: "hsl(var(--status-warning))",
+          "warning-bg": "hsl(var(--status-warning-bg))",
+          info: "hsl(var(--status-info))",
+          "info-bg": "hsl(var(--status-info-bg))",
+        },
         primary: {
           DEFAULT: "hsl(var(--primary))",
           foreground: "hsl(var(--primary-foreground))",
@@ -60,7 +77,7 @@ const config: Config = {
           foreground: "hsl(var(--card-foreground))",
         },
 
-        // KAAMSETU Sovereign Trust Brand Palette
+        // KAAMSETU Sovereign Trust Immutable Brand Palette
         forest: {
           DEFAULT: "#153E35",
           50: "#F0F6F4",
@@ -102,16 +119,18 @@ const config: Config = {
           light: "#A5CFC3",
           dark: "#264E44",
         },
+        // Semantic charcoal text scale (exact #171D1A in light mode; warm ivory in dark mode)
         charcoal: {
-          DEFAULT: "#171D1A",
-          muted: "#414846",
-          subtle: "#717976",
+          DEFAULT: "hsl(var(--charcoal))",
+          muted: "hsl(var(--charcoal-muted))",
+          subtle: "hsl(var(--charcoal-subtle))",
         },
       },
       borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
+        lg: "calc(var(--radius) + 2px)", // 8px
+        md: "var(--radius)", // 6px
+        sm: "calc(var(--radius) - 2px)", // 4px
+        xs: "2px",
       },
       fontFamily: {
         sans: ["var(--font-plus-jakarta)", "system-ui", "sans-serif"],
@@ -119,25 +138,23 @@ const config: Config = {
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
       },
       boxShadow: {
-        "sovereign-sm": "0 1px 3px 0 rgba(21, 62, 53, 0.04), 0 1px 2px -1px rgba(21, 62, 53, 0.04)",
-        "sovereign-md": "0 4px 12px -2px rgba(21, 62, 53, 0.06), 0 2px 6px -1px rgba(21, 62, 53, 0.03)",
-        "sovereign-lg": "0 12px 28px -6px rgba(21, 62, 53, 0.09), 0 4px 10px -2px rgba(21, 62, 53, 0.04)",
-        "credential-card": "0 16px 36px -8px rgba(21, 62, 53, 0.12), 0 0 0 1px rgba(21, 62, 53, 0.08)",
+        "sovereign-sm":
+          "0 1px 3px 0 rgba(21, 62, 53, 0.05), 0 1px 2px -1px rgba(21, 62, 53, 0.04)",
+        "sovereign-md":
+          "0 4px 12px -2px rgba(21, 62, 53, 0.08), 0 2px 6px -1px rgba(21, 62, 53, 0.04)",
+        "sovereign-lg":
+          "0 12px 28px -6px rgba(21, 62, 53, 0.14), 0 4px 10px -2px rgba(21, 62, 53, 0.06)",
+        "credential-card":
+          "0 16px 36px -8px rgba(21, 62, 53, 0.14), 0 0 0 1px rgba(21, 62, 53, 0.08)",
       },
       keyframes: {
         "pulse-subtle": {
           "0%, 100%": { opacity: "1" },
           "50%": { opacity: "0.6" },
         },
-        "hologram-shimmer": {
-          "0%": { backgroundPosition: "0% 50%" },
-          "50%": { backgroundPosition: "100% 50%" },
-          "100%": { backgroundPosition: "0% 50%" },
-        },
       },
       animation: {
         "pulse-subtle": "pulse-subtle 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-        "hologram": "hologram-shimmer 4s ease infinite",
       },
     },
   },

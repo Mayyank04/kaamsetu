@@ -33,6 +33,7 @@ export default function robots(): MetadataRoute.Robots {
           "/signup",
           "/offline",
           "/auth/",
+          "/design-system",
         ],
       },
       {
@@ -66,6 +67,7 @@ export default function robots(): MetadataRoute.Robots {
           "/signup",
           "/offline",
           "/auth/",
+          "/design-system",
         ],
       },
     ],

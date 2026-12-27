@@ -1,9 +1,11 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import localFont from "next/font/local";
 import { InstitutionalHeader } from "@/components/layout/institutional-header";
 import { InstitutionalFooter } from "@/components/layout/institutional-footer";
 import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { PlatformRuntimeBridge } from "@/components/pwa/platform-runtime-bridge";
+import { ThemeProvider } from "@/components/theme/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth/use-auth";
 import { I18nProvider } from "@/lib/i18n/i18n-context";
@@ -97,7 +99,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#153E35",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#153E35" },
+    { media: "(prefers-color-scheme: dark)", color: "#0D1714" },
+  ],
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -138,33 +143,48 @@ const rootJsonLd = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get("x-nonce") ?? undefined;
+
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${plusJakarta.variable} ${notoDevanagari.variable} ${notoBengali.variable} ${notoTamil.variable} ${notoTelugu.variable}`}
     >
       <body className="min-h-screen flex flex-col bg-background text-foreground font-sans antialiased">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-sm focus:bg-forest focus:px-4 focus:text-sm focus:font-semibold focus:text-ivory focus:ring-2 focus:ring-sand focus:outline-none"
+        >
+          Skip to main content
+        </a>
         <script
           type="application/ld+json"
+          nonce={nonce}
           dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(rootJsonLd) }}
         />
-        <I18nProvider>
-          <AuthProvider>
-            <InstitutionalHeader />
-            <main className="flex-1 pb-20 md:pb-0">{children}</main>
-            <InstitutionalFooter />
-            <MobileBottomNav />
-            <Toaster />
-            <PwaRegister />
-            <PlatformRuntimeBridge />
-            <WebVitalsReporter />
-          </AuthProvider>
-        </I18nProvider>
+        <ThemeProvider nonce={nonce}>
+          <I18nProvider>
+            <AuthProvider>
+              <InstitutionalHeader />
+              <main id="main-content" className="flex-1 pb-20 md:pb-0">
+                {children}
+              </main>
+              <InstitutionalFooter />
+              <MobileBottomNav />
+              <Toaster />
+              <PwaRegister />
+              <PlatformRuntimeBridge />
+              <WebVitalsReporter />
+            </AuthProvider>
+          </I18nProvider>
+        </ThemeProvider>
       </body>
     </html>
   );
