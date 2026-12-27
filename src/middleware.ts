@@ -23,7 +23,7 @@ const PROTECTED_PREFIXES = [
   "/institution/dashboard",
   "/institution",
   "/vendor/dashboard",
-  "/vendor",
+  "/vendor/settings",
   "/identity/card",
   "/identity/edit",
   "/employer/manage",
@@ -131,7 +131,9 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
     }
     if (
-      pathname.startsWith("/vendor") &&
+      (pathname === "/vendor" ||
+        pathname.startsWith("/vendor/dashboard") ||
+        pathname.startsWith("/vendor/settings")) &&
       trustedRole !== "vendor" &&
       trustedRole !== "admin"
     ) {

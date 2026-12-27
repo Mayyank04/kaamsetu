@@ -1,29 +1,16 @@
 import { NextResponse } from "next/server";
 import { requireVendor } from "@/lib/auth/server";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { VendorRepository } from "@/server/database/repositories/vendor.repository";
 import { handleApiError } from "@/lib/error/handler";
-import { isConfigured } from "@/lib/env";
 
 export async function GET() {
   try {
     const user = await requireVendor();
-
-    if (!isConfigured.supabase) {
-      return NextResponse.json({ success: true, draft: null });
-    }
-
-    const supabase = await createServerSupabaseClient();
-    const { data: draft, error } = await supabase
-      .from("vendor_drafts")
-      .select("*")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (error && error.code !== "PGRST116") {
-      console.warn("[API /api/vendor/draft] Query error:", error.message);
-    }
-
-    return NextResponse.json({ success: true, draft: draft || null });
+    const draft = await VendorRepository.getDraftByUserId(user.id);
+    return NextResponse.json(
+      { success: true, draft: draft || null },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err: unknown) {
     return handleApiError(err);
   }
@@ -32,42 +19,19 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const user = await requireVendor();
+    const body = await req.json().catch(() => ({}));
+    const draftStep = Number(body?.draftStep) || 1;
+    const rawPayload =
+      body && typeof body.draftPayload === "object" && body.draftPayload !== null
+        ? (body.draftPayload as Record<string, unknown>)
+        : (body as Record<string, unknown>);
 
-    const body = await req.json();
-    const draftStep = body.draftStep || 1;
-    const draftPayload = body.draftPayload || body;
-
-    if (!isConfigured.supabase) {
-      return NextResponse.json({
-        success: true,
-        message: "Draft saved locally in demo mode.",
-        draftStep,
-      });
-    }
-
-    const supabase = await createServerSupabaseClient();
-    const { data, error } = await supabase
-      .from("vendor_drafts")
-      .upsert(
-        {
-          user_id: user.id,
-          draft_step: draftStep,
-          draft_payload: draftPayload,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      )
-      .select("id, draft_step, updated_at")
-      .maybeSingle();
-
-    if (error) {
-      console.warn("[API /api/vendor/draft] Upsert warning:", error.message);
-    }
+    const saved = await VendorRepository.saveDraftByUserId(user.id, draftStep, rawPayload);
 
     return NextResponse.json({
       success: true,
       message: "Draft saved successfully.",
-      draftId: data?.id,
+      draftId: saved?.id,
       draftStep,
     });
   } catch (err: unknown) {
@@ -78,12 +42,7 @@ export async function POST(req: Request) {
 export async function DELETE() {
   try {
     const user = await requireVendor();
-
-    if (isConfigured.supabase) {
-      const supabase = await createServerSupabaseClient();
-      await supabase.from("vendor_drafts").delete().eq("user_id", user.id);
-    }
-
+    await VendorRepository.deleteDraftByUserId(user.id);
     return NextResponse.json({ success: true, message: "Draft cleared successfully." });
   } catch (err: unknown) {
     return handleApiError(err);

@@ -1,15 +1,14 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
 import {
   INDIAN_BUSINESS_CATEGORIES,
   BusinessCategory,
-  BusinessSubcategory,
-  DynamicFieldDefinition,
 } from "@/lib/taxonomy/business-categories";
 import {
+  VendorAvailabilityStatus,
   VendorProductItem,
+  VendorProfile,
   VendorServiceItem,
   VendorStallType,
 } from "@/types/vendor";
@@ -19,47 +18,39 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import {
-  Store,
-  Plus,
-  Trash2,
-  Clock,
-  MapPin,
-  Check,
-  Save,
-  CheckCircle2,
-  FileText,
-  Image as ImageIcon,
-  Wrench,
-  Package,
-  Layers,
-  RotateCcw,
-  AlertCircle,
-} from "lucide-react";
+import { Plus, Trash2, Save, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 interface DynamicVendorFormProps {
-  initialData?: any;
+  initialData?: VendorProfile | null;
   onSuccess?: (vendorId: string) => void;
 }
 
-const LOCAL_STORAGE_DRAFT_KEY = "kaamsetu_vendor_draft_v47";
+const LOCAL_STORAGE_DRAFT_KEY = "kaamsetu_vendor_draft_v15";
+
+const STALL_TYPE_OPTIONS: Array<{ value: VendorStallType; label: string }> = [
+  { value: "fixed_stall", label: "Fixed Stall / Counter" },
+  { value: "retail_shop", label: "Neighborhood Shop" },
+  { value: "home_workshop", label: "Home Workshop / Studio" },
+  { value: "street_kiosk", label: "Local Kiosk" },
+  { value: "mobile_cart", label: "Mobile Cart / Field Unit" },
+];
 
 export function DynamicVendorForm({ initialData, onSuccess }: DynamicVendorFormProps) {
-  const { t, locale } = useTranslation();
+  const { locale } = useTranslation();
 
-  // Basic Information
   const [businessName, setBusinessName] = React.useState(initialData?.businessName || "");
   const [ownerName, setOwnerName] = React.useState(initialData?.ownerName || "");
   const [businessDescription, setBusinessDescription] = React.useState(
     initialData?.businessDescription || ""
   );
   const [businessPhone, setBusinessPhone] = React.useState(initialData?.businessPhone || "");
-  const [contactPreference, setContactPreference] = React.useState<"phone" | "whatsapp" | "in_person">(
-    initialData?.contactPreference || "phone"
-  );
+  const [email, setEmail] = React.useState(initialData?.email || "");
+  const [licenseNumber, setLicenseNumber] = React.useState(initialData?.licenseNumber || "");
+  const [contactPreference, setContactPreference] = React.useState<
+    "phone" | "whatsapp" | "in_person" | "message"
+  >(initialData?.contactPreference || "phone");
 
-  // Category Selection
   const [selectedCategoryCode, setSelectedCategoryCode] = React.useState<string>(
     initialData?.primaryCategory || "home_repair"
   );
@@ -67,142 +58,134 @@ export function DynamicVendorForm({ initialData, onSuccess }: DynamicVendorFormP
     initialData?.subcategory || "electrician"
   );
 
-  // Stall & Setup
   const [stallType, setStallType] = React.useState<VendorStallType>(
     initialData?.stallType || "fixed_stall"
   );
+  const [availability, setAvailability] = React.useState<VendorAvailabilityStatus>(
+    initialData?.availability || "open_today"
+  );
   const [operatingHours, setOperatingHours] = React.useState(
-    initialData?.operatingHours || "08:00 AM - 08:00 PM (Mon-Sat)"
+    initialData?.operatingHours || "09:00 AM - 07:00 PM (Mon-Sat)"
+  );
+  const [serviceRadiusKm, setServiceRadiusKm] = React.useState(
+    String(initialData?.serviceRadiusKm ?? 15)
+  );
+  const [serviceAreasText, setServiceAreasText] = React.useState(
+    (initialData?.serviceAreas || []).join(", ")
+  );
+  const [yearsInBusiness, setYearsInBusiness] = React.useState(
+    String(initialData?.yearsInBusiness ?? 1)
   );
   const [deliveryAvailable, setDeliveryAvailable] = React.useState<boolean>(
     Boolean(initialData?.deliveryAvailable)
   );
 
-  // Location
   const [state, setState] = React.useState(initialData?.state || "Assam");
   const [district, setDistrict] = React.useState(initialData?.district || "Kamrup Metropolitan");
   const [city, setCity] = React.useState(initialData?.city || "Guwahati");
-  const [locality, setLocality] = React.useState(initialData?.locality || "Paltan Bazaar");
+  const [locality, setLocality] = React.useState(initialData?.locality || "");
+  const [businessAddress, setBusinessAddress] = React.useState(
+    initialData?.businessAddress || ""
+  );
   const [pincode, setPincode] = React.useState(initialData?.pincode || "781001");
 
-  // Dynamic Category-Specific Attributes
-  const [categoryAttributes, setCategoryAttributes] = React.useState<Record<string, any>>(
-    initialData?.categoryAttributes || {}
+  const [servicesCatalog, setServicesCatalog] = React.useState<VendorServiceItem[]>(
+    initialData?.servicesCatalog || []
   );
+  const [newServiceName, setNewServiceName] = React.useState("");
+  const [newServicePrice, setNewServicePrice] = React.useState("");
+  const [newServicePriceType, setNewServicePriceType] = React.useState<
+    VendorServiceItem["priceType"]
+  >("fixed");
+  const [newServiceDuration, setNewServiceDuration] = React.useState("1-2 hours");
 
-  // Product Catalog
   const [productCatalog, setProductCatalog] = React.useState<VendorProductItem[]>(
-    initialData?.productCatalog || [
-      { id: "item-1", name: "Standard Product / Item", price: 350, unit: "piece", inStock: true },
-    ]
+    initialData?.productCatalog || []
   );
   const [newProductName, setNewProductName] = React.useState("");
   const [newProductPrice, setNewProductPrice] = React.useState("");
   const [newProductUnit, setNewProductUnit] = React.useState("piece");
 
-  // Services Catalog
-  const [servicesCatalog, setServicesCatalog] = React.useState<VendorServiceItem[]>(
-    initialData?.servicesCatalog || [
-      {
-        id: "svc-1",
-        name: "On-Site Diagnostic & Consultation",
-        price: 500,
-        priceType: "fixed",
-        durationEstimate: "1 hour",
-      },
-    ]
-  );
-  const [newServiceName, setNewServiceName] = React.useState("");
-  const [newServicePrice, setNewServicePrice] = React.useState("");
-  const [newServicePriceType, setNewServicePriceType] = React.useState<
-    "fixed" | "starting_from" | "per_hour" | "per_day" | "per_unit"
-  >("fixed");
-  const [newServiceDuration, setNewServiceDuration] = React.useState("1-2 hours");
-
-  // Business Images
-  const [businessImages, setBusinessImages] = React.useState<string[]>(
-    initialData?.businessImages || [
-      "https://images.unsplash.com/photo-1621905251918-48416bd8575a?auto=format&fit=crop&w=800&q=80",
-    ]
-  );
-  const [newImageUrl, setNewImageUrl] = React.useState("");
-
-  // Draft Management State
   const [hasSavedDraft, setHasSavedDraft] = React.useState(false);
   const [savedDraftTimestamp, setSavedDraftTimestamp] = React.useState<string | null>(null);
+  const [serverDraftPayload, setServerDraftPayload] = React.useState<Record<string, unknown> | null>(
+    null
+  );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isSavingDraft, setIsSavingDraft] = React.useState(false);
 
   const activeCategory: BusinessCategory | undefined = INDIAN_BUSINESS_CATEGORIES.find(
     (c) => c.code === selectedCategoryCode
   );
-  const activeSubcategory: BusinessSubcategory | undefined =
-    activeCategory?.subcategories.find((s) => s.code === selectedSubcategoryCode) ||
-    activeCategory?.subcategories[0];
 
-  // Check for saved local or server draft on mount
   React.useEffect(() => {
-    if (!initialData) {
-      try {
-        const local = localStorage.getItem(LOCAL_STORAGE_DRAFT_KEY);
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (parsed && parsed.businessName) {
-            setHasSavedDraft(true);
-            setSavedDraftTimestamp(parsed._savedAt || "Earlier today");
-          }
-        }
-      } catch {
-        // ignore storage errors
-      }
-
-      // Check server draft
-      fetch("/api/vendor/draft")
-        .then((r) => r.json())
-        .then((res) => {
-          if (res.draft && res.draft.draft_payload) {
-            setHasSavedDraft(true);
-            setSavedDraftTimestamp(
-              new Date(res.draft.updated_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            );
-          }
-        })
-        .catch(() => {});
-    }
-  }, [initialData]);
-
-  // Restore draft handler
-  const handleRestoreDraft = () => {
+    if (initialData) return;
     try {
       const local = localStorage.getItem(LOCAL_STORAGE_DRAFT_KEY);
       if (local) {
-        const d = JSON.parse(local);
-        if (d.businessName) setBusinessName(d.businessName);
-        if (d.ownerName) setOwnerName(d.ownerName);
-        if (d.businessDescription) setBusinessDescription(d.businessDescription);
-        if (d.businessPhone) setBusinessPhone(d.businessPhone);
-        if (d.contactPreference) setContactPreference(d.contactPreference);
-        if (d.primaryCategory) setSelectedCategoryCode(d.primaryCategory);
-        if (d.subcategory) setSelectedSubcategoryCode(d.subcategory);
-        if (d.stallType) setStallType(d.stallType);
-        if (d.operatingHours) setOperatingHours(d.operatingHours);
-        if (d.state) setState(d.state);
-        if (d.district) setDistrict(d.district);
-        if (d.city) setCity(d.city);
-        if (d.locality) setLocality(d.locality);
-        if (d.pincode) setPincode(d.pincode);
-        if (d.categoryAttributes) setCategoryAttributes(d.categoryAttributes);
-        if (Array.isArray(d.productCatalog)) setProductCatalog(d.productCatalog);
-        if (Array.isArray(d.servicesCatalog)) setServicesCatalog(d.servicesCatalog);
-        if (Array.isArray(d.businessImages)) setBusinessImages(d.businessImages);
-        toast.success("Saved draft restored successfully!");
-        setHasSavedDraft(false);
+        const parsed = JSON.parse(local);
+        if (parsed && parsed.businessName) {
+          setHasSavedDraft(true);
+          setSavedDraftTimestamp(parsed._savedAt || "Saved locally");
+        }
       }
     } catch {
-      toast.error("Could not parse draft data.");
+      // ignore storage errors
+    }
+
+    fetch("/api/vendor/draft")
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.draft?.draft_payload) {
+          setHasSavedDraft(true);
+          setServerDraftPayload(res.draft.draft_payload);
+          setSavedDraftTimestamp(
+            new Date(res.draft.updated_at).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          );
+        }
+      })
+      .catch(() => {});
+  }, [initialData]);
+
+  const applyDraftObject = (d: Record<string, unknown>) => {
+    if (typeof d.businessName === "string") setBusinessName(d.businessName);
+    if (typeof d.ownerName === "string") setOwnerName(d.ownerName);
+    if (typeof d.businessDescription === "string") setBusinessDescription(d.businessDescription);
+    if (typeof d.businessPhone === "string") setBusinessPhone(d.businessPhone);
+    if (typeof d.email === "string") setEmail(d.email);
+    if (typeof d.primaryCategory === "string") setSelectedCategoryCode(d.primaryCategory);
+    if (typeof d.subcategory === "string") setSelectedSubcategoryCode(d.subcategory);
+    if (typeof d.stallType === "string") setStallType(d.stallType as VendorStallType);
+    if (typeof d.operatingHours === "string") setOperatingHours(d.operatingHours);
+    if (typeof d.state === "string") setState(d.state);
+    if (typeof d.district === "string") setDistrict(d.district);
+    if (typeof d.city === "string") setCity(d.city);
+    if (typeof d.locality === "string") setLocality(d.locality);
+    if (typeof d.businessAddress === "string") setBusinessAddress(d.businessAddress);
+    if (typeof d.pincode === "string") setPincode(d.pincode);
+    if (Array.isArray(d.servicesCatalog)) setServicesCatalog(d.servicesCatalog as VendorServiceItem[]);
+    if (Array.isArray(d.productCatalog)) setProductCatalog(d.productCatalog as VendorProductItem[]);
+  };
+
+  const handleRestoreDraft = () => {
+    if (serverDraftPayload) {
+      applyDraftObject(serverDraftPayload);
+      setHasSavedDraft(false);
+      toast.success("Saved business draft restored.");
+      return;
+    }
+    try {
+      const local = localStorage.getItem(LOCAL_STORAGE_DRAFT_KEY);
+      if (local) {
+        applyDraftObject(JSON.parse(local));
+        setHasSavedDraft(false);
+        toast.success("Saved business draft restored.");
+      }
+    } catch {
+      toast.error("Could not restore draft.");
     }
   };
 
@@ -210,82 +193,96 @@ export function DynamicVendorForm({ initialData, onSuccess }: DynamicVendorFormP
     localStorage.removeItem(LOCAL_STORAGE_DRAFT_KEY);
     fetch("/api/vendor/draft", { method: "DELETE" }).catch(() => {});
     setHasSavedDraft(false);
+    setServerDraftPayload(null);
     toast.info("Draft discarded.");
   };
 
-  // Build current form payload
   const buildPayload = (isDraft: boolean) => ({
-    businessName: businessName.trim() || (isDraft ? "Draft Stall" : ""),
-    displayName: businessName.trim() || "Local Vendor",
+    businessName: businessName.trim() || (isDraft ? "Draft Business" : ""),
+    displayName: businessName.trim() || "Local Business",
     ownerName: ownerName.trim() || businessName.trim(),
     primaryCategory: selectedCategoryCode,
     subcategory: selectedSubcategoryCode,
-    businessDescription,
-    preferredLanguage: locale,
-    businessPhone,
+    businessDescription: businessDescription.trim(),
+    preferredLanguage: locale || "en",
+    businessPhone: businessPhone.trim(),
+    email: email.trim() || null,
+    licenseNumber: licenseNumber.trim() || null,
     contactPreference,
-    businessAddress: `${locality}, ${city}, ${state} - ${pincode}`,
-    state,
-    district,
-    city,
-    locality,
-    pincode,
+    businessAddress:
+      businessAddress.trim() || [locality.trim(), city.trim(), state.trim()].filter(Boolean).join(", "),
+    state: state.trim(),
+    district: district.trim(),
+    city: city.trim(),
+    locality: locality.trim(),
+    pincode: pincode.trim(),
     stallType,
-    operatingHours,
+    availability,
+    operatingHours: operatingHours.trim(),
+    serviceRadiusKm: Math.max(1, Math.min(100, Number(serviceRadiusKm) || 15)),
+    serviceAreas: serviceAreasText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+    yearsInBusiness: Math.max(0, Math.min(80, Number(yearsInBusiness) || 1)),
     deliveryAvailable,
-    productCatalog,
     servicesCatalog,
-    businessImages,
-    categoryAttributes,
+    productCatalog,
     isDraft,
-    _savedAt: new Date().toISOString(),
   });
 
-  // Explicit Save as Draft
   const handleSaveDraft = async () => {
     setIsSavingDraft(true);
     try {
       const payload = buildPayload(true);
-      localStorage.setItem(LOCAL_STORAGE_DRAFT_KEY, JSON.stringify(payload));
-
-      await fetch("/api/vendor/draft", {
+      localStorage.setItem(
+        LOCAL_STORAGE_DRAFT_KEY,
+        JSON.stringify({ ...payload, _savedAt: new Date().toISOString() })
+      );
+      const res = await fetch("/api/vendor/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ draftStep: 1, draftPayload: payload }),
       });
-
-      toast.success("Draft saved! You can resume from any device.");
+      if (!res.ok) throw new Error("Draft save failed");
+      toast.success("Business draft saved.");
     } catch {
-      toast.success("Draft saved locally on this browser.");
+      toast.info("Draft saved in this browser.");
     } finally {
       setIsSavingDraft(false);
     }
   };
 
-  // Dynamic field value change
-  const handleFieldChange = (fieldId: string, value: any) => {
-    setCategoryAttributes((prev) => ({
+  const handleAddService = () => {
+    const priceNum = Number(newServicePrice);
+    if (!newServiceName.trim() || Number.isNaN(priceNum) || priceNum < 0) {
+      toast.error("Enter a service name and valid rate.");
+      return;
+    }
+    setServicesCatalog((prev) => [
       ...prev,
-      [fieldId]: value,
-    }));
+      {
+        id: `svc-${Date.now()}`,
+        name: newServiceName.trim(),
+        price: priceNum,
+        priceType: newServicePriceType,
+        durationEstimate: newServiceDuration.trim() || undefined,
+      },
+    ]);
+    setNewServiceName("");
+    setNewServicePrice("");
   };
 
-  // Add Product to Catalog
   const handleAddProduct = () => {
-    if (!newProductName.trim() || !newProductPrice) {
-      toast.error("Please enter both product name and price");
+    const priceNum = Number(newProductPrice);
+    if (!newProductName.trim() || Number.isNaN(priceNum) || priceNum < 0) {
+      toast.error("Enter an offering name and valid price.");
       return;
     }
-    const priceNum = parseFloat(newProductPrice);
-    if (isNaN(priceNum) || priceNum <= 0) {
-      toast.error("Please enter a valid price");
-      return;
-    }
-
     setProductCatalog((prev) => [
       ...prev,
       {
-        id: `prod-${Date.now()}`,
+        id: `item-${Date.now()}`,
         name: newProductName.trim(),
         price: priceNum,
         unit: newProductUnit.trim() || "piece",
@@ -296,120 +293,62 @@ export function DynamicVendorForm({ initialData, onSuccess }: DynamicVendorFormP
     setNewProductPrice("");
   };
 
-  const handleRemoveProduct = (id: string) => {
-    setProductCatalog((prev) => prev.filter((p) => p.id !== id));
-  };
-
-  // Add Service to Catalog
-  const handleAddService = () => {
-    if (!newServiceName.trim() || !newServicePrice) {
-      toast.error("Please enter both service name and rate");
-      return;
-    }
-    const priceNum = parseFloat(newServicePrice);
-    if (isNaN(priceNum) || priceNum <= 0) {
-      toast.error("Please enter a valid rate");
-      return;
-    }
-
-    setServicesCatalog((prev) => [
-      ...prev,
-      {
-        id: `svc-${Date.now()}`,
-        name: newServiceName.trim(),
-        price: priceNum,
-        priceType: newServicePriceType,
-        durationEstimate: newServiceDuration.trim() || "1 hour",
-      },
-    ]);
-    setNewServiceName("");
-    setNewServicePrice("");
-  };
-
-  const handleRemoveService = (id: string) => {
-    setServicesCatalog((prev) => prev.filter((s) => s.id !== id));
-  };
-
-  // Add Image URL
-  const handleAddImage = () => {
-    if (!newImageUrl.trim()) return;
-    setBusinessImages((prev) => [...prev, newImageUrl.trim()]);
-    setNewImageUrl("");
-    toast.success("Photo added to showcase");
-  };
-
-  const handleRemoveImage = (index: number) => {
-    setBusinessImages((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!businessName.trim()) {
-      toast.error("Please enter your business or stall name");
+    if (businessName.trim().length < 2) {
+      toast.error("Business or workshop name must be at least 2 characters.");
       return;
     }
-    if (!locality.trim() || !city.trim() || !pincode.trim()) {
-      toast.error("Please complete your stall location details");
+    if (!/^[1-9][0-9]{5}$/.test(pincode.trim())) {
+      toast.error("Enter a valid 6-digit Indian PIN code.");
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const payload = buildPayload(false);
-
       const res = await fetch("/api/vendor/profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(buildPayload(false)),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to save vendor profile");
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || json.error || "Could not save business profile.");
       }
-
-      // Clear draft on successful publication
       localStorage.removeItem(LOCAL_STORAGE_DRAFT_KEY);
-      fetch("/api/vendor/draft", { method: "DELETE" }).catch(() => {});
-
-      toast.success("Vendor profile published successfully with 0% commission!");
-      if (onSuccess) onSuccess(data.vendorId);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to save vendor profile");
+      toast.success("Business profile saved.");
+      onSuccess?.(json.vendorId);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save business profile.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 animate-in fade-in duration-300">
-      {/* Draft Resume Alert */}
+    <form onSubmit={handleSubmit} className="space-y-6">
       {hasSavedDraft && (
-        <div className="p-4 rounded-md bg-sand/20 border border-sand-400 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-2.5">
-            <RotateCcw className="w-5 h-5 text-sand-800" />
-            <div>
-              <p className="text-xs font-bold text-forest">You have an unfinished vendor draft</p>
-              <p className="text-[11px] text-charcoal-muted">
-                Last modified: {savedDraftTimestamp || "Recently"}. Would you like to resume where you left off?
-              </p>
-            </div>
+        <div
+          role="status"
+          className="rounded-md border border-border bg-surface-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <p className="text-sm font-semibold text-brand-ink">Saved draft available</p>
+            <p className="text-xs text-muted-foreground">
+              Resume your unfinished business details ({savedDraftTimestamp}).
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleRestoreDraft}
-              className="bg-forest text-ivory text-xs font-semibold h-8"
-            >
-              Resume Draft
+          <div className="flex items-center gap-2 shrink-0">
+            <Button type="button" size="sm" onClick={handleRestoreDraft} className="min-h-[44px]">
+              <RotateCcw className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              Restore Draft
             </Button>
             <Button
               type="button"
-              variant="outline"
               size="sm"
+              variant="outline"
               onClick={handleDiscardDraft}
-              className="border-forest/20 text-xs h-8 text-charcoal-muted"
+              className="min-h-[44px]"
             >
               Discard
             </Button>
@@ -417,616 +356,452 @@ export function DynamicVendorForm({ initialData, onSuccess }: DynamicVendorFormP
         </div>
       )}
 
-      {/* 1. Category Selection */}
-      <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-forest/10">
-          <Store className="w-5 h-5 text-forest" />
-          <div>
-            <h3 className="font-serif text-lg font-bold text-forest">
-              1. Business Category & Primary Trade
-            </h3>
-            <p className="text-xs text-charcoal-muted">
-              Choose the category that best describes your shop, stall, or craft workshop.
-            </p>
-          </div>
+      {/* 1. Business Category & Subcategory */}
+      <section className="rounded-md border border-border bg-card p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-brand-ink">1. Business Category &amp; Trade</h2>
+          <p className="text-xs text-muted-foreground">
+            Choose the primary sector and specialty that matches your local shop or service.
+          </p>
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-          {INDIAN_BUSINESS_CATEGORIES.map((cat) => {
-            const isSelected = selectedCategoryCode === cat.code;
-            return (
-              <button
-                key={cat.code}
-                type="button"
-                onClick={() => {
-                  setSelectedCategoryCode(cat.code);
-                  if (cat.subcategories.length > 0) {
-                    setSelectedSubcategoryCode(cat.subcategories[0].code);
-                  }
-                }}
-                className={`p-3 rounded-sm border text-left transition-all ${
-                  isSelected
-                    ? "bg-forest text-ivory border-forest shadow-sm"
-                    : "bg-background text-charcoal border-forest/15 hover:border-forest/30"
-                }`}
-              >
-                <span className="block font-bold text-xs">{cat.name}</span>
-                <span className={`block text-[10px] mt-0.5 ${isSelected ? "text-sand" : "text-charcoal-muted"}`}>
-                  {cat.hindiName}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Subcategory Pills */}
-        {activeCategory && activeCategory.subcategories.length > 0 && (
-          <div className="pt-3 border-t border-forest/10 space-y-2">
-            <Label className="text-xs font-semibold text-charcoal">
-              Specific Sub-Trade / Specialization *
-            </Label>
-            <div className="flex flex-wrap gap-2">
-              {activeCategory.subcategories.map((sub) => {
-                const isSubSelected = selectedSubcategoryCode === sub.code;
-                return (
-                  <button
-                    key={sub.code}
-                    type="button"
-                    onClick={() => setSelectedSubcategoryCode(sub.code)}
-                    className={`px-3 py-1.5 rounded text-xs border transition-colors ${
-                      isSubSelected
-                        ? "bg-forest text-ivory border-forest font-semibold"
-                        : "bg-background text-charcoal border-forest/15 hover:border-forest/30"
-                    }`}
-                  >
-                    {sub.name} ({sub.hindiName})
-                  </button>
-                );
-              })}
-            </div>
-            {activeSubcategory?.description && (
-              <p className="text-[11px] text-charcoal-muted italic pt-1">
-                {activeSubcategory.description}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 2. Business Overview */}
-      <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-        <h3 className="font-serif text-lg font-bold text-forest pb-2 border-b border-forest/10">
-          2. Business Overview & Contact
-        </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">Business or Stall Name *</Label>
+            <Label htmlFor="vendor-category">Primary category</Label>
+            <select
+              id="vendor-category"
+              value={selectedCategoryCode}
+              onChange={(e) => {
+                const nextCat = e.target.value;
+                setSelectedCategoryCode(nextCat);
+                const found = INDIAN_BUSINESS_CATEGORIES.find((c) => c.code === nextCat);
+                if (found?.subcategories[0]) {
+                  setSelectedSubcategoryCode(found.subcategories[0].code);
+                }
+              }}
+              className="w-full min-h-[44px] px-3 rounded-sm border border-border-strong bg-card text-foreground text-sm"
+            >
+              {INDIAN_BUSINESS_CATEGORIES.map((cat) => (
+                <option key={cat.code} value={cat.code}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-subcategory">Specialty / Subcategory</Label>
+            <select
+              id="vendor-subcategory"
+              value={selectedSubcategoryCode}
+              onChange={(e) => setSelectedSubcategoryCode(e.target.value)}
+              className="w-full min-h-[44px] px-3 rounded-sm border border-border-strong bg-card text-foreground text-sm"
+            >
+              {(activeCategory?.subcategories || []).map((sub) => (
+                <option key={sub.code} value={sub.code}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Business Identity & Contact */}
+      <section className="rounded-md border border-border bg-card p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-brand-ink">2. Business Profile &amp; Contact</h2>
+          <p className="text-xs text-muted-foreground">
+            Clear details help nearby customers verify what you do and how to reach you.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-business-name">Business or shop name *</Label>
             <Input
+              id="vendor-business-name"
+              required
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
-              placeholder="e.g. Rameshwar Handloom Works / Assam Tea Corner"
-              required
-              className="text-xs border-forest/20"
+              placeholder="e.g. Brahmaputra Tailoring & Alterations"
             />
           </div>
-
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">Owner / Master Artisan Name</Label>
+            <Label htmlFor="vendor-owner-name">Owner / Proprietor name *</Label>
             <Input
+              id="vendor-owner-name"
+              required
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
-              placeholder="e.g. Rameshwar Sharma"
-              className="text-xs border-forest/20"
+              placeholder="Full name"
             />
           </div>
-
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">Business Phone / WhatsApp *</Label>
+            <Label htmlFor="vendor-phone">Business mobile number</Label>
             <Input
+              id="vendor-phone"
               value={businessPhone}
               onChange={(e) => setBusinessPhone(e.target.value)}
-              placeholder="+91 98540 12345"
-              className="text-xs border-forest/20 font-mono"
+              placeholder="+91 98640 00000"
             />
           </div>
-
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">Customer Contact Preference</Label>
+            <Label htmlFor="vendor-contact-pref">Preferred customer contact</Label>
             <select
+              id="vendor-contact-pref"
               value={contactPreference}
-              onChange={(e) => setContactPreference(e.target.value as any)}
-              className="w-full text-xs h-9 px-3 rounded-sm border border-forest/20 bg-background text-charcoal"
+              onChange={(e) =>
+                setContactPreference(
+                  e.target.value as "phone" | "whatsapp" | "in_person" | "message"
+                )
+              }
+              className="w-full min-h-[44px] px-3 rounded-sm border border-border-strong bg-card text-foreground text-sm"
             >
-              <option value="phone">Direct Phone Call</option>
-              <option value="whatsapp">WhatsApp Message</option>
-              <option value="in_person">In-Person Stall Visit Only</option>
+              <option value="phone">Direct phone call</option>
+              <option value="whatsapp">WhatsApp message</option>
+              <option value="in_person">Visit shop in person</option>
+              <option value="message">KAAMSETU enquiry inbox</option>
             </select>
           </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label className="text-xs font-semibold text-charcoal">Business Description</Label>
-            <Textarea
-              value={businessDescription}
-              onChange={(e) => setBusinessDescription(e.target.value)}
-              placeholder="Describe your craft, goods, experience, and what makes your work trustworthy..."
-              rows={3}
-              className="text-xs border-forest/20"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Category-Specific Dynamic Fields */}
-      {activeSubcategory && activeSubcategory.fields.length > 0 && (
-        <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-          <div className="flex items-center gap-2 pb-2 border-b border-forest/10">
-            <Wrench className="w-5 h-5 text-forest" />
-            <div>
-              <h3 className="font-serif text-lg font-bold text-forest">
-                3. {activeSubcategory.name} — Specialized Trade Details
-              </h3>
-              <p className="text-xs text-charcoal-muted">
-                These customized fields adapt dynamically to your specific profession.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {activeSubcategory.fields.map((field) => {
-              const val = categoryAttributes[field.id];
-
-              if (field.type === "boolean") {
-                return (
-                  <div key={field.id} className="flex items-center gap-3 p-3 rounded-sm border border-forest/15 bg-background">
-                    <input
-                      type="checkbox"
-                      id={field.id}
-                      checked={Boolean(val)}
-                      onChange={(e) => handleFieldChange(field.id, e.target.checked)}
-                      className="rounded border-forest/30 text-forest focus:ring-forest h-4 w-4"
-                    />
-                    <label htmlFor={field.id} className="text-xs font-medium text-charcoal cursor-pointer">
-                      {field.defaultLabel}
-                    </label>
-                  </div>
-                );
-              }
-
-              if (field.type === "select" && field.options) {
-                return (
-                  <div key={field.id} className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-charcoal">{field.defaultLabel}</Label>
-                    <select
-                      value={val || ""}
-                      onChange={(e) => handleFieldChange(field.id, e.target.value)}
-                      className="w-full text-xs h-9 px-3 rounded-sm border border-forest/20 bg-background text-charcoal"
-                    >
-                      <option value="">Select option...</option>
-                      {field.options.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              }
-
-              if (field.type === "multiselect" && field.options) {
-                const currentVals: string[] = Array.isArray(val) ? val : [];
-                return (
-                  <div key={field.id} className="space-y-1.5 sm:col-span-2">
-                    <Label className="text-xs font-semibold text-charcoal">{field.defaultLabel}</Label>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {field.options.map((opt) => {
-                        const isChecked = currentVals.includes(opt.value);
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => {
-                              const updated = isChecked
-                                ? currentVals.filter((v) => v !== opt.value)
-                                : [...currentVals, opt.value];
-                              handleFieldChange(field.id, updated);
-                            }}
-                            className={`px-2.5 py-1 rounded text-xs border transition-colors ${
-                              isChecked
-                                ? "bg-forest text-ivory border-forest font-semibold"
-                                : "bg-card text-charcoal border-forest/15 hover:border-forest/30"
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div key={field.id} className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-charcoal">{field.defaultLabel}</Label>
-                  <Input
-                    type={field.type === "number" ? "number" : "text"}
-                    value={val || ""}
-                    onChange={(e) => handleFieldChange(field.id, e.target.value)}
-                    placeholder={field.placeholder || `Enter ${field.defaultLabel.toLowerCase()}`}
-                    className="text-xs border-forest/20"
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 4. Product Catalog / Menu Items */}
-      <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-        <div className="flex items-center justify-between pb-2 border-b border-forest/10">
-          <div>
-            <h3 className="font-serif text-lg font-bold text-forest">
-              4. Products & Physical Goods
-            </h3>
-            <p className="text-xs text-charcoal-muted mt-0.5">
-              List physical items, fabrics, or materials you sell with transparent unit pricing.
-            </p>
-          </div>
-          <Badge className="bg-forest/10 text-forest border-forest/20 text-xs">
-            {productCatalog.length} Products
-          </Badge>
-        </div>
-
-        {/* Existing Products */}
-        <div className="space-y-2">
-          {productCatalog.map((prod) => (
-            <div
-              key={prod.id}
-              className="flex items-center justify-between p-3 rounded-sm border border-forest/15 bg-background text-xs"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-forest">{prod.name}</span>
-                <span className="text-[11px] text-charcoal-muted">
-                  ₹{prod.price} / {prod.unit}
-                </span>
-                <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
-                  In Stock
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleRemoveProduct(prod.id)}
-                className="text-red-600 hover:text-red-800 p-1"
-                aria-label="Remove product"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {/* Add New Product */}
-        <div className="pt-2 border-t border-forest/10 flex flex-col sm:flex-row gap-2 items-end">
-          <div className="flex-1 space-y-1 w-full sm:w-auto">
-            <Label className="text-[11px] text-charcoal-muted">Product Name</Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-email">Business email (optional)</Label>
             <Input
-              value={newProductName}
-              onChange={(e) => setNewProductName(e.target.value)}
-              placeholder="e.g. Pure Muga Silk Gamusa / Joha Rice 1kg"
-              className="text-xs border-forest/20 h-9"
+              id="vendor-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="owner@example.com"
             />
           </div>
-          <div className="w-full sm:w-28 space-y-1">
-            <Label className="text-[11px] text-charcoal-muted">Price (₹)</Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-license">Trade license / Udyam / FSSAI ref (optional)</Label>
             <Input
-              type="number"
-              value={newProductPrice}
-              onChange={(e) => setNewProductPrice(e.target.value)}
-              placeholder="e.g. 450"
-              className="text-xs border-forest/20 h-9"
+              id="vendor-license"
+              value={licenseNumber}
+              onChange={(e) => setLicenseNumber(e.target.value)}
+              placeholder="Optional registration code"
             />
           </div>
-          <div className="w-full sm:w-28 space-y-1">
-            <Label className="text-[11px] text-charcoal-muted">Unit</Label>
-            <Input
-              value={newProductUnit}
-              onChange={(e) => setNewProductUnit(e.target.value)}
-              placeholder="e.g. piece / kg / meter"
-              className="text-xs border-forest/20 h-9"
-            />
-          </div>
-          <Button
-            type="button"
-            onClick={handleAddProduct}
-            variant="outline"
-            size="sm"
-            className="border-forest/30 text-forest hover:bg-forest/5 h-9 text-xs shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            Add Product
-          </Button>
-        </div>
-      </div>
-
-      {/* 5. Professional Services & Labor Rates */}
-      <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-        <div className="flex items-center justify-between pb-2 border-b border-forest/10">
-          <div>
-            <h3 className="font-serif text-lg font-bold text-forest">
-              5. Services & Labor Rates
-            </h3>
-            <p className="text-xs text-charcoal-muted mt-0.5">
-              List bespoke services, repair work, or consultations you provide with clear labor rates.
-            </p>
-          </div>
-          <Badge className="bg-sand/30 text-sand-800 border-sand/40 text-xs font-semibold">
-            {servicesCatalog.length} Services
-          </Badge>
         </div>
 
-        {/* Existing Services */}
-        <div className="space-y-2">
-          {servicesCatalog.map((svc) => (
-            <div
-              key={svc.id}
-              className="flex items-center justify-between p-3 rounded-sm border border-forest/15 bg-background text-xs"
-            >
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-forest">{svc.name}</span>
-                <span className="text-[11px] text-charcoal-muted">
-                  ₹{svc.price} ({svc.priceType.replace("_", " ")})
-                </span>
-                {svc.durationEstimate && (
-                  <span className="text-[10px] bg-forest/10 text-forest px-1.5 py-0.5 rounded">
-                    {svc.durationEstimate}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => handleRemoveService(svc.id)}
-                className="text-red-600 hover:text-red-800 p-1"
-                aria-label="Remove service"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {/* Add New Service */}
-        <div className="pt-2 border-t border-forest/10 flex flex-col sm:flex-row gap-2 items-end">
-          <div className="flex-1 space-y-1 w-full sm:w-auto">
-            <Label className="text-[11px] text-charcoal-muted">Service Title</Label>
-            <Input
-              value={newServiceName}
-              onChange={(e) => setNewServiceName(e.target.value)}
-              placeholder="e.g. Blouse Alteration / Inverter Safety Audit"
-              className="text-xs border-forest/20 h-9"
-            />
-          </div>
-          <div className="w-full sm:w-24 space-y-1">
-            <Label className="text-[11px] text-charcoal-muted">Rate (₹)</Label>
-            <Input
-              type="number"
-              value={newServicePrice}
-              onChange={(e) => setNewServicePrice(e.target.value)}
-              placeholder="e.g. 350"
-              className="text-xs border-forest/20 h-9"
-            />
-          </div>
-          <div className="w-full sm:w-28 space-y-1">
-            <Label className="text-[11px] text-charcoal-muted">Pricing Model</Label>
-            <select
-              value={newServicePriceType}
-              onChange={(e) => setNewServicePriceType(e.target.value as any)}
-              className="w-full text-xs h-9 px-2 rounded-sm border border-forest/20 bg-background text-charcoal"
-            >
-              <option value="fixed">Fixed Rate</option>
-              <option value="starting_from">Starting From</option>
-              <option value="per_hour">Per Hour</option>
-              <option value="per_day">Per Day</option>
-            </select>
-          </div>
-          <div className="w-full sm:w-28 space-y-1">
-            <Label className="text-[11px] text-charcoal-muted">Duration</Label>
-            <Input
-              value={newServiceDuration}
-              onChange={(e) => setNewServiceDuration(e.target.value)}
-              placeholder="e.g. 1-2 hours"
-              className="text-xs border-forest/20 h-9"
-            />
-          </div>
-          <Button
-            type="button"
-            onClick={handleAddService}
-            variant="outline"
-            size="sm"
-            className="border-forest/30 text-forest hover:bg-forest/5 h-9 text-xs shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            Add Service
-          </Button>
-        </div>
-      </div>
-
-      {/* 6. Workshop Photos & Showcase */}
-      <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-        <div className="flex items-center justify-between pb-2 border-b border-forest/10">
-          <div>
-            <h3 className="font-serif text-lg font-bold text-forest">
-              6. Workshop & Storefront Photos
-            </h3>
-            <p className="text-xs text-charcoal-muted mt-0.5">
-              Showcase authentic images of your physical shop, stall, or completed artisanal work.
-            </p>
-          </div>
-          <Badge className="bg-forest/10 text-forest border-forest/20 text-xs">
-            {businessImages.length} Photos
-          </Badge>
-        </div>
-
-        {/* Existing Image Thumbnails */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {businessImages.map((url, idx) => (
-            <div key={idx} className="relative group rounded border border-forest/20 overflow-hidden h-24 bg-forest/5">
-              <Image
-                src={url}
-                alt={`Photo ${idx + 1}`}
-                fill
-                sizes="(max-width: 640px) 50vw, 25vw"
-                className="object-cover"
-                unoptimized={url.startsWith("blob:") || url.startsWith("data:")}
-              />
-              <button
-                type="button"
-                onClick={() => handleRemoveImage(idx)}
-                className="absolute top-1 right-1 bg-destructive-red text-white p-1 rounded-full opacity-80 group-hover:opacity-100 transition-opacity"
-                title="Remove photo"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {/* Add Image URL */}
-        <div className="flex gap-2 items-center pt-2 border-t border-forest/10">
-          <Input
-            value={newImageUrl}
-            onChange={(e) => setNewImageUrl(e.target.value)}
-            placeholder="Paste public photo URL (e.g. https://images.unsplash.com/...)"
-            className="text-xs border-forest/20 h-9 flex-1"
+        <div className="space-y-1.5">
+          <Label htmlFor="vendor-description">About your work &amp; services</Label>
+          <Textarea
+            id="vendor-description"
+            rows={3}
+            value={businessDescription}
+            onChange={(e) => setBusinessDescription(e.target.value)}
+            placeholder="Describe your trade, specialties, typical turnaround time, and workshop location."
           />
-          <Button
-            type="button"
-            onClick={handleAddImage}
-            variant="outline"
-            size="sm"
-            className="border-forest/30 text-forest text-xs h-9 shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 mr-1" />
-            Add Photo
-          </Button>
         </div>
-      </div>
+      </section>
 
-      {/* 7. Shop Location & Operating Hours */}
-      <div className="p-6 rounded-md bg-card border border-forest/15 shadow-sovereign-sm space-y-4">
-        <h3 className="font-serif text-lg font-bold text-forest pb-2 border-b border-forest/10">
-          7. Location, Hours & Service Area
-        </h3>
+      {/* 3. Location, Operating Hours & Service Area */}
+      <section className="rounded-md border border-border bg-card p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-brand-ink">3. Location, Hours &amp; Service Area</h2>
+          <p className="text-xs text-muted-foreground">
+            Controlled active dispatch operates in Guwahati Urban (781001–781039) and Shillong Urban (793001–793022).
+          </p>
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">State / UT *</Label>
-            <Input
-              value={state}
-              onChange={(e) => setState(e.target.value)}
-              placeholder="e.g. Assam"
-              required
-              className="text-xs border-forest/20"
-            />
+            <Label htmlFor="vendor-city">City *</Label>
+            <Input id="vendor-city" required value={city} onChange={(e) => setCity(e.target.value)} />
           </div>
-
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">District *</Label>
+            <Label htmlFor="vendor-district">District *</Label>
             <Input
+              id="vendor-district"
+              required
               value={district}
               onChange={(e) => setDistrict(e.target.value)}
-              placeholder="e.g. Kamrup Metropolitan"
-              required
-              className="text-xs border-forest/20"
             />
           </div>
-
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">City or Town *</Label>
-            <Input
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g. Guwahati"
-              required
-              className="text-xs border-forest/20"
-            />
+            <Label htmlFor="vendor-state">State *</Label>
+            <Input id="vendor-state" required value={state} onChange={(e) => setState(e.target.value)} />
           </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label className="text-xs font-semibold text-charcoal">Locality / Stall Address *</Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-locality">Locality / Market area *</Label>
             <Input
+              id="vendor-locality"
+              required
               value={locality}
               onChange={(e) => setLocality(e.target.value)}
-              placeholder="e.g. Shop No. 4, Paltan Bazaar Main Road"
-              required
-              className="text-xs border-forest/20"
+              placeholder="e.g. Dispur, Fancy Bazaar, Police Bazar"
             />
           </div>
-
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold text-charcoal">PIN Code *</Label>
+            <Label htmlFor="vendor-pincode">6-digit PIN code *</Label>
             <Input
-              value={pincode}
-              onChange={(e) => setPincode(e.target.value)}
-              placeholder="e.g. 781001"
-              maxLength={6}
+              id="vendor-pincode"
               required
-              className="text-xs border-forest/20 font-mono"
+              maxLength={6}
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value.replace(/\D/g, ""))}
+              placeholder="781001"
             />
           </div>
-
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label className="text-xs font-semibold text-charcoal">Operating Hours</Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-years">Years in business</Label>
             <Input
-              value={operatingHours}
-              onChange={(e) => setOperatingHours(e.target.value)}
-              placeholder="e.g. 08:30 AM - 08:30 PM (Mon-Sat)"
-              className="text-xs border-forest/20"
+              id="vendor-years"
+              type="number"
+              min={0}
+              max={80}
+              value={yearsInBusiness}
+              onChange={(e) => setYearsInBusiness(e.target.value)}
             />
-          </div>
-
-          <div className="space-y-1.5 flex items-center gap-2 pt-6">
-            <input
-              type="checkbox"
-              id="deliveryAvailable"
-              checked={deliveryAvailable}
-              onChange={(e) => setDeliveryAvailable(e.target.checked)}
-              className="rounded border-forest/30 text-forest focus:ring-forest h-4 w-4"
-            />
-            <label htmlFor="deliveryAvailable" className="text-xs font-medium text-charcoal cursor-pointer">
-              Provides Local Delivery to Doorstep
-            </label>
           </div>
         </div>
-      </div>
 
-      {/* Action Buttons Bar: Save Draft vs Publish */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-forest/15">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-address">Shop / Workshop street address</Label>
+            <Input
+              id="vendor-address"
+              value={businessAddress}
+              onChange={(e) => setBusinessAddress(e.target.value)}
+              placeholder="House / shop number, street, landmark"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-hours">Operating hours</Label>
+            <Input
+              id="vendor-hours"
+              value={operatingHours}
+              onChange={(e) => setOperatingHours(e.target.value)}
+              placeholder="09:00 AM - 07:00 PM (Mon-Sat)"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-stall-type">Setup type</Label>
+            <select
+              id="vendor-stall-type"
+              value={stallType}
+              onChange={(e) => setStallType(e.target.value as VendorStallType)}
+              className="w-full min-h-[44px] px-3 rounded-sm border border-border-strong bg-card text-foreground text-sm"
+            >
+              {STALL_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-availability">Current availability</Label>
+            <select
+              id="vendor-availability"
+              value={availability}
+              onChange={(e) => setAvailability(e.target.value as VendorAvailabilityStatus)}
+              className="w-full min-h-[44px] px-3 rounded-sm border border-border-strong bg-card text-foreground text-sm"
+            >
+              <option value="open_today">Open today</option>
+              <option value="by_appointment">By appointment</option>
+              <option value="closed_today">Closed today</option>
+              <option value="temporarily_paused">Temporarily paused</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-radius">Service radius (km)</Label>
+            <Input
+              id="vendor-radius"
+              type="number"
+              min={1}
+              max={100}
+              value={serviceRadiusKm}
+              onChange={(e) => setServiceRadiusKm(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="vendor-areas">Neighborhoods / Service areas (comma separated)</Label>
+            <Input
+              id="vendor-areas"
+              value={serviceAreasText}
+              onChange={(e) => setServiceAreasText(e.target.value)}
+              placeholder="Dispur, Beltola, Six Mile, Ganeshguri"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer pt-1">
+          <input
+            type="checkbox"
+            checked={deliveryAvailable}
+            onChange={(e) => setDeliveryAvailable(e.target.checked)}
+            className="h-4 w-4 accent-primary"
+          />
+          On-site visits or local doorstep delivery available within service radius
+        </label>
+      </section>
+
+      {/* 4. Services & Local Offerings */}
+      <section className="rounded-md border border-border bg-card p-5 sm:p-6 space-y-5">
+        <div>
+          <h2 className="text-lg font-bold text-brand-ink">4. Services &amp; Local Offerings</h2>
+          <p className="text-xs text-muted-foreground">
+            List transparent service rates or local goods customers can enquire about (0% platform commission).
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <p className="text-xs font-semibold text-foreground uppercase tracking-wider">
+            Services ({servicesCatalog.length})
+          </p>
+          {servicesCatalog.length > 0 && (
+            <div className="space-y-2">
+              {servicesCatalog.map((svc) => (
+                <div
+                  key={svc.id}
+                  className="rounded-sm border border-border bg-surface-elevated p-3 flex items-center justify-between gap-3 text-sm"
+                >
+                  <div>
+                    <span className="font-semibold text-foreground">{svc.name}</span>
+                    <span className="text-xs text-muted-foreground ml-2 tabular-nums">
+                      ₹{svc.price} ({svc.priceType.replace("_", " ")})
+                      {svc.durationEstimate ? ` · ${svc.durationEstimate}` : ""}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setServicesCatalog((prev) => prev.filter((item) => item.id !== svc.id))
+                    }
+                    className="min-h-[44px]"
+                    aria-label={`Remove service ${svc.name}`}
+                  >
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <Input
+              aria-label="New service name"
+              value={newServiceName}
+              onChange={(e) => setNewServiceName(e.target.value)}
+              placeholder="Service name"
+            />
+            <Input
+              aria-label="New service rate in INR"
+              type="number"
+              min={0}
+              value={newServicePrice}
+              onChange={(e) => setNewServicePrice(e.target.value)}
+              placeholder="Rate (₹)"
+            />
+            <select
+              aria-label="Service rate unit"
+              value={newServicePriceType}
+              onChange={(e) =>
+                setNewServicePriceType(e.target.value as VendorServiceItem["priceType"])
+              }
+              className="min-h-[44px] px-3 rounded-sm border border-border-strong bg-card text-foreground text-sm"
+            >
+              <option value="fixed">Fixed rate</option>
+              <option value="starting_from">Starting from</option>
+              <option value="per_hour">Per hour</option>
+              <option value="per_day">Per day</option>
+              <option value="per_unit">Per unit</option>
+            </select>
+            <Button type="button" variant="outline" onClick={handleAddService} className="min-h-[44px]">
+              <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              Add Service
+            </Button>
+          </div>
+          <div className="sm:w-1/2">
+            <Input
+              aria-label="Estimated duration for new service"
+              value={newServiceDuration}
+              onChange={(e) => setNewServiceDuration(e.target.value)}
+              placeholder="Typical turnaround (e.g. 2 hours, Same day)"
+            />
+          </div>
+        </div>
+
+        <div className="border-t border-divider pt-4 space-y-3">
+          <p className="text-xs font-semibold text-foreground uppercase tracking-wider">
+            Local Goods / Stock Items ({productCatalog.length})
+          </p>
+          {productCatalog.length > 0 && (
+            <div className="space-y-2">
+              {productCatalog.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-sm border border-border bg-surface-elevated p-3 flex items-center justify-between gap-3 text-sm"
+                >
+                  <div>
+                    <span className="font-semibold text-foreground">{item.name}</span>
+                    <Badge variant="outline" className="ml-2 text-xs font-mono">
+                      ₹{item.price} / {item.unit}
+                    </Badge>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setProductCatalog((prev) => prev.filter((p) => p.id !== item.id))
+                    }
+                    className="min-h-[44px]"
+                    aria-label={`Remove offering ${item.name}`}
+                  >
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <Input
+              aria-label="New offering name"
+              value={newProductName}
+              onChange={(e) => setNewProductName(e.target.value)}
+              placeholder="Item / produce name"
+            />
+            <Input
+              aria-label="New offering price in INR"
+              type="number"
+              min={0}
+              value={newProductPrice}
+              onChange={(e) => setNewProductPrice(e.target.value)}
+              placeholder="Price (₹)"
+            />
+            <Input
+              aria-label="New offering unit"
+              value={newProductUnit}
+              onChange={(e) => setNewProductUnit(e.target.value)}
+              placeholder="Unit (piece, kg, meter)"
+            />
+            <Button type="button" variant="outline" onClick={handleAddProduct} className="min-h-[44px]">
+              <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              Add Offering
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
         <Button
           type="button"
           variant="outline"
+          disabled={isSavingDraft}
           onClick={handleSaveDraft}
-          disabled={isSavingDraft || isSubmitting}
-          className="border-forest/30 text-forest hover:bg-forest/5 text-xs font-semibold px-4 h-11"
+          className="min-h-[44px]"
         >
-          <Save className="w-4 h-4 mr-1.5 text-forest" />
-          {isSavingDraft ? "Saving Draft..." : "Save Draft & Continue Later"}
+          <Save className="w-4 h-4 mr-2" aria-hidden="true" />
+          {isSavingDraft ? "Saving Draft..." : "Save Draft for Later"}
         </Button>
 
-        <Button
-          type="submit"
-          disabled={isSubmitting || isSavingDraft}
-          className="bg-forest hover:bg-forest-600 text-ivory font-semibold px-8 h-11 text-sm shadow-sovereign-sm"
-        >
-          {isSubmitting ? (
-            <span>Publishing Profile...</span>
-          ) : (
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 mr-1 text-sand" />
-              Publish Profile (0% Commission)
-            </span>
-          )}
+        <Button type="submit" disabled={isSubmitting} className="min-h-[44px] px-6">
+          {isSubmitting ? "Saving Business Profile..." : "Save Business Profile"}
         </Button>
       </div>
     </form>

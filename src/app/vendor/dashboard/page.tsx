@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
-import { VendorDashboardView } from "@/components/vendor/vendor-dashboard-view";
+import { redirect } from "next/navigation";
 import { getAuthenticatedSession, getDashboardPathForRole } from "@/lib/auth/server";
 import { VendorService } from "@/server/services/vendor.service";
-import { redirect } from "next/navigation";
+import { VendorDashboardView } from "@/components/vendor/vendor-dashboard-view";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Vendor Hub & Business Dashboard | KAAMSETU",
+  title: "Vendor & Small-Business Dashboard | KAAMSETU",
   description:
-    "Manage your local shop, stall, service listings, produce catalog, operating hours, and customer inquiries with 0% platform commission.",
+    "Manage your local business profile, services, service areas, customer enquiries, storefront photos, and privacy controls on KAAMSETU with ₹0.00 platform commission.",
 };
 
 export default async function VendorDashboardPage() {
@@ -24,17 +24,16 @@ export default async function VendorDashboardPage() {
     redirect("/onboarding");
   }
 
-  let initialVendor = null;
+  let initialData = null;
   try {
-    const result = await VendorService.getProfileForUser(user.id);
-    initialVendor = result.vendor;
+    initialData = await VendorService.getDashboardSnapshot(user);
   } catch {
-    initialVendor = null;
+    initialData = null;
   }
 
   return (
     <div className="min-h-screen bg-background">
-      <VendorDashboardView initialVendor={initialVendor} />
+      <VendorDashboardView initialData={initialData} />
     </div>
   );
 }

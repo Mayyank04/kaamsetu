@@ -32,6 +32,11 @@ import {
 } from "@/schemas/role-onboarding.schema";
 import { ContractorOrganization, Institution } from "@/types/database.types";
 import { VendorProfile } from "@/types/vendor";
+import {
+  calculateVendorProfileCompletion,
+  DEFAULT_VENDOR_NOTIFICATION_PREFERENCES,
+  generateVendorSlug,
+} from "@/server/domain/vendor-rules";
 
 assertServerOnly("src/server/services/role-onboarding.service");
 
@@ -289,13 +294,37 @@ export class RoleOnboardingService {
         ? localDemoStore.findVendorProfileByUserId(user.id)
         : null;
       entityId = existingDemoVendor?.id || `vendor-${crypto.randomUUID().slice(0, 12)}`;
+      const vendorSlug =
+        existingDemoVendor?.slug || generateVendorSlug(input.businessName, user.id);
+      const normalizedStallType: VendorProfile["stallType"] =
+        input.stallType === "kiosk"
+          ? "street_kiosk"
+          : input.stallType === "other"
+          ? "fixed_stall"
+          : input.stallType;
+      const normalizedContact: VendorProfile["contactPreference"] =
+        input.contactPreference === "any" ? "phone" : input.contactPreference;
+      const computedCompletion = calculateVendorProfileCompletion({
+        businessName: input.businessName,
+        ownerName: input.ownerName,
+        primaryCategory: input.primaryCategory,
+        subcategory: input.subcategory,
+        businessDescription: input.businessDescription,
+        city: input.city,
+        state: input.state,
+        pincode: geo.pincode || input.pincode,
+        operatingHours: input.operatingHours,
+        servicesCatalog: existingDemoVendor?.servicesCatalog || [],
+        productCatalog: existingDemoVendor?.productCatalog || [],
+        businessImages: existingDemoVendor?.businessImages || [],
+      });
 
       if (isConfigured.supabase) {
         try {
           const supabase = createAdminClient();
           const { data: existingVendor } = await supabase
             .from("vendors")
-            .select("id")
+            .select("id, slug")
             .eq("user_id", user.id)
             .maybeSingle();
 
@@ -305,27 +334,38 @@ export class RoleOnboardingService {
               {
                 ...(existingVendor?.id ? { id: existingVendor.id } : {}),
                 user_id: user.id,
+                slug: existingVendor?.slug || vendorSlug,
                 business_name: input.businessName,
                 display_name: input.businessName,
                 owner_name: input.ownerName,
-                primary_category: input.primaryCategory,
+                primary_category_id: input.primaryCategory,
                 subcategory: input.subcategory,
                 business_description: input.businessDescription,
                 preferred_language: input.preferredLanguage,
+                supported_customer_languages: [input.preferredLanguage, "en"],
                 business_phone: user.phone || "",
-                contact_preference: input.contactPreference,
+                email: user.email || null,
+                contact_preference: normalizedContact,
                 business_address: input.locality || input.city,
                 state: input.state,
                 district: input.district,
                 city: input.city,
                 locality: input.locality || input.city,
                 pincode: geo.pincode || input.pincode,
-                stall_type: input.stallType,
+                stall_type: normalizedStallType,
                 operating_hours: input.operatingHours,
+                service_radius_km: existingDemoVendor?.serviceRadiusKm || 15,
+                service_areas: [input.locality || input.city].filter(Boolean),
                 delivery_available: input.deliveryAvailable,
+                availability: "open_today",
                 years_in_business: input.yearsInBusiness,
+                allow_direct_contact: input.allowDirectContact,
+                show_phone_publicly: input.allowDirectContact,
+                show_address_publicly: true,
+                notification_preferences: DEFAULT_VENDOR_NOTIFICATION_PREFERENCES,
+                is_draft: false,
                 is_published: input.publicDirectoryVisible,
-                profile_completion: 100,
+                profile_completion: computedCompletion,
                 updated_at: nowIso,
               },
               { onConflict: "user_id" }
@@ -349,40 +389,49 @@ export class RoleOnboardingService {
       const vendorProfile: VendorProfile = {
         id: entityId,
         userId: user.id,
+        slug: vendorSlug,
         businessName: input.businessName,
         displayName: input.businessName,
         ownerName: input.ownerName,
-        primaryCategory: input.primaryCategory as VendorProfile["primaryCategory"],
-        secondaryCategories: [],
+        primaryCategory: input.primaryCategory,
+        secondaryCategories: existingDemoVendor?.secondaryCategories || [],
         subcategory: input.subcategory,
         businessDescription: input.businessDescription,
         preferredLanguage: input.preferredLanguage,
         supportedCustomerLanguages: [input.preferredLanguage, "en"],
         businessPhone: user.phone || "",
-        contactPreference:
-          input.contactPreference === "any" ? "phone" : input.contactPreference,
+        email: user.email || null,
+        contactPreference: normalizedContact,
         businessAddress: input.locality || input.city,
         state: input.state,
         district: input.district,
         city: input.city,
         locality: input.locality || input.city,
         pincode: geo.pincode || input.pincode,
-        stallType:
-          input.stallType === "kiosk"
-            ? "street_kiosk"
-            : input.stallType === "other"
-            ? "fixed_stall"
-            : input.stallType,
+        stallType: normalizedStallType,
         operatingHours: input.operatingHours,
-        serviceRadiusKm: 10,
+        serviceRadiusKm: existingDemoVendor?.serviceRadiusKm || 15,
+        serviceAreas: existingDemoVendor?.serviceAreas?.length
+          ? existingDemoVendor.serviceAreas
+          : [input.locality || input.city].filter(Boolean),
         deliveryAvailable: input.deliveryAvailable,
-        productCatalog: [],
+        allowDirectContact: input.allowDirectContact,
+        showPhonePublicly: input.allowDirectContact,
+        showAddressPublicly: true,
+        notificationPreferences:
+          existingDemoVendor?.notificationPreferences || DEFAULT_VENDOR_NOTIFICATION_PREFERENCES,
+        productCatalog: existingDemoVendor?.productCatalog || [],
+        servicesCatalog: existingDemoVendor?.servicesCatalog || [],
+        businessImages: existingDemoVendor?.businessImages || [],
+        isDraft: false,
         priceModel: "unit",
         availability: "open_today",
         yearsInBusiness: input.yearsInBusiness,
-        categoryAttributes: {},
-        verificationStatus: "self_declared",
-        profileCompletion: 100,
+        categoryAttributes: existingDemoVendor?.categoryAttributes || {},
+        licenseNumber: existingDemoVendor?.licenseNumber || null,
+        verificationStatus: existingDemoVendor?.verificationStatus || "self_declared",
+        platformCommissionAmount: 0,
+        profileCompletion: computedCompletion,
         isPublished: input.publicDirectoryVisible,
         createdAt: existingDemoVendor?.createdAt || nowIso,
         updatedAt: nowIso,

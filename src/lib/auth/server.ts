@@ -683,11 +683,20 @@ export async function requireOwnedVendor(vendorId: string): Promise<Authenticate
     throw new AuthError("Forbidden: Vendor scope is required.", 403);
   }
 
-  if (user.isDemo && process.env.NODE_ENV !== "production") {
-    if (!user.vendorId || user.vendorId !== vendorId) {
-      throw new AuthError("Forbidden: You do not own or manage this vendor account.", 403);
+  if (isDemoPersistenceAllowed()) {
+    const localVendor = localDemoStore.findVendorProfileByUserId(user.id);
+    if (localVendor) {
+      if (localVendor.id !== vendorId) {
+        throw new AuthError("Forbidden: You do not own or manage this vendor account.", 403);
+      }
+      return user;
     }
-    return user;
+    if (user.isDemo) {
+      if (!user.vendorId || user.vendorId !== vendorId) {
+        throw new AuthError("Forbidden: You do not own or manage this vendor account.", 403);
+      }
+      return user;
+    }
   }
 
   const supabase = await createServerSupabaseClient();

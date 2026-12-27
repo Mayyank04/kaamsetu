@@ -5839,6 +5839,7 @@ project_crew_assignments: {
         Row: {
           id: string;
           user_id: string;
+          slug: string | null;
           business_name: string;
           display_name: string | null;
           owner_name: string | null;
@@ -5847,7 +5848,9 @@ project_crew_assignments: {
           subcategory: string | null;
           business_description: string | null;
           preferred_language: string | null;
+          supported_customer_languages: Json;
           business_phone: string | null;
+          email: string | null;
           contact_preference: string | null;
           business_address: string | null;
           state: string | null;
@@ -5857,7 +5860,17 @@ project_crew_assignments: {
           pincode: string | null;
           stall_type: string | null;
           operating_hours: string | null;
+          service_radius_km: number;
+          service_areas: Json;
           delivery_available: boolean;
+          availability: string;
+          years_in_business: number;
+          license_number: string | null;
+          allow_direct_contact: boolean;
+          show_phone_publicly: boolean;
+          show_address_publicly: boolean;
+          notification_preferences: Json;
+          platform_commission_amount: number;
           product_catalog: Json;
           services_catalog: Json;
           business_images: Json;
@@ -5872,6 +5885,7 @@ project_crew_assignments: {
         Insert: {
           id?: string;
           user_id: string;
+          slug?: string | null;
           business_name: string;
           display_name?: string | null;
           owner_name?: string | null;
@@ -5880,7 +5894,9 @@ project_crew_assignments: {
           subcategory?: string | null;
           business_description?: string | null;
           preferred_language?: string | null;
+          supported_customer_languages?: Json;
           business_phone?: string | null;
+          email?: string | null;
           contact_preference?: string | null;
           business_address?: string | null;
           state?: string | null;
@@ -5890,7 +5906,17 @@ project_crew_assignments: {
           pincode?: string | null;
           stall_type?: string | null;
           operating_hours?: string | null;
+          service_radius_km?: number;
+          service_areas?: Json;
           delivery_available?: boolean;
+          availability?: string;
+          years_in_business?: number;
+          license_number?: string | null;
+          allow_direct_contact?: boolean;
+          show_phone_publicly?: boolean;
+          show_address_publicly?: boolean;
+          notification_preferences?: Json;
+          platform_commission_amount?: number;
           product_catalog?: Json;
           services_catalog?: Json;
           business_images?: Json;
@@ -5903,6 +5929,7 @@ project_crew_assignments: {
           updated_at?: string;
         };
         Update: {
+          slug?: string | null;
           business_name?: string;
           display_name?: string | null;
           owner_name?: string | null;
@@ -5911,7 +5938,9 @@ project_crew_assignments: {
           subcategory?: string | null;
           business_description?: string | null;
           preferred_language?: string | null;
+          supported_customer_languages?: Json;
           business_phone?: string | null;
+          email?: string | null;
           contact_preference?: string | null;
           business_address?: string | null;
           state?: string | null;
@@ -5921,7 +5950,17 @@ project_crew_assignments: {
           pincode?: string | null;
           stall_type?: string | null;
           operating_hours?: string | null;
+          service_radius_km?: number;
+          service_areas?: Json;
           delivery_available?: boolean;
+          availability?: string;
+          years_in_business?: number;
+          license_number?: string | null;
+          allow_direct_contact?: boolean;
+          show_phone_publicly?: boolean;
+          show_address_publicly?: boolean;
+          notification_preferences?: Json;
+          platform_commission_amount?: number;
           product_catalog?: Json;
           services_catalog?: Json;
           business_images?: Json;
@@ -5930,6 +5969,93 @@ project_crew_assignments: {
           verification_status?: string;
           profile_completion?: number;
           is_published?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      vendor_media_assets: {
+        Row: {
+          id: string;
+          vendor_id: string;
+          user_id: string;
+          kind: "storefront" | "workshop" | "catalog" | "logo";
+          storage_bucket: string;
+          storage_path: string;
+          public_url: string;
+          mime_type: "image/jpeg" | "image/png" | "image/webp";
+          byte_size: number;
+          sha256_digest: string;
+          caption: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          vendor_id: string;
+          user_id: string;
+          kind?: "storefront" | "workshop" | "catalog" | "logo";
+          storage_bucket?: string;
+          storage_path: string;
+          public_url: string;
+          mime_type: "image/jpeg" | "image/png" | "image/webp";
+          byte_size: number;
+          sha256_digest: string;
+          caption?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          caption?: string | null;
+          kind?: "storefront" | "workshop" | "catalog" | "logo";
+        };
+        Relationships: [];
+      };
+      vendor_enquiries: {
+        Row: {
+          id: string;
+          enquiry_reference: string;
+          vendor_id: string;
+          customer_user_id: string;
+          customer_name: string;
+          customer_phone: string | null;
+          enquiry_type: "service_booking" | "quote_request" | "availability_check" | "callback_request";
+          service_or_item_name: string;
+          message: string;
+          requested_date: string | null;
+          location_address: string | null;
+          location_city: string;
+          location_pincode: string;
+          estimated_amount: number | null;
+          platform_commission_amount: number;
+          status: "new" | "accepted" | "scheduled" | "completed" | "declined" | "cancelled";
+          vendor_response_note: string | null;
+          idempotency_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          enquiry_reference: string;
+          vendor_id: string;
+          customer_user_id: string;
+          customer_name: string;
+          customer_phone?: string | null;
+          enquiry_type?: "service_booking" | "quote_request" | "availability_check" | "callback_request";
+          service_or_item_name: string;
+          message: string;
+          requested_date?: string | null;
+          location_address?: string | null;
+          location_city: string;
+          location_pincode: string;
+          estimated_amount?: number | null;
+          platform_commission_amount?: number;
+          status?: "new" | "accepted" | "scheduled" | "completed" | "declined" | "cancelled";
+          vendor_response_note?: string | null;
+          idempotency_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: "new" | "accepted" | "scheduled" | "completed" | "declined" | "cancelled";
+          vendor_response_note?: string | null;
           updated_at?: string;
         };
         Relationships: [];

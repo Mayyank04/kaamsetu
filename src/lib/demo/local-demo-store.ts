@@ -25,7 +25,7 @@ import {
   WorkerAssociationEvent,
   WorkforceInvitation,
 } from "@/types/database.types";
-import { VendorProfile } from "@/types/vendor";
+import { VendorEnquiry, VendorMediaAsset, VendorProfile } from "@/types/vendor";
 import {
   DashboardPortfolioItem,
   DashboardReview,
@@ -436,10 +436,21 @@ export interface DemoCredentialAuditEventRecord {
   created_at: string;
 }
 
+export interface DemoVendorDraftRecord {
+  id: string;
+  user_id: string;
+  draft_step: number;
+  draft_payload: Record<string, unknown>;
+  updated_at: string;
+}
+
 interface PersistedDemoData {
   accounts: Record<string, DemoAccountRecord>;
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
   vendorProfiles: Record<string, VendorProfile>;
+  vendorDrafts: Record<string, DemoVendorDraftRecord>;
+  vendorMediaAssets: Record<string, VendorMediaAsset>;
+  vendorEnquiries: Record<string, VendorEnquiry>;
   contractorOrgs: Record<string, ContractorOrganization>;
   contractorTeamMembers: Record<string, DemoContractorTeamMemberRecord>;
   contractorWorkforce: Record<string, ContractorWorkforce>;
@@ -514,6 +525,9 @@ function createEmptyStore(): PersistedDemoData {
     accounts: {},
     workerProfiles: {},
     vendorProfiles: {},
+    vendorDrafts: {},
+    vendorMediaAssets: {},
+    vendorEnquiries: {},
     contractorOrgs: {},
     contractorTeamMembers: {},
     contractorWorkforce: {},
@@ -557,6 +571,9 @@ function getMemoryContainer(): PersistedDemoData {
           accounts: parsed.accounts || {},
           workerProfiles: parsed.workerProfiles || {},
           vendorProfiles: parsed.vendorProfiles || {},
+          vendorDrafts: parsed.vendorDrafts || {},
+          vendorMediaAssets: parsed.vendorMediaAssets || {},
+          vendorEnquiries: parsed.vendorEnquiries || {},
           contractorOrgs: parsed.contractorOrgs || {},
           contractorTeamMembers: parsed.contractorTeamMembers || {},
           contractorWorkforce: parsed.contractorWorkforce || {},
@@ -926,9 +943,21 @@ export const localDemoStore = {
       (v) => v.userId === profile.userId
     );
     const merged: VendorProfile = existing
-      ? { ...profile, id: existing.id, createdAt: existing.createdAt }
+      ? {
+          ...existing,
+          ...profile,
+          id: existing.id,
+          createdAt: existing.createdAt,
+        }
       : profile;
     store.vendorProfiles[merged.id] = merged;
+    const acc = store.accounts[merged.userId];
+    if (acc && !merged.isDraft && !acc.onboarding_completed) {
+      const nowIso = new Date().toISOString();
+      acc.onboarding_completed = true;
+      acc.onboarding_completed_at = nowIso;
+      acc.updated_at = nowIso;
+    }
     flushToDisk(store);
     return merged;
   },
@@ -938,6 +967,126 @@ export const localDemoStore = {
     return (
       Object.values(store.vendorProfiles).find((v) => v.userId === userId) || null
     );
+  },
+
+  findVendorProfileById(vendorId: string): VendorProfile | null {
+    const store = getMemoryContainer();
+    return store.vendorProfiles[vendorId] || null;
+  },
+
+  findVendorProfileBySlug(slug: string): VendorProfile | null {
+    const store = getMemoryContainer();
+    const norm = slug.trim().toLowerCase();
+    return (
+      Object.values(store.vendorProfiles).find(
+        (v) => v.slug.toLowerCase() === norm || v.id === slug
+      ) || null
+    );
+  },
+
+  listPublishedVendorProfiles(): VendorProfile[] {
+    const store = getMemoryContainer();
+    return Object.values(store.vendorProfiles)
+      .filter((v) => v.isPublished && !v.isDraft)
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  },
+
+  saveVendorDraft(userId: string, draftStep: number, draftPayload: Record<string, unknown>): DemoVendorDraftRecord {
+    const store = getMemoryContainer();
+    const existing = store.vendorDrafts[userId];
+    const rec: DemoVendorDraftRecord = {
+      id: existing?.id || `vdraft-${crypto.randomUUID().slice(0, 12)}`,
+      user_id: userId,
+      draft_step: draftStep,
+      draft_payload: draftPayload,
+      updated_at: new Date().toISOString(),
+    };
+    store.vendorDrafts[userId] = rec;
+    flushToDisk(store);
+    return rec;
+  },
+
+  getVendorDraftByUserId(userId: string): DemoVendorDraftRecord | null {
+    const store = getMemoryContainer();
+    return store.vendorDrafts[userId] || null;
+  },
+
+  deleteVendorDraft(userId: string): void {
+    const store = getMemoryContainer();
+    if (store.vendorDrafts[userId]) {
+      delete store.vendorDrafts[userId];
+      flushToDisk(store);
+    }
+  },
+
+  saveVendorMediaAsset(asset: VendorMediaAsset): VendorMediaAsset {
+    const store = getMemoryContainer();
+    store.vendorMediaAssets[asset.id] = asset;
+    flushToDisk(store);
+    return asset;
+  },
+
+  listVendorMediaAssets(vendorId: string): VendorMediaAsset[] {
+    const store = getMemoryContainer();
+    return Object.values(store.vendorMediaAssets)
+      .filter((m) => m.vendorId === vendorId)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  },
+
+  getVendorMediaAssetById(assetId: string): VendorMediaAsset | null {
+    const store = getMemoryContainer();
+    return store.vendorMediaAssets[assetId] || null;
+  },
+
+  deleteVendorMediaAsset(assetId: string, userId: string): boolean {
+    const store = getMemoryContainer();
+    const existing = store.vendorMediaAssets[assetId];
+    if (!existing || existing.userId !== userId) return false;
+    delete store.vendorMediaAssets[assetId];
+    flushToDisk(store);
+    return true;
+  },
+
+  saveVendorEnquiry(enquiry: VendorEnquiry): VendorEnquiry {
+    const store = getMemoryContainer();
+    store.vendorEnquiries[enquiry.id] = enquiry;
+    flushToDisk(store);
+    return enquiry;
+  },
+
+  getVendorEnquiryById(enquiryId: string): VendorEnquiry | null {
+    const store = getMemoryContainer();
+    return store.vendorEnquiries[enquiryId] || null;
+  },
+
+  findVendorEnquiryByIdempotency(
+    customerUserId: string,
+    vendorId: string,
+    idempotencyKey: string
+  ): VendorEnquiry | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.vendorEnquiries).find(
+        (e) =>
+          e.customerUserId === customerUserId &&
+          e.vendorId === vendorId &&
+          e.idempotencyKey === idempotencyKey
+      ) || null
+    );
+  },
+
+  listVendorEnquiries(vendorId: string): VendorEnquiry[] {
+    const store = getMemoryContainer();
+    return Object.values(store.vendorEnquiries)
+      .filter((e) => e.vendorId === vendorId)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  },
+
+  listCustomerVendorEnquiries(customerUserId: string): VendorEnquiry[] {
+    const store = getMemoryContainer();
+    return Object.values(store.vendorEnquiries)
+      .filter((e) => e.customerUserId === customerUserId)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   },
 
   saveContractorOrg(org: ContractorOrganization): ContractorOrganization {

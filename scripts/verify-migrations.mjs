@@ -1047,6 +1047,172 @@ export function runLivePostgresVerification() {
 
       return "Inst A/B isolated; dual-approval DB check enforced; anti-spoofing trigger active; member revoke & atomic RPCs verified";
     });
+
+    // T16: Phase 15 Vendor Role Enforcement, Anti-Spoofing, Private Owner Read, Cross-Vendor Enquiries & Zero Commission
+    runTest("T16: Phase 15 vendor DB role check, anti-spoofing trigger, cross-vendor RLS, zero-commission & atomic enquiries", () => {
+      // Seed Vendor A, Vendor B, Worker W, and Customer C
+      const seed = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+          ('55555555-5555-5555-5555-555555550001', 'va@phone.kaamsetu.internal', '{"full_name":"Vendor A","role":"vendor","phone":"+919864550001"}'),
+          ('55555555-5555-5555-5555-555555550002', 'vb@phone.kaamsetu.internal', '{"full_name":"Vendor B","role":"vendor","phone":"+919864550002"}'),
+          ('55555555-5555-5555-5555-555555550003', 'ww@phone.kaamsetu.internal', '{"full_name":"Worker W","role":"worker","phone":"+919864550003"}'),
+          ('55555555-5555-5555-5555-555555550004', 'cc@phone.kaamsetu.internal', '{"full_name":"Customer C","role":"customer","phone":"+919864550004"}')
+        ON CONFLICT DO NOTHING;
+
+        UPDATE public.profiles SET role = 'vendor' WHERE id IN ('55555555-5555-5555-5555-555555550001','55555555-5555-5555-5555-555555550002');
+        UPDATE public.profiles SET role = 'worker' WHERE id = '55555555-5555-5555-5555-555555550003';
+        UPDATE public.profiles SET role = 'customer' WHERE id = '55555555-5555-5555-5555-555555550004';
+      `);
+      if (seed.status !== 0) throw new Error("T16 seed failed: " + seed.stderr);
+
+      // 1. Worker W (profiles.role='worker') MUST be blocked from inserting into public.vendors under RLS
+      const workerInsert = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550003';
+        INSERT INTO public.vendors (user_id, business_name, display_name, state, district, city, locality, pincode)
+        VALUES ('55555555-5555-5555-5555-555555550003', 'Fake Worker Shop', 'Fake Shop', 'Assam', 'Kamrup Metropolitan', 'Guwahati', 'Dispur', '781006');
+        COMMIT;
+      `);
+      if (workerInsert.status === 0) {
+        throw new Error("RLS failed to block non-vendor (worker) from inserting into public.vendors!");
+      }
+
+      // 2. Vendor A attempting to spoof verification_status='institution_verified' on INSERT must fail trigger
+      const spoofInsert = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550001';
+        INSERT INTO public.vendors (user_id, business_name, display_name, state, district, city, locality, pincode, verification_status)
+        VALUES ('55555555-5555-5555-5555-555555550001', 'Assam Loom House', 'Assam Loom House', 'Assam', 'Kamrup Metropolitan', 'Guwahati', 'Fancy Bazaar', '781001', 'institution_verified');
+        COMMIT;
+      `);
+      if (spoofInsert.status === 0) {
+        throw new Error("Anti-spoofing trigger failed to block self-verified vendor INSERT!");
+      }
+
+      // 3. Vendor A legitimately creates PRIVATE (is_published=false) vendor profile, reads own private row, Vendor B sees 0
+      const vaInsert = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550001';
+        INSERT INTO public.vendors (id, user_id, slug, business_name, display_name, primary_category_id, subcategory, state, district, city, locality, pincode, is_published)
+        VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeee0001', '55555555-5555-5555-5555-555555550001', 'assam-loom-house-t16', 'Assam Loom House', 'Assam Loom House', 'clothing', 'tailor', 'Assam', 'Kamrup Metropolitan', 'Guwahati', 'Fancy Bazaar', '781001', false);
+        COMMIT;
+      `);
+      if (vaInsert.status !== 0) throw new Error("Legitimate Vendor A insert failed: " + vaInsert.stderr);
+
+      const vaReadOwnPrivate = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550001';
+        SELECT count(*) FROM public.vendors WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001';
+        COMMIT;
+      `);
+      if (vaReadOwnPrivate.status !== 0 || vaReadOwnPrivate.stdout.trim() !== "1") {
+        throw new Error("Vendor A could not read own unpublished private profile: " + vaReadOwnPrivate.stdout);
+      }
+
+      const vbReadVaPrivate = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550002';
+        SELECT count(*) FROM public.vendors WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001';
+        COMMIT;
+      `);
+      if (vbReadVaPrivate.status !== 0 || vbReadVaPrivate.stdout.trim() !== "0") {
+        throw new Error("Cross-vendor leak: Vendor B saw Vendor A unpublished profile!");
+      }
+
+      // 4. Vendor A attempting to spoof verification_status on UPDATE must fail trigger
+      const spoofUpdate = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550001';
+        UPDATE public.vendors SET verification_status = 'physically_inspected' WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001';
+        COMMIT;
+      `);
+      if (spoofUpdate.status === 0) {
+        throw new Error("Anti-spoofing trigger failed to block vendor verification_status UPDATE!");
+      }
+
+      // 5. Publish Vendor A & test non-zero commission blocked on vendor_enquiries
+      const publishAndComm = psql(`
+        UPDATE public.vendors SET is_published = true WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001';
+        INSERT INTO public.vendor_enquiries (enquiry_reference, vendor_id, customer_user_id, customer_name, service_or_item_name, message, location_city, location_pincode, platform_commission_amount)
+        VALUES ('KS-VEN-BADCOMM', 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001', '55555555-5555-5555-5555-555555550004', 'Customer C', 'Tailoring', 'Need blouse alteration', 'Guwahati', '781001', 25.00);
+      `);
+      if (publishAndComm.status === 0) {
+        throw new Error("Zero-commission CHECK constraint failed to block platform_commission_amount = 25.00!");
+      }
+
+      // 6. Customer C creates legitimate enquiry for published Vendor A; Vendor A sees 1, Vendor B sees 0
+      const enqInsert = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550004';
+        INSERT INTO public.vendor_enquiries (id, enquiry_reference, vendor_id, customer_user_id, customer_name, customer_phone, enquiry_type, service_or_item_name, message, location_city, location_pincode)
+        VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeee0010', 'KS-VEN-T16-01', 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0001', '55555555-5555-5555-5555-555555550004', 'Customer C', '+919864550004', 'service_booking', 'Custom Kurta Stitching', 'Need stitching before Friday', 'Guwahati', '781001');
+        COMMIT;
+      `);
+      if (enqInsert.status !== 0) throw new Error("Customer C enquiry insert failed: " + enqInsert.stderr);
+
+      const vaSeesEnq = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550001';
+        SELECT count(*) FROM public.vendor_enquiries WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0010';
+        COMMIT;
+      `);
+      const vbSeesEnq = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL request.jwt.claim.sub = '55555555-5555-5555-5555-555555550002';
+        SELECT count(*) FROM public.vendor_enquiries WHERE id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeee0010';
+        COMMIT;
+      `);
+      if (vaSeesEnq.stdout.trim() !== "1" || vbSeesEnq.stdout.trim() !== "0") {
+        throw new Error(`Cross-vendor enquiry isolation failed: va=${vaSeesEnq.stdout.trim()}, vb=${vbSeesEnq.stdout.trim()}`);
+      }
+
+      // 7. Atomic transition RPC: new -> accepted -> completed; terminal completed blocks further mutation
+      const t1 = psql(`
+        SELECT (public.transition_vendor_enquiry_atomic(
+          'eeeeeeee-eeee-eeee-eeee-eeeeeeee0010',
+          '55555555-5555-5555-5555-555555550001',
+          'vendor',
+          'accepted',
+          'Confirmed for Thursday afternoon'
+        )).status;
+      `);
+      const t2 = psql(`
+        SELECT (public.transition_vendor_enquiry_atomic(
+          'eeeeeeee-eeee-eeee-eeee-eeeeeeee0010',
+          '55555555-5555-5555-5555-555555550001',
+          'vendor',
+          'completed',
+          'Delivered and completed'
+        )).status;
+      `);
+      if (t1.status !== 0 || t1.stdout.trim() !== "accepted" || t2.status !== 0 || t2.stdout.trim() !== "completed") {
+        throw new Error(`Atomic enquiry RPC transitions failed: t1=${t1.stdout}/${t1.stderr}, t2=${t2.stdout}/${t2.stderr}`);
+      }
+
+      const illegalAfterComplete = psql(`
+        SELECT (public.transition_vendor_enquiry_atomic(
+          'eeeeeeee-eeee-eeee-eeee-eeeeeeee0010',
+          '55555555-5555-5555-5555-555555550001',
+          'vendor',
+          'declined',
+          'Should fail'
+        )).status;
+      `);
+      if (illegalAfterComplete.status === 0) {
+        throw new Error("Atomic enquiry RPC failed to block transition from terminal completed state!");
+      }
+
+      return "Vendor DB role check, anti-spoofing trigger, private-owner read, cross-vendor enquiry RLS, zero-commission & atomic RPC verified";
+    });
   });
 
   // ---------------------------------------------------------------------------
