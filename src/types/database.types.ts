@@ -1260,6 +1260,10 @@ export interface Database {
           reason: string;
           details: string | null;
           status: "pending" | "under_review" | "resolved" | "dismissed";
+          resolution_reason?: string | null;
+          moderator_id?: string | null;
+          resolved_at?: string | null;
+          updated_at?: string;
           created_at: string;
         };
         Insert: {
@@ -1270,6 +1274,10 @@ export interface Database {
           reason: string;
           details?: string | null;
           status?: "pending" | "under_review" | "resolved" | "dismissed";
+          resolution_reason?: string | null;
+          moderator_id?: string | null;
+          resolved_at?: string | null;
+          updated_at?: string;
           created_at?: string;
         };
         Update: {
@@ -1280,7 +1288,152 @@ export interface Database {
           reason?: string;
           details?: string | null;
           status?: "pending" | "under_review" | "resolved" | "dismissed";
+          resolution_reason?: string | null;
+          moderator_id?: string | null;
+          resolved_at?: string | null;
+          updated_at?: string;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      admin_governance_audit_logs: {
+        Row: {
+          id: string;
+          actor_user_id: string;
+          actor_role: string;
+          mfa_verified: boolean;
+          action: string;
+          target_type: string;
+          target_id: string;
+          reason: string;
+          previous_state: Json | null;
+          new_state: Json | null;
+          dual_approval_id: string | null;
+          redacted_export_meta: Json | null;
+          prev_entry_digest: string | null;
+          entry_digest: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          actor_user_id: string;
+          actor_role?: string;
+          mfa_verified?: boolean;
+          action: string;
+          target_type: string;
+          target_id: string;
+          reason: string;
+          previous_state?: Json | null;
+          new_state?: Json | null;
+          dual_approval_id?: string | null;
+          redacted_export_meta?: Json | null;
+          prev_entry_digest?: string | null;
+          entry_digest: string;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+
+      platform_feature_flags: {
+        Row: {
+          flag_key: string;
+          display_name: string;
+          description: string;
+          category: "rollout" | "trust_safety" | "payments" | "ai_voice" | "marketplace" | "operations";
+          is_enabled: boolean;
+          requires_dual_approval: boolean;
+          rollout_scope: string;
+          updated_by: string | null;
+          last_change_reason: string | null;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          flag_key: string;
+          display_name: string;
+          description: string;
+          category: "rollout" | "trust_safety" | "payments" | "ai_voice" | "marketplace" | "operations";
+          is_enabled?: boolean;
+          requires_dual_approval?: boolean;
+          rollout_scope?: string;
+          updated_by?: string | null;
+          last_change_reason?: string | null;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          flag_key?: string;
+          display_name?: string;
+          description?: string;
+          category?: "rollout" | "trust_safety" | "payments" | "ai_voice" | "marketplace" | "operations";
+          is_enabled?: boolean;
+          requires_dual_approval?: boolean;
+          rollout_scope?: string;
+          updated_by?: string | null;
+          last_change_reason?: string | null;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      admin_dual_approval_requests: {
+        Row: {
+          id: string;
+          operation_type:
+            | "regional_activation"
+            | "regional_suspension"
+            | "regional_expansion"
+            | "feature_flag_critical_change"
+            | "account_permanent_deletion"
+            | "bulk_credential_revocation"
+            | "live_payment_policy_change";
+          target_type: string;
+          target_id: string;
+          proposed_payload: Json;
+          reason: string;
+          primary_admin_id: string;
+          primary_approved_at: string;
+          secondary_admin_id: string | null;
+          secondary_approved_at: string | null;
+          secondary_decision_reason: string | null;
+          status: "pending_secondary" | "approved" | "rejected" | "expired" | "executed";
+          executed_at: string | null;
+          expires_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          operation_type:
+            | "regional_activation"
+            | "regional_suspension"
+            | "regional_expansion"
+            | "feature_flag_critical_change"
+            | "account_permanent_deletion"
+            | "bulk_credential_revocation"
+            | "live_payment_policy_change";
+          target_type: string;
+          target_id: string;
+          proposed_payload?: Json;
+          reason: string;
+          primary_admin_id: string;
+          primary_approved_at?: string;
+          secondary_admin_id?: string | null;
+          secondary_approved_at?: string | null;
+          secondary_decision_reason?: string | null;
+          status?: "pending_secondary" | "approved" | "rejected" | "expired" | "executed";
+          executed_at?: string | null;
+          expires_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          secondary_admin_id?: string | null;
+          secondary_approved_at?: string | null;
+          secondary_decision_reason?: string | null;
+          status?: "pending_secondary" | "approved" | "rejected" | "expired" | "executed";
+          executed_at?: string | null;
         };
         Relationships: [];
       };
@@ -6527,6 +6680,9 @@ export type ReviewModerationAppeal = Database["public"]["Tables"]["review_modera
 export type OperationalIncidentLifecycle = Database["public"]["Tables"]["operational_incidents_lifecycle"]["Row"];
 export type FinancialReconciliationException = Database["public"]["Tables"]["financial_reconciliation_exceptions"]["Row"];
 export type FinancialAuditEvent = Database["public"]["Tables"]["financial_audit_events"]["Row"];
+export type AdminGovernanceAuditLog = Database["public"]["Tables"]["admin_governance_audit_logs"]["Row"];
+export type PlatformFeatureFlag = Database["public"]["Tables"]["platform_feature_flags"]["Row"];
+export type AdminDualApprovalRequest = Database["public"]["Tables"]["admin_dual_approval_requests"]["Row"];
 export type RegionalOperationalScorecard = Database["public"]["Tables"]["regional_operational_scorecards"]["Row"];
 export type WorkerConsentAuditEvent = Database["public"]["Tables"]["worker_consent_audit_events"]["Row"];
 export type RegionalNetworkLiquiditySnapshot = Database["public"]["Tables"]["regional_network_liquidity_snapshots"]["Row"];

@@ -761,10 +761,15 @@ export async function confirmVerifiedEmailChange(
 
 export async function updateAccountLifecycleStatus(params: {
   targetUserId: string;
-  action: "suspend" | "delete";
+  action: "suspend" | "delete" | "reinstate";
   reason?: string;
 }): Promise<{ success: boolean; revokedSessions: number; error?: string }> {
-  const newStatus = params.action === "delete" ? "deleted" : "suspended";
+  const newStatus =
+    params.action === "delete"
+      ? "deleted"
+      : params.action === "reinstate"
+      ? "active"
+      : "suspended";
   const nowIso = new Date().toISOString();
   const isStrictLiveProduction =
     process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
@@ -773,19 +778,34 @@ export async function updateAccountLifecycleStatus(params: {
   if (hasLiveSupabase()) {
     try {
       const adminClient = createAdminClient();
+      if (params.action === "reinstate") {
+        const { data: existingProfile } = await adminClient
+          .from("profiles")
+          .select("account_status")
+          .eq("id", params.targetUserId)
+          .maybeSingle();
+        if (existingProfile?.account_status === "deleted") {
+          return {
+            success: false,
+            revokedSessions: 0,
+            error: "Permanently deleted accounts cannot be reinstated.",
+          };
+        }
+      }
+
       const patch: Record<string, unknown> = {
         account_status: newStatus,
         updated_at: nowIso,
       };
       if (newStatus === "suspended") patch.suspended_at = nowIso;
       if (newStatus === "deleted") patch.deleted_at = nowIso;
+      if (newStatus === "active") patch.suspended_at = null;
 
       const { error } = await adminClient.from("profiles").update(patch).eq("id", params.targetUserId);
       if (!error) {
-        // Also ban/lock in Supabase Auth so refresh tokens cannot mint new JWTs
         try {
           await adminClient.auth.admin.updateUserById(params.targetUserId, {
-            ban_duration: "876000h", // 100 years (effective permanent lock until restored)
+            ban_duration: newStatus === "active" ? "none" : "876000h",
           });
         } catch {
           // Non-fatal if Supabase Auth user absent
@@ -809,20 +829,31 @@ export async function updateAccountLifecycleStatus(params: {
     if (!acc) {
       return { success: false, revokedSessions: 0, error: "Account not found." };
     }
+    if (params.action === "reinstate" && acc.account_status === "deleted") {
+      return {
+        success: false,
+        revokedSessions: 0,
+        error: "Permanently deleted accounts cannot be reinstated.",
+      };
+    }
     acc.account_status = newStatus;
     if (newStatus === "suspended") acc.suspended_at = nowIso;
     if (newStatus === "deleted") acc.deleted_at = nowIso;
+    if (newStatus === "active") acc.suspended_at = null;
     acc.updated_at = nowIso;
     localDemoStore.saveAccount(acc);
     updated = true;
   }
 
-  // Immediately revoke ALL active sessions across all devices
-  const revokedSessions = await revokeAllUserSessions(
-    params.targetUserId,
-    params.reason || `account_${newStatus}`,
-    null
-  );
+  // Immediately revoke ALL active sessions across all devices on suspend or delete
+  const revokedSessions =
+    newStatus === "active"
+      ? 0
+      : await revokeAllUserSessions(
+          params.targetUserId,
+          params.reason || `account_${newStatus}`,
+          null
+        );
 
   return { success: true, revokedSessions };
 }

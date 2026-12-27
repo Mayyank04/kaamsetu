@@ -33,6 +33,7 @@ const PROTECTED_PREFIXES = [
 const AUTH_ROUTES = ["/login", "/auth/login", "/signup", "/auth/register"];
 
 function getDashboardForRole(role: string | undefined): string {
+  if (role === "admin") return "/admin/dashboard";
   if (role === "contractor") return "/contractor/dashboard";
   if (role === "vendor") return "/vendor/dashboard";
   if (role === "institution") return "/institution/dashboard";

@@ -36,6 +36,8 @@ import { SUPPORTED_LOCALES_METADATA } from "@/lib/i18n/translations";
 
 function getDashboardForRole(role?: string | null) {
   switch (role) {
+    case "admin":
+      return { href: "/admin/dashboard", label: "Admin Console" };
     case "contractor":
       return { href: "/contractor/dashboard", label: "Contractor Workspace" };
     case "vendor":

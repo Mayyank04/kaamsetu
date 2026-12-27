@@ -173,6 +173,9 @@ export function runStaticMigrationAndDriftAudit() {
     "financial_audit_events",
     "total_amount_paise",
     "worker_commission_paise",
+    "admin_governance_audit_logs",
+    "platform_feature_flags",
+    "admin_dual_approval_requests",
   ];
   const missingTypeTokens = requiredTypeTokens.filter((tok) => !typesSrc.includes(tok));
   if (missingTypeTokens.length > 0) {
@@ -1389,6 +1392,132 @@ export function runLivePostgresVerification() {
       }
 
       return "Paise checks, INR lock, idempotency, gateway_payment_id uniqueness, order state machine, immutable audit RLS & zero-commission payouts verified";
+    });
+
+    // T18: Phase 18 Admin Audit Immutability, Mandatory Reasons, Dual-Approval Anti-Self-Approval, Feature Flags & Abuse Reports RLS
+    runTest("T18: Phase 18 append-only admin audit, dual-approval distinct approvers, feature flags & abuse reports RLS", () => {
+      const seed = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+          ('99999999-9999-9999-9999-999999990001', 'admin1@phone.kaamsetu.internal', '{"full_name":"Admin Primary","role":"admin","phone":"+919864990001"}'),
+          ('99999999-9999-9999-9999-999999990002', 'admin2@phone.kaamsetu.internal', '{"full_name":"Admin Secondary","role":"admin","phone":"+919864990002"}'),
+          ('99999999-9999-9999-9999-999999990003', 'user18@phone.kaamsetu.internal', '{"full_name":"Worker 18","role":"worker","phone":"+919864990003"}')
+        ON CONFLICT DO NOTHING;
+
+        BEGIN;
+        SET LOCAL ROLE service_role;
+        UPDATE public.profiles SET role = 'admin' WHERE id IN ('99999999-9999-9999-9999-999999990001', '99999999-9999-9999-9999-999999990002');
+        UPDATE public.profiles SET role = 'worker' WHERE id = '99999999-9999-9999-9999-999999990003';
+        COMMIT;
+      `);
+      if (seed.status !== 0) throw new Error("T18 seed failed: " + seed.stderr);
+
+      // 1. Short reason (< 10 chars) rejected by DB CHECK on admin_governance_audit_logs
+      const shortReason = psql(`
+        INSERT INTO public.admin_governance_audit_logs (
+          actor_user_id, actor_role, mfa_verified, action, target_type, target_id, reason, entry_digest
+        ) VALUES (
+          '99999999-9999-9999-9999-999999990001', 'admin', true, 'account_suspended', 'user', '99999999-9999-9999-9999-999999990003', 'short', 'digest-short'
+        );
+      `);
+      if (shortReason.status === 0) {
+        throw new Error("admin_governance_audit_logs failed to reject reason shorter than 10 chars!");
+      }
+
+      // 2. Valid audit row persists, blocks UPDATE & DELETE, and hides rows from non-admins via RLS
+      const validAudit = psql(`
+        INSERT INTO public.admin_governance_audit_logs (
+          id, actor_user_id, actor_role, mfa_verified, action, target_type, target_id, reason, entry_digest
+        ) VALUES (
+          '18181818-1818-1818-1818-181818180001', '99999999-9999-9999-9999-999999990001', 'admin', true, 'account_suspended', 'user', '99999999-9999-9999-9999-999999990003', 'Repeated verified policy violation under ticket INC-18', 'sha256-t18-01'
+        );
+      `);
+      if (validAudit.status !== 0) throw new Error("Valid admin audit insert failed: " + validAudit.stderr);
+
+      const updAudit = psql(`UPDATE public.admin_governance_audit_logs SET reason = 'Tampered justification override' WHERE id = '18181818-1818-1818-1818-181818180001';`);
+      const delAudit = psql(`DELETE FROM public.admin_governance_audit_logs WHERE id = '18181818-1818-1818-1818-181818180001';`);
+      if (updAudit.status === 0 || delAudit.status === 0) {
+        throw new Error("admin_governance_audit_logs immutability trigger failed to block UPDATE/DELETE!");
+      }
+
+      const workerReadsAudit = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99999999-9999-9999-9999-999999990003';
+        SELECT count(*) FROM public.admin_governance_audit_logs;
+        COMMIT;
+      `);
+      const adminReadsAudit = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99999999-9999-9999-9999-999999990001';
+        SELECT count(*) FROM public.admin_governance_audit_logs;
+        COMMIT;
+      `);
+      if (workerReadsAudit.stdout.trim() !== "0" || Number(adminReadsAudit.stdout.trim()) < 1) {
+        throw new Error(`admin_governance_audit_logs RLS failed: worker=${workerReadsAudit.stdout.trim()}, admin=${adminReadsAudit.stdout.trim()}`);
+      }
+
+      // 3. Dual approval blocks same-admin self-approval at DB CHECK level & allows distinct secondary approver
+      const selfApprove = psql(`
+        INSERT INTO public.admin_dual_approval_requests (
+          operation_type, target_type, target_id, reason, primary_admin_id, secondary_admin_id, status
+        ) VALUES (
+          'feature_flag_critical_change', 'feature_flag', 'live_payment_gateway_activation', 'Attempting self approval bypass', '99999999-9999-9999-9999-999999990001', '99999999-9999-9999-9999-999999990001', 'approved'
+        );
+      `);
+      if (selfApprove.status === 0) {
+        throw new Error("admin_dual_approval_requests CHECK failed to block same-admin self-approval!");
+      }
+
+      const distinctApprove = psql(`
+        INSERT INTO public.admin_dual_approval_requests (
+          operation_type, target_type, target_id, reason, primary_admin_id, secondary_admin_id, status
+        ) VALUES (
+          'feature_flag_critical_change', 'feature_flag', 'live_payment_gateway_activation', 'Independent second administrator review completed', '99999999-9999-9999-9999-999999990001', '99999999-9999-9999-9999-999999990002', 'approved'
+        );
+      `);
+      if (distinctApprove.status !== 0) throw new Error("Distinct dual approval failed: " + distinctApprove.stderr);
+
+      // 4. Feature flags seeded safely (live payments & expansion OFF) and hidden from non-admins via RLS
+      const flagsCheck = psql(`
+        SELECT count(*) FROM public.platform_feature_flags
+        WHERE flag_key IN ('live_payment_gateway_activation', 'regional_expansion_beyond_pilot')
+          AND is_enabled = false AND requires_dual_approval = true;
+      `);
+      const workerReadsFlags = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99999999-9999-9999-9999-999999990003';
+        SELECT count(*) FROM public.platform_feature_flags;
+        COMMIT;
+      `);
+      if (flagsCheck.stdout.trim() !== "2" || workerReadsFlags.stdout.trim() !== "0") {
+        throw new Error(`platform_feature_flags verification failed: safeFlags=${flagsCheck.stdout.trim()}, workerRows=${workerReadsFlags.stdout.trim()}`);
+      }
+
+      // 5. Abuse reports allow authenticated reporter submit & admin moderation while isolating non-admins
+      const abuseIns = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99999999-9999-9999-9999-999999990003';
+        INSERT INTO public.abuse_reports (id, reporter_id, target_type, target_id, reason)
+        VALUES ('18181818-1818-1818-1818-181818180010', '99999999-9999-9999-9999-999999990003', 'worker_profile', '55555555-5555-5555-5555-555555550001', 'Suspected impersonation report for review');
+        COMMIT;
+      `);
+      if (abuseIns.status !== 0) throw new Error("Abuse report insert failed: " + abuseIns.stderr);
+
+      const adminModAbuse = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99999999-9999-9999-9999-999999990001';
+        UPDATE public.abuse_reports
+        SET status = 'resolved', moderator_id = '99999999-9999-9999-9999-999999990001', resolution_reason = 'Verified identity with worker directly'
+        WHERE id = '18181818-1818-1818-1818-181818180010';
+        COMMIT;
+      `);
+      if (adminModAbuse.status !== 0) throw new Error("Admin abuse report moderation failed: " + adminModAbuse.stderr);
+
+      return "Append-only admin audit, mandatory reason check, dual-approval anti-self-approval, feature flags & abuse reports RLS verified";
     });
   });
 

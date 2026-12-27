@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 assertServerOnly("src/lib/auth/server");
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { AppRole } from "@/types/database.types";
 import { AppError } from "@/lib/error/app-error";
 import { verifySessionToken } from "@/lib/auth/otp-service";
@@ -62,6 +62,7 @@ export function getDashboardPathForRole(role: AppRole | string | undefined): str
     case "customer":
       return "/customer/bookings";
     case "admin":
+      return "/admin/dashboard";
     case "worker":
     default:
       return "/dashboard";
@@ -599,15 +600,44 @@ export async function requireModerator(): Promise<AuthenticatedUser> {
 
 /**
  * Requires an authenticated admin.
- * Enforces MFA verification whenever MFA is enabled on the administrative account.
+ * Enforces MFA verification whenever MFA is enabled on the account, AND fails closed
+ * in strict live production whenever MFA is not yet enrolled/verified.
  */
-export async function requireAdmin(): Promise<AuthenticatedUser> {
+export async function requireAdmin(options?: {
+  allowUnenrolledInProd?: boolean;
+}): Promise<AuthenticatedUser> {
   const user = await requireAuthenticatedUser();
   if (user.role !== "admin") {
     throw new AuthError("Access denied: Administrative privileges required.", 403);
   }
   if (user.mfaEnabled && !user.mfaVerified) {
-    throw new AuthError("Multi-factor authentication verification is required for administrative access.", 403);
+    throw new AuthError(
+      "Multi-factor authentication verification is required for administrative access.",
+      403
+    );
+  }
+  const strictLiveProd =
+    process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+  if (strictLiveProd && !options?.allowUnenrolledInProd && (!user.mfaEnabled || !user.mfaVerified)) {
+    throw new AuthError(
+      "Multi-factor authentication enrollment and verification are mandatory for production administrators.",
+      403
+    );
+  }
+  return user;
+}
+
+/**
+ * Strict administrative guard requiring BOTH admin role AND verified MFA session
+ * across ALL environments (local, demo, and production).
+ */
+export async function requireAdminMfaVerified(): Promise<AuthenticatedUser> {
+  const user = await requireAdmin();
+  if (!user.mfaEnabled || !user.mfaVerified) {
+    throw new AuthError(
+      "Verified multi-factor authentication (TOTP) is required before performing administrative governance actions.",
+      403
+    );
   }
   return user;
 }

@@ -13,6 +13,9 @@ import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import {
+  AbuseReport,
+  AdminDualApprovalRequest,
+  AdminGovernanceAuditLog,
   AppRole,
   Booking,
   BookingStatus,
@@ -24,6 +27,7 @@ import {
   FinancialReconciliationException,
   Institution,
   PaymentWebhookEvent,
+  PlatformFeatureFlag,
   Review,
   SubscriptionOrder,
   WorkerAssociationEvent,
@@ -448,6 +452,46 @@ export interface DemoVendorDraftRecord {
   updated_at: string;
 }
 
+export interface DemoSecurityIncidentRecord {
+  id: string;
+  incident_reference: string;
+  title: string;
+  incident_type: string;
+  severity: "low" | "medium" | "high" | "critical";
+  current_stage: "detected" | "triaged" | "contained" | "investigated" | "remediated" | "recovered" | "reviewed";
+  accountable_owner_id: string;
+  containment_steps: string | null;
+  notification_required: boolean;
+  notification_dispatched_at: string | null;
+  post_incident_review_notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoOperationalRegionRecord {
+  id: string;
+  region_code: string;
+  region_name: string;
+  state: string;
+  status: string;
+  readiness_score: number;
+  active_incident_count: number;
+  feature_flags: Record<string, boolean>;
+  updated_at: string;
+}
+
+export interface DemoEvidenceRecord {
+  id: string;
+  claim_id: string;
+  claim_description: string;
+  category: string;
+  status: "system_observed" | "independently_verified" | "partner_confirmed" | "revoked";
+  verifier_identity: string | null;
+  revocation_reason: string | null;
+  updated_at: string;
+  created_at: string;
+}
+
 interface PersistedDemoData {
   accounts: Record<string, DemoAccountRecord>;
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
@@ -468,6 +512,13 @@ interface PersistedDemoData {
   financialGstLedger: Record<string, FinancialGstLedger>;
   financialReconciliationExceptions: Record<string, FinancialReconciliationException>;
   financialAuditEvents: Record<string, FinancialAuditEvent>;
+  adminAuditLogs: AdminGovernanceAuditLog[];
+  featureFlags: Record<string, PlatformFeatureFlag>;
+  adminDualApprovals: Record<string, AdminDualApprovalRequest>;
+  abuseReports: Record<string, AbuseReport>;
+  securityIncidents: Record<string, DemoSecurityIncidentRecord>;
+  evidenceRecords: Record<string, DemoEvidenceRecord>;
+  operationalRegions: Record<string, DemoOperationalRegionRecord>;
   workerAssociationEvents: Record<string, WorkerAssociationEvent>;
   institutions: Record<string, Institution & { user_id?: string | null; accreditation_code?: string | null; city?: string | null; pincode?: string | null; primary_trades?: string[] }>;
   institutionMembers: Record<string, DemoInstitutionMemberRecord>;
@@ -528,6 +579,155 @@ function shouldPersistToDisk(): boolean {
   return isDemoPersistenceAllowed();
 }
 
+function defaultFeatureFlags(): Record<string, PlatformFeatureFlag> {
+  const nowIso = new Date().toISOString();
+  const seeds: PlatformFeatureFlag[] = [
+    {
+      flag_key: "voice_onboarding",
+      display_name: "Voice-First Worker Onboarding",
+      description: "Allows workers to dictate skills in regional languages with mandatory user confirmation.",
+      category: "ai_voice",
+      is_enabled: true,
+      requires_dual_approval: false,
+      rollout_scope: "pilot_guwahati_shillong",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "multilingual_translation",
+      display_name: "Multilingual Translation Workspace",
+      description: "Enables server-side multilingual text translation and verified audio pronunciation.",
+      category: "ai_voice",
+      is_enabled: true,
+      requires_dual_approval: false,
+      rollout_scope: "pilot_guwahati_shillong",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "direct_customer_booking",
+      display_name: "Direct Customer Service Bookings",
+      description: "Permits authenticated customers to request service bookings inside authorized rollout zones.",
+      category: "marketplace",
+      is_enabled: true,
+      requires_dual_approval: false,
+      rollout_scope: "pilot_guwahati_shillong",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "offline_qr_verification",
+      display_name: "Public QR Skill Card Verification",
+      description: "Enables public cryptographic signature validation on worker Registry IDs and QR cards.",
+      category: "trust_safety",
+      is_enabled: true,
+      requires_dual_approval: false,
+      rollout_scope: "pilot_guwahati_shillong",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "contractor_workforce_invitations",
+      display_name: "Two-Sided Contractor Workforce Invitations",
+      description: "Allows contractor organizations to invite consented workers into project rosters.",
+      category: "marketplace",
+      is_enabled: true,
+      requires_dual_approval: false,
+      rollout_scope: "pilot_guwahati_shillong",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "live_payment_gateway_activation",
+      display_name: "Live Commercial Billing Gateway",
+      description: "High-impact control: activates live Razorpay billing beyond sandbox mode. Requires dual admin approval.",
+      category: "payments",
+      is_enabled: false,
+      requires_dual_approval: true,
+      rollout_scope: "restricted_owner_gate",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "regional_expansion_beyond_pilot",
+      display_name: "Regional Expansion Beyond Guwahati & Shillong",
+      description: "High-impact control: expands dispatch outside Class B controlled pilot zones. Requires dual admin approval.",
+      category: "rollout",
+      is_enabled: false,
+      requires_dual_approval: true,
+      rollout_scope: "restricted_owner_gate",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+    {
+      flag_key: "emergency_registration_freeze",
+      display_name: "Emergency New Registration Freeze",
+      description: "High-impact incident containment control pausing new signups during security incidents.",
+      category: "operations",
+      is_enabled: false,
+      requires_dual_approval: true,
+      rollout_scope: "global_containment",
+      updated_by: null,
+      last_change_reason: null,
+      updated_at: nowIso,
+      created_at: nowIso,
+    },
+  ];
+  return Object.fromEntries(seeds.map((f) => [f.flag_key, f]));
+}
+
+function defaultOperationalRegions(): Record<string, DemoOperationalRegionRecord> {
+  const nowIso = new Date().toISOString();
+  return {
+    "reg-as-guwahati": {
+      id: "reg-as-guwahati",
+      region_code: "IN-AS-KMP-METRO",
+      region_name: "Guwahati Urban (Kamrup Metropolitan)",
+      state: "Assam",
+      status: "controlled_pilot",
+      readiness_score: 92,
+      active_incident_count: 0,
+      feature_flags: {
+        voice_onboarding: true,
+        offline_kiosk_print: true,
+        direct_booking: true,
+        opportunity_matching: true,
+      },
+      updated_at: nowIso,
+    },
+    "reg-ml-shillong": {
+      id: "reg-ml-shillong",
+      region_code: "IN-ML-EKH-URBAN",
+      region_name: "Shillong Urban (East Khasi Hills)",
+      state: "Meghalaya",
+      status: "controlled_pilot",
+      readiness_score: 88,
+      active_incident_count: 0,
+      feature_flags: {
+        voice_onboarding: true,
+        offline_kiosk_print: true,
+        direct_booking: true,
+        opportunity_matching: true,
+      },
+      updated_at: nowIso,
+    },
+  };
+}
+
 function createEmptyStore(): PersistedDemoData {
   return {
     accounts: {},
@@ -549,6 +749,13 @@ function createEmptyStore(): PersistedDemoData {
     financialGstLedger: {},
     financialReconciliationExceptions: {},
     financialAuditEvents: {},
+    adminAuditLogs: [],
+    featureFlags: defaultFeatureFlags(),
+    adminDualApprovals: {},
+    abuseReports: {},
+    securityIncidents: {},
+    evidenceRecords: {},
+    operationalRegions: defaultOperationalRegions(),
     workerAssociationEvents: {},
     institutions: {},
     institutionMembers: {},
@@ -599,6 +806,17 @@ function getMemoryContainer(): PersistedDemoData {
           financialGstLedger: parsed.financialGstLedger || {},
           financialReconciliationExceptions: parsed.financialReconciliationExceptions || {},
           financialAuditEvents: parsed.financialAuditEvents || {},
+          adminAuditLogs: Array.isArray(parsed.adminAuditLogs) ? parsed.adminAuditLogs : [],
+          featureFlags: parsed.featureFlags && Object.keys(parsed.featureFlags).length > 0
+            ? parsed.featureFlags
+            : defaultFeatureFlags(),
+          adminDualApprovals: parsed.adminDualApprovals || {},
+          abuseReports: parsed.abuseReports || {},
+          securityIncidents: parsed.securityIncidents || {},
+          evidenceRecords: parsed.evidenceRecords || {},
+          operationalRegions: parsed.operationalRegions && Object.keys(parsed.operationalRegions).length > 0
+            ? parsed.operationalRegions
+            : defaultOperationalRegions(),
           workerAssociationEvents: parsed.workerAssociationEvents || {},
           institutions: parsed.institutions || {},
           institutionMembers: parsed.institutionMembers || {},
@@ -2291,6 +2509,196 @@ export const localDemoStore = {
     r.attempts += 1;
     flushToDisk(store);
     return r.attempts;
+  },
+
+  // --- Phase 18 Admin & Operational Governance Store Helpers ---
+
+  listAllAccounts(): DemoAccountRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.accounts).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  listAllWorkerProfiles(): DemoWorkerProfileRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.workerProfiles).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  listAllContractorOrgs(): ContractorOrganization[] {
+    const store = getMemoryContainer();
+    return Object.values(store.contractorOrgs).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  listAllVendorProfiles(): VendorProfile[] {
+    const store = getMemoryContainer();
+    return Object.values(store.vendorProfiles).sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    );
+  },
+
+  listAllInstitutions() {
+    const store = getMemoryContainer();
+    return Object.values(store.institutions).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  listAllCredentials(): DemoCredentialRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.credentials).sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)
+    );
+  },
+
+  listAllInstitutionalCredentials() {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionalCredentials).sort(
+      (a, b) => Date.parse(b.issued_at) - Date.parse(a.issued_at)
+    );
+  },
+
+  listAllBookings(): Booking[] {
+    const store = getMemoryContainer();
+    return Object.values(store.bookings).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  listAllBookingDisputes(): DemoBookingDisputeRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.bookingDisputes).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  appendAdminAuditLog(entry: AdminGovernanceAuditLog): AdminGovernanceAuditLog {
+    const store = getMemoryContainer();
+    store.adminAuditLogs.push(entry);
+    flushToDisk(store);
+    return entry;
+  },
+
+  listAdminAuditLogs(): AdminGovernanceAuditLog[] {
+    const store = getMemoryContainer();
+    return [...store.adminAuditLogs];
+  },
+
+  listFeatureFlags(): PlatformFeatureFlag[] {
+    const store = getMemoryContainer();
+    return Object.values(store.featureFlags).sort((a, b) =>
+      a.flag_key.localeCompare(b.flag_key)
+    );
+  },
+
+  findFeatureFlag(flagKey: string): PlatformFeatureFlag | null {
+    const store = getMemoryContainer();
+    return store.featureFlags[flagKey] || null;
+  },
+
+  saveFeatureFlag(flag: PlatformFeatureFlag): PlatformFeatureFlag {
+    const store = getMemoryContainer();
+    store.featureFlags[flag.flag_key] = flag;
+    flushToDisk(store);
+    return flag;
+  },
+
+  saveAdminDualApproval(req: AdminDualApprovalRequest): AdminDualApprovalRequest {
+    const store = getMemoryContainer();
+    store.adminDualApprovals[req.id] = req;
+    flushToDisk(store);
+    return req;
+  },
+
+  findAdminDualApproval(id: string): AdminDualApprovalRequest | null {
+    const store = getMemoryContainer();
+    return store.adminDualApprovals[id] || null;
+  },
+
+  listAdminDualApprovals(): AdminDualApprovalRequest[] {
+    const store = getMemoryContainer();
+    return Object.values(store.adminDualApprovals).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  saveAbuseReport(report: AbuseReport): AbuseReport {
+    const store = getMemoryContainer();
+    store.abuseReports[report.id] = report;
+    flushToDisk(store);
+    return report;
+  },
+
+  findAbuseReport(id: string): AbuseReport | null {
+    const store = getMemoryContainer();
+    return store.abuseReports[id] || null;
+  },
+
+  listAbuseReports(status?: string | null): AbuseReport[] {
+    const store = getMemoryContainer();
+    return Object.values(store.abuseReports)
+      .filter((r) => (!status ? true : r.status === status))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveSecurityIncident(inc: DemoSecurityIncidentRecord): DemoSecurityIncidentRecord {
+    const store = getMemoryContainer();
+    store.securityIncidents[inc.id] = inc;
+    flushToDisk(store);
+    return inc;
+  },
+
+  findSecurityIncident(id: string): DemoSecurityIncidentRecord | null {
+    const store = getMemoryContainer();
+    return store.securityIncidents[id] || null;
+  },
+
+  listSecurityIncidents(): DemoSecurityIncidentRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.securityIncidents).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  saveEvidenceRecord(rec: DemoEvidenceRecord): DemoEvidenceRecord {
+    const store = getMemoryContainer();
+    store.evidenceRecords[rec.claim_id] = rec;
+    flushToDisk(store);
+    return rec;
+  },
+
+  listEvidenceRecords(): DemoEvidenceRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.evidenceRecords).sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)
+    );
+  },
+
+  listOperationalRegions(): DemoOperationalRegionRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.operationalRegions).sort((a, b) =>
+      a.region_code.localeCompare(b.region_code)
+    );
+  },
+
+  findOperationalRegion(idOrCode: string): DemoOperationalRegionRecord | null {
+    const store = getMemoryContainer();
+    return (
+      store.operationalRegions[idOrCode] ||
+      Object.values(store.operationalRegions).find((r) => r.region_code === idOrCode) ||
+      null
+    );
+  },
+
+  saveOperationalRegion(reg: DemoOperationalRegionRecord): DemoOperationalRegionRecord {
+    const store = getMemoryContainer();
+    store.operationalRegions[reg.id] = reg;
+    flushToDisk(store);
+    return reg;
   },
 
   reset(): void {
