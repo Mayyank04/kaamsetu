@@ -1,34 +1,39 @@
 /**
  * KAAMSETU Operational Institutional Programme Management
  *
- * Supports State Skill Development Missions (ASDM), ITIs, and polytechnics:
+ * Supports State Skill Development Missions, ITIs, and polytechnics:
  * - Trainee progress, attendance, and practical skill demonstration logging.
- * - Employment and wage placement tracking.
  * - Institutional audit trail logging.
- * - Privacy-preserving, exportable cohort outcome dossiers (CSV & JSON).
+ * - Privacy-preserving, exportable cohort outcome dossiers (CSV & JSON) with zero fabricated values.
  */
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+} from "@/lib/demo/local-demo-store";
 import {
   CohortTraineeProgress,
   InstitutionAuditLog,
 } from "@/types/database.types";
 import { getCohortParticipants } from "./institutions";
+import { AppError } from "@/lib/errors/app-error";
 
 export interface TraineeOutcomeRecord {
   participantId: string;
   workerName: string;
   maskedPhone: string;
   trade: string;
-  hoursAttended: number;
-  assessmentScore: number | null;
-  practicalVerified: boolean;
-  placementStatus: string;
-  employer: string | null;
-  monthlyWage: number | null;
+  trainingCompleted: boolean;
+  credentialIssued: boolean;
+  lifecycleStage: string;
   consentGranted: boolean;
   registryId: string;
+}
+
+function isStrictLiveProduction(): boolean {
+  return process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
 }
 
 /**
@@ -45,42 +50,55 @@ export async function logTraineeProgress(params: {
   employerOrContractorName?: string;
   monthlyWage?: number;
 }): Promise<CohortTraineeProgress> {
+  const buildLocalRecord = (): CohortTraineeProgress => ({
+    id: `prog-${Date.now()}`,
+    participant_id: params.participantId,
+    module_name: params.moduleName,
+    hours_attended: params.hoursAttended,
+    assessment_score: params.assessmentScore ?? null,
+    practical_demonstration_verified: Boolean(params.practicalVerified),
+    evaluator_name: params.evaluatorName || null,
+    placement_status: params.placementStatus || "training",
+    employer_or_contractor_name: params.employerOrContractorName || null,
+    monthly_stipend_or_wage: params.monthlyWage ?? null,
+    updated_at: new Date().toISOString(),
+  });
+
   if (!isConfigured.supabase) {
-    return {
-      id: `prog-${Date.now()}`,
-      participant_id: params.participantId,
-      module_name: params.moduleName,
-      hours_attended: params.hoursAttended,
-      assessment_score: params.assessmentScore || 85,
-      practical_demonstration_verified: params.practicalVerified ?? true,
-      evaluator_name: params.evaluatorName || "Assam Skill Mission Lead",
-      placement_status: params.placementStatus || "completed",
-      employer_or_contractor_name: params.employerOrContractorName || "Assam Solar Solutions",
-      monthly_stipend_or_wage: params.monthlyWage || 18000,
-      updated_at: new Date().toISOString(),
-    };
+    if (isStrictLiveProduction() || !isDemoPersistenceAllowed()) {
+      throw new AppError("Trainee progress database unavailable.", 503, "DATABASE_UNAVAILABLE");
+    }
+    return buildLocalRecord();
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("cohort_trainee_progress")
-    .upsert({
-      participant_id: params.participantId,
-      module_name: params.moduleName,
-      hours_attended: params.hoursAttended,
-      assessment_score: params.assessmentScore || null,
-      practical_demonstration_verified: params.practicalVerified ?? false,
-      evaluator_name: params.evaluatorName || null,
-      placement_status: params.placementStatus || "training",
-      employer_or_contractor_name: params.employerOrContractorName || null,
-      monthly_stipend_or_wage: params.monthlyWage || null,
-      updated_at: new Date().toISOString(),
-    })
-    .select("*")
-    .single();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("cohort_trainee_progress")
+      .upsert({
+        participant_id: params.participantId,
+        module_name: params.moduleName,
+        hours_attended: params.hoursAttended,
+        assessment_score: params.assessmentScore ?? null,
+        practical_demonstration_verified: Boolean(params.practicalVerified),
+        evaluator_name: params.evaluatorName || null,
+        placement_status: params.placementStatus || "training",
+        employer_or_contractor_name: params.employerOrContractorName || null,
+        monthly_stipend_or_wage: params.monthlyWage ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .select("*")
+      .single();
 
-  if (error) throw error;
-  return data;
+    if (error || !data) throw error || new AppError("Failed to persist trainee progress.", 500);
+    return data;
+  } catch (err: unknown) {
+    if (err instanceof AppError) throw err;
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return buildLocalRecord();
+    }
+    throw new AppError("Could not persist trainee progress.", 503, "DATABASE_UNAVAILABLE");
+  }
 }
 
 /**
@@ -92,58 +110,68 @@ export async function logInstitutionAction(params: {
   action: string;
   targetType: string;
   targetId: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 }): Promise<InstitutionAuditLog> {
+  const buildLocal = (): InstitutionAuditLog => ({
+    id: `log-${Date.now()}`,
+    institution_id: params.institutionId,
+    actor_id: params.actorId,
+    action: params.action,
+    target_type: params.targetType,
+    target_id: params.targetId,
+    details: (params.details || null) as InstitutionAuditLog["details"],
+    created_at: new Date().toISOString(),
+  });
+
   if (!isConfigured.supabase) {
-    return {
-      id: `log-${Date.now()}`,
-      institution_id: params.institutionId,
-      actor_id: params.actorId,
-      action: params.action,
-      target_type: params.targetType,
-      target_id: params.targetId,
-      details: params.details || null,
-      created_at: new Date().toISOString(),
-    };
+    if (isStrictLiveProduction() || !isDemoPersistenceAllowed()) {
+      throw new AppError("Institution audit log database unavailable.", 503, "DATABASE_UNAVAILABLE");
+    }
+    return buildLocal();
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("institution_audit_logs")
-    .insert({
-      institution_id: params.institutionId,
-      actor_id: params.actorId,
-      action: params.action,
-      target_type: params.targetType,
-      target_id: params.targetId,
-      details: params.details || null,
-    })
-    .select("*")
-    .single();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("institution_audit_logs")
+      .insert({
+        institution_id: params.institutionId,
+        actor_id: params.actorId,
+        action: params.action,
+        target_type: params.targetType,
+        target_id: params.targetId,
+        details: (params.details || null) as InstitutionAuditLog["details"],
+      })
+      .select("*")
+      .single();
 
-  if (error) throw error;
-  return data;
+    if (error || !data) throw error || new AppError("Failed to record institution audit log.", 500);
+    return data;
+  } catch (err: unknown) {
+    if (err instanceof AppError) throw err;
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return buildLocal();
+    }
+    throw new AppError("Could not record institution audit log.", 503, "DATABASE_UNAVAILABLE");
+  }
 }
 
 /**
  * Sanitizes CSV cell values to prevent Formula Injection (CSV Injection).
- * Prefixes cells beginning with =, +, -, @, \t, \r, or |, even when preceded by whitespace.
  */
-function sanitizeCsvValue(val: any): string {
-  if (val === null || val === undefined) return "N/A";
+function sanitizeCsvValue(val: unknown): string {
+  if (val === null || val === undefined) return '"N/A"';
   let str = String(val);
   if (/^\s*[=+\-@\t\r|]/.test(str)) {
     str = `'${str}`;
   }
-  // Escape internal double quotes
   str = str.replace(/"/g, '""');
   return `"${str}"`;
 }
 
 /**
- * Exports complete, privacy-compliant cohort outcome dossier in CSV or JSON.
- * PRIVACY INVARIANT: Trainees who have not provided consent (consent_for_institution = false)
- * are anonymized as "Private Trainee (Consent Withheld)" with 0 phone leakage.
+ * Exports privacy-compliant cohort outcome dossier in CSV or JSON strictly from real records.
+ * PRIVACY INVARIANT: Trainees without consent are anonymized with zero phone or ID leakage.
  */
 export async function exportCohortOutcomeReport(
   cohortId: string,
@@ -152,18 +180,15 @@ export async function exportCohortOutcomeReport(
   const participants = await getCohortParticipants(cohortId);
 
   const records: TraineeOutcomeRecord[] = participants.map((p, idx) => {
-    const isConsented = p.consent_for_institution;
+    const isConsented = Boolean(p.consent_for_institution);
     return {
       participantId: p.id,
       workerName: isConsented ? p.worker.fullName : `Private Trainee #${idx + 1}`,
       maskedPhone: isConsented ? p.worker.phoneMasked : "[CONSENT_WITHHELD]",
       trade: p.worker.trade,
-      hoursAttended: p.training_completed ? 320 : 180,
-      assessmentScore: isConsented ? 88.5 : null,
-      practicalVerified: p.training_completed,
-      placementStatus: p.training_completed ? "placed" : "training",
-      employer: isConsented && p.training_completed ? "Guwahati Solar EPC" : null,
-      monthlyWage: isConsented && p.training_completed ? 18000 : null,
+      trainingCompleted: Boolean(p.training_completed),
+      credentialIssued: Boolean(p.credential_issued),
+      lifecycleStage: p.lifecycle_stage || "enrolled",
       consentGranted: isConsented,
       registryId: isConsented ? p.worker.id : "MASKED",
     };
@@ -175,12 +200,9 @@ export async function exportCohortOutcomeReport(
       "Worker Name",
       "Phone (Masked)",
       "Trade",
-      "Hours Attended",
-      "Assessment Score",
-      "Practical Verified",
-      "Placement Status",
-      "Employer",
-      "Monthly Wage (INR)",
+      "Training Completed",
+      "Credential Issued",
+      "Lifecycle Stage",
       "Consent Granted",
     ];
 
@@ -189,12 +211,9 @@ export async function exportCohortOutcomeReport(
       sanitizeCsvValue(r.workerName),
       sanitizeCsvValue(r.maskedPhone),
       sanitizeCsvValue(r.trade),
-      r.hoursAttended,
-      r.assessmentScore ?? "N/A",
-      r.practicalVerified ? "YES" : "NO",
-      sanitizeCsvValue(r.placementStatus),
-      sanitizeCsvValue(r.employer),
-      r.monthlyWage ?? "N/A",
+      r.trainingCompleted ? "YES" : "NO",
+      r.credentialIssued ? "YES" : "NO",
+      sanitizeCsvValue(r.lifecycleStage),
       r.consentGranted ? "YES" : "NO",
     ]);
 

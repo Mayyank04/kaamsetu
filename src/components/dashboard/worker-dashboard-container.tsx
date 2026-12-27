@@ -153,6 +153,23 @@ export function WorkerDashboardContainer({
   const [pendingInvitations, setPendingInvitations] = React.useState<any[]>([]);
   const [openOpportunities, setOpenOpportunities] = React.useState<any[]>([]);
   const [applyingOppId, setApplyingOppId] = React.useState<string | null>(null);
+  const [institutionalCredentials, setInstitutionalCredentials] = React.useState<
+    Array<{
+      id: string;
+      credential_identifier: string;
+      trade_title: string;
+      nsqf_level?: number | null;
+      status: string;
+      is_simulated?: boolean;
+      evidence_origin?: string;
+      worker_disclosure_enabled?: boolean;
+      issued_at?: string;
+      expires_at?: string | null;
+      institutionName?: string;
+      institutions?: { name?: string } | null;
+    }>
+  >([]);
+  const [togglingCredId, setTogglingCredId] = React.useState<string | null>(null);
 
   const updateDataWithAnalytics = (
     updater: (prev: WorkerDashboardData) => WorkerDashboardData
@@ -217,7 +234,56 @@ export function WorkerDashboardContainer({
         }
       })
       .catch(() => {});
+
+    fetch("/api/institution/credentials")
+      .then((res) => res.json())
+      .then((res) => {
+        if (Array.isArray(res.data?.credentials)) {
+          setInstitutionalCredentials(res.data.credentials);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleToggleCredentialDisclosure = async (
+    credentialId: string,
+    nextEnabled: boolean
+  ) => {
+    setTogglingCredId(credentialId);
+    try {
+      const res = await fetch("/api/institution/credentials", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          credentialId,
+          action: "toggle_disclosure",
+          workerDisclosureEnabled: nextEnabled,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || "Could not update credential disclosure");
+      }
+      setInstitutionalCredentials((prev) =>
+        prev.map((c) =>
+          c.id === credentialId
+            ? { ...c, worker_disclosure_enabled: nextEnabled }
+            : c
+        )
+      );
+      toast.success(
+        nextEnabled
+          ? "Institutional credential is now publicly verifiable"
+          : "Institutional credential hidden from public verification"
+      );
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to update credential disclosure"
+      );
+    } finally {
+      setTogglingCredId(null);
+    }
+  };
 
   const handleApplyOpportunity = async (opportunityId: string, matchScore?: number) => {
     setApplyingOppId(opportunityId);
@@ -1374,6 +1440,118 @@ export function WorkerDashboardContainer({
               credential={data.credential}
               onCredentialUpdated={handleCredentialUpdated}
             />
+
+            {/* INSTITUTIONAL CREDENTIALS & WORKER DISCLOSURE CONTROL */}
+            <div className="rounded-md border border-border bg-card p-5 sm:p-6 space-y-4 shadow-sovereign-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-divider pb-3">
+                <div>
+                  <h3 className="font-serif text-lg sm:text-xl font-bold text-brand-ink">
+                    Institutional Credentials &amp; Disclosure Control
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Credentials issued after verified assessments. You choose whether each record appears on public verification.
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-xs self-start sm:self-center">
+                  {institutionalCredentials.length} issued
+                </Badge>
+              </div>
+
+              {institutionalCredentials.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-3">
+                  No institutional skill credentials have been issued to your profile yet. Self-declared skills on your profile are kept separate from institutional attestations.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {institutionalCredentials.map((cred) => {
+                    const isPublic = cred.worker_disclosure_enabled !== false;
+                    const instLabel =
+                      cred.institutionName ||
+                      cred.institutions?.name ||
+                      "Partner Institution";
+                    return (
+                      <div
+                        key={cred.id}
+                        className="rounded-sm border border-border bg-surface-elevated p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-sm text-foreground">
+                              {cred.trade_title}
+                            </span>
+                            {cred.nsqf_level ? (
+                              <Badge variant="outline" className="text-[11px]">
+                                NSQF Level {cred.nsqf_level}
+                              </Badge>
+                            ) : null}
+                            <Badge
+                              variant={
+                                cred.status === "active" || cred.status === "issued" || cred.status === "verified"
+                                  ? "verified"
+                                  : cred.status === "revoked"
+                                    ? "destructive"
+                                    : "provisional"
+                              }
+                              className="text-[11px] capitalize"
+                            >
+                              {cred.status}
+                            </Badge>
+                            {cred.is_simulated ? (
+                              <Badge variant="provisional" className="text-[11px]">
+                                Simulated Sandbox
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Issued by {instLabel} · Registry ID:{" "}
+                            <span className="font-mono text-foreground">
+                              {cred.credential_identifier}
+                            </span>
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Public status:{" "}
+                            <span className="font-medium text-foreground">
+                              {isPublic ? "Publicly verifiable" : "Private (hidden by you)"}
+                            </span>
+                            {cred.expires_at
+                              ? ` · Expires ${new Date(cred.expires_at).toLocaleDateString("en-IN")}`
+                              : ""}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Link
+                            href={`/verify/${cred.credential_identifier}`}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-sm border border-border bg-card px-3 min-h-[44px] text-xs font-medium text-brand-ink hover:bg-surface-subtle transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Verify Page
+                          </Link>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isPublic ? "outline" : "default"}
+                            disabled={togglingCredId === cred.id}
+                            data-testid={`toggle-disclosure-${cred.credential_identifier}`}
+                            onClick={() =>
+                              handleToggleCredentialDisclosure(cred.id, !isPublic)
+                            }
+                            className="min-h-[44px] text-xs"
+                          >
+                            {togglingCredId === cred.id
+                              ? "Saving..."
+                              : isPublic
+                                ? "Hide from Public"
+                                : "Allow Public Check"}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
               <WorkHistoryView workRecords={data.workRecords} />
               <ReviewsView reviews={data.reviews} />

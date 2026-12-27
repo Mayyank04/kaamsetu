@@ -280,6 +280,162 @@ export interface DemoOpportunityApplicationRecord {
   updated_at: string;
 }
 
+export interface DemoInstitutionMemberRecord {
+  id: string;
+  institution_id: string;
+  user_id: string;
+  full_name: string;
+  phone: string | null;
+  member_role: "owner" | "lead_verifier" | "assessor" | "auditor";
+  designation: string | null;
+  status: "active" | "revoked";
+  invited_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoInstitutionSignatoryRecord {
+  id: string;
+  institution_id: string;
+  full_name: string;
+  designation: string;
+  signatory_key_fingerprint: string;
+  is_active: boolean;
+  authorized_from: string;
+  authorized_until: string | null;
+  created_at: string;
+}
+
+export interface DemoInstitutionalCohortRecord {
+  id: string;
+  institution_id: string;
+  name: string;
+  trade: string;
+  target_capacity: number;
+  start_date: string;
+  end_date: string | null;
+  status: "upcoming" | "active" | "completed" | "archived";
+  created_at: string;
+}
+
+export interface DemoCohortParticipantRecord {
+  id: string;
+  cohort_id: string;
+  worker_profile_id: string;
+  consent_for_institution: boolean;
+  training_completed: boolean;
+  credential_issued: boolean;
+  lifecycle_stage:
+    | "enrolled"
+    | "training_in_progress"
+    | "assessment_attempted"
+    | "assessment_passed"
+    | "credential_issued"
+    | "employer_introduced"
+    | "placement_confirmed";
+  enrolled_at: string;
+}
+
+export interface DemoInstitutionalAssessmentRecord {
+  id: string;
+  institution_id: string;
+  cohort_id: string | null;
+  worker_profile_id: string;
+  trade_title: string;
+  nsqf_level: number;
+  assessment_reference: string;
+  is_sensitive_attestation: boolean;
+  requires_dual_approval: boolean;
+  evidence_origin: "real" | "simulated_sandbox";
+  worker_consent_granted: boolean;
+  status: "draft" | "submitted" | "primary_approved" | "approved" | "rejected" | "credential_issued";
+  score: number | null;
+  practical_passed: boolean;
+  primary_reviewer_id: string | null;
+  primary_reviewer_name: string | null;
+  primary_reviewed_at: string | null;
+  primary_notes: string | null;
+  secondary_approver_id: string | null;
+  secondary_approver_name: string | null;
+  secondary_approved_at: string | null;
+  secondary_notes: string | null;
+  rejection_reason: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoAssessmentEvidenceRecord {
+  id: string;
+  assessment_id: string;
+  institution_id: string;
+  worker_profile_id: string;
+  evidence_type:
+    | "practical_rubric"
+    | "workshop_photo"
+    | "video_demonstration"
+    | "attendance_log"
+    | "exam_sheet"
+    | "external_certificate";
+  title: string;
+  artifact_summary: string;
+  artifact_url: string | null;
+  artifact_sha256: string | null;
+  evidence_origin: "real" | "simulated_sandbox";
+  submitted_by: string;
+  submitted_by_name: string;
+  worker_disclosure_allowed: boolean;
+  created_at: string;
+}
+
+export interface DemoInstitutionalCredentialRecord {
+  id: string;
+  institution_id: string;
+  cohort_id: string | null;
+  participant_id: string | null;
+  assessment_id: string | null;
+  worker_profile_id: string;
+  credential_identifier: string;
+  trade_title: string;
+  nsqf_level: number;
+  assessment_reference: string;
+  authorized_issuer_name: string;
+  authorized_issuer_role: string;
+  issued_by_user_id: string | null;
+  approved_by_user_id: string | null;
+  learner_consent_obtained: boolean;
+  worker_disclosure_enabled: boolean;
+  status: "issued" | "active" | "verified" | "suspended" | "revoked" | "expired";
+  issued_at: string;
+  expires_at: string | null;
+  verified_at: string | null;
+  revoked_at: string | null;
+  revocation_reason: string | null;
+  is_simulated: boolean;
+  evidence_origin: "real" | "simulated_sandbox";
+  schema_version: string;
+  key_version: string;
+  canonical_payload_hash: string | null;
+  signing_algorithm: string;
+  integrity_signature: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoCredentialAuditEventRecord {
+  id: string;
+  institution_id: string;
+  credential_id: string | null;
+  assessment_id: string | null;
+  event_type: string;
+  actor_user_id: string | null;
+  actor_role: string;
+  actor_name: string;
+  is_simulated: boolean;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
 interface PersistedDemoData {
   accounts: Record<string, DemoAccountRecord>;
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
@@ -295,6 +451,14 @@ interface PersistedDemoData {
   subscriptionOrders: Record<string, SubscriptionOrder>;
   workerAssociationEvents: Record<string, WorkerAssociationEvent>;
   institutions: Record<string, Institution & { user_id?: string | null; accreditation_code?: string | null; city?: string | null; pincode?: string | null; primary_trades?: string[] }>;
+  institutionMembers: Record<string, DemoInstitutionMemberRecord>;
+  institutionSignatories: Record<string, DemoInstitutionSignatoryRecord>;
+  institutionalCohorts: Record<string, DemoInstitutionalCohortRecord>;
+  cohortParticipants: Record<string, DemoCohortParticipantRecord>;
+  institutionalAssessments: Record<string, DemoInstitutionalAssessmentRecord>;
+  assessmentEvidenceItems: Record<string, DemoAssessmentEvidenceRecord>;
+  institutionalCredentials: Record<string, DemoInstitutionalCredentialRecord>;
+  credentialVerificationHistory: Record<string, DemoCredentialAuditEventRecord>;
   customerPreferences: Record<string, DemoCustomerPreferenceRecord>;
   onboardingDrafts: Record<string, DemoOnboardingDraftRecord>;
   bookings: Record<string, Booking>;
@@ -361,6 +525,14 @@ function createEmptyStore(): PersistedDemoData {
     subscriptionOrders: {},
     workerAssociationEvents: {},
     institutions: {},
+    institutionMembers: {},
+    institutionSignatories: {},
+    institutionalCohorts: {},
+    cohortParticipants: {},
+    institutionalAssessments: {},
+    assessmentEvidenceItems: {},
+    institutionalCredentials: {},
+    credentialVerificationHistory: {},
     customerPreferences: {},
     onboardingDrafts: {},
     bookings: {},
@@ -396,6 +568,14 @@ function getMemoryContainer(): PersistedDemoData {
           subscriptionOrders: parsed.subscriptionOrders || {},
           workerAssociationEvents: parsed.workerAssociationEvents || {},
           institutions: parsed.institutions || {},
+          institutionMembers: parsed.institutionMembers || {},
+          institutionSignatories: parsed.institutionSignatories || {},
+          institutionalCohorts: parsed.institutionalCohorts || {},
+          cohortParticipants: parsed.cohortParticipants || {},
+          institutionalAssessments: parsed.institutionalAssessments || {},
+          assessmentEvidenceItems: parsed.assessmentEvidenceItems || {},
+          institutionalCredentials: parsed.institutionalCredentials || {},
+          credentialVerificationHistory: parsed.credentialVerificationHistory || {},
           customerPreferences: parsed.customerPreferences || {},
           onboardingDrafts: parsed.onboardingDrafts || {},
           bookings: parsed.bookings || {},
@@ -1109,6 +1289,30 @@ export const localDemoStore = {
       ? { ...inst, id: existing.id, created_at: existing.created_at }
       : inst;
     store.institutions[merged.id] = merged;
+    // Automatically ensure active owner membership for linked user_id
+    if (merged.user_id) {
+      const existingOwnerMem = Object.values(store.institutionMembers).find(
+        (m) => m.institution_id === merged.id && m.user_id === merged.user_id
+      );
+      if (!existingOwnerMem) {
+        const acc = store.accounts[merged.user_id];
+        const nowIso = new Date().toISOString();
+        const memId = `imem-${crypto.randomUUID().slice(0, 12)}`;
+        store.institutionMembers[memId] = {
+          id: memId,
+          institution_id: merged.id,
+          user_id: merged.user_id,
+          full_name: acc?.full_name || "Institution Administrator",
+          phone: acc?.phone || merged.contact_phone || null,
+          member_role: "owner",
+          designation: "Institution Administrator",
+          status: "active",
+          invited_by: merged.user_id,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      }
+    }
     flushToDisk(store);
     return merged;
   },
@@ -1123,6 +1327,220 @@ export const localDemoStore = {
   findInstitutionById(id: string) {
     const store = getMemoryContainer();
     return store.institutions[id] || null;
+  },
+
+  listInstitutions() {
+    const store = getMemoryContainer();
+    return Object.values(store.institutions).sort((a, b) => a.name.localeCompare(b.name));
+  },
+
+  resolveInstitutionMembership(userId: string): {
+    institution: Institution & {
+      user_id?: string | null;
+      accreditation_code?: string | null;
+      city?: string | null;
+      pincode?: string | null;
+      primary_trades?: string[];
+    };
+    memberRole: "owner" | "lead_verifier" | "assessor" | "auditor";
+    designation: string | null;
+  } | null {
+    const store = getMemoryContainer();
+    const owned = Object.values(store.institutions).find((i) => i.user_id === userId);
+    if (owned) {
+      return {
+        institution: owned,
+        memberRole: "owner",
+        designation: "Institution Administrator",
+      };
+    }
+    const activeMem = Object.values(store.institutionMembers).find(
+      (m) => m.user_id === userId && m.status === "active"
+    );
+    if (!activeMem) return null;
+    const inst = store.institutions[activeMem.institution_id];
+    if (!inst) return null;
+    return {
+      institution: inst,
+      memberRole: activeMem.member_role,
+      designation: activeMem.designation,
+    };
+  },
+
+  saveInstitutionMember(member: DemoInstitutionMemberRecord): DemoInstitutionMemberRecord {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.institutionMembers).find(
+      (m) => m.institution_id === member.institution_id && m.user_id === member.user_id
+    );
+    const saved = existing ? { ...member, id: existing.id, created_at: existing.created_at } : member;
+    store.institutionMembers[saved.id] = saved;
+    flushToDisk(store);
+    return saved;
+  },
+
+  getInstitutionMemberById(id: string): DemoInstitutionMemberRecord | null {
+    const store = getMemoryContainer();
+    return store.institutionMembers[id] || null;
+  },
+
+  listInstitutionMembers(institutionId: string): DemoInstitutionMemberRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionMembers)
+      .filter((m) => m.institution_id === institutionId)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  },
+
+  saveInstitutionSignatory(sig: DemoInstitutionSignatoryRecord): DemoInstitutionSignatoryRecord {
+    const store = getMemoryContainer();
+    store.institutionSignatories[sig.id] = sig;
+    flushToDisk(store);
+    return sig;
+  },
+
+  getInstitutionSignatoryById(id: string): DemoInstitutionSignatoryRecord | null {
+    const store = getMemoryContainer();
+    return store.institutionSignatories[id] || null;
+  },
+
+  listInstitutionSignatories(institutionId: string): DemoInstitutionSignatoryRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionSignatories)
+      .filter((s) => s.institution_id === institutionId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveInstitutionalCohort(cohort: DemoInstitutionalCohortRecord): DemoInstitutionalCohortRecord {
+    const store = getMemoryContainer();
+    store.institutionalCohorts[cohort.id] = cohort;
+    flushToDisk(store);
+    return cohort;
+  },
+
+  getInstitutionalCohortById(id: string): DemoInstitutionalCohortRecord | null {
+    const store = getMemoryContainer();
+    return store.institutionalCohorts[id] || null;
+  },
+
+  listInstitutionCohorts(institutionId: string): DemoInstitutionalCohortRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionalCohorts)
+      .filter((c) => c.institution_id === institutionId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveCohortParticipant(part: DemoCohortParticipantRecord): DemoCohortParticipantRecord {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.cohortParticipants).find(
+      (p) => p.cohort_id === part.cohort_id && p.worker_profile_id === part.worker_profile_id
+    );
+    const saved = existing ? { ...part, id: existing.id, enrolled_at: existing.enrolled_at } : part;
+    store.cohortParticipants[saved.id] = saved;
+    flushToDisk(store);
+    return saved;
+  },
+
+  listCohortParticipants(cohortId: string): DemoCohortParticipantRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.cohortParticipants)
+      .filter((p) => p.cohort_id === cohortId)
+      .sort((a, b) => Date.parse(b.enrolled_at) - Date.parse(a.enrolled_at));
+  },
+
+  saveInstitutionalAssessment(a: DemoInstitutionalAssessmentRecord): DemoInstitutionalAssessmentRecord {
+    const store = getMemoryContainer();
+    store.institutionalAssessments[a.id] = a;
+    flushToDisk(store);
+    return a;
+  },
+
+  getInstitutionalAssessmentById(id: string): DemoInstitutionalAssessmentRecord | null {
+    const store = getMemoryContainer();
+    return store.institutionalAssessments[id] || null;
+  },
+
+  listInstitutionAssessments(institutionId: string): DemoInstitutionalAssessmentRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionalAssessments)
+      .filter((a) => a.institution_id === institutionId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  listWorkerAssessments(workerProfileId: string): DemoInstitutionalAssessmentRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionalAssessments)
+      .filter((a) => a.worker_profile_id === workerProfileId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveAssessmentEvidence(ev: DemoAssessmentEvidenceRecord): DemoAssessmentEvidenceRecord {
+    const store = getMemoryContainer();
+    store.assessmentEvidenceItems[ev.id] = ev;
+    flushToDisk(store);
+    return ev;
+  },
+
+  listAssessmentEvidence(assessmentId: string): DemoAssessmentEvidenceRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.assessmentEvidenceItems)
+      .filter((e) => e.assessment_id === assessmentId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  listInstitutionEvidence(institutionId: string): DemoAssessmentEvidenceRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.assessmentEvidenceItems)
+      .filter((e) => e.institution_id === institutionId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveInstitutionalCredential(c: DemoInstitutionalCredentialRecord): DemoInstitutionalCredentialRecord {
+    const store = getMemoryContainer();
+    store.institutionalCredentials[c.id] = c;
+    flushToDisk(store);
+    return c;
+  },
+
+  getInstitutionalCredentialById(id: string): DemoInstitutionalCredentialRecord | null {
+    const store = getMemoryContainer();
+    return store.institutionalCredentials[id] || null;
+  },
+
+  findInstitutionalCredentialByIdentifier(identifier: string): DemoInstitutionalCredentialRecord | null {
+    const store = getMemoryContainer();
+    const norm = identifier.trim().toUpperCase();
+    return (
+      Object.values(store.institutionalCredentials).find(
+        (c) => c.credential_identifier.trim().toUpperCase() === norm
+      ) || null
+    );
+  },
+
+  listInstitutionCredentials(institutionId: string): DemoInstitutionalCredentialRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionalCredentials)
+      .filter((c) => c.institution_id === institutionId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  listWorkerInstitutionalCredentials(workerProfileId: string): DemoInstitutionalCredentialRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.institutionalCredentials)
+      .filter((c) => c.worker_profile_id === workerProfileId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveCredentialAuditEvent(evt: DemoCredentialAuditEventRecord): DemoCredentialAuditEventRecord {
+    const store = getMemoryContainer();
+    store.credentialVerificationHistory[evt.id] = evt;
+    flushToDisk(store);
+    return evt;
+  },
+
+  listInstitutionAuditEvents(institutionId: string): DemoCredentialAuditEventRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.credentialVerificationHistory)
+      .filter((e) => e.institution_id === institutionId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   },
 
   saveCustomerPreferences(

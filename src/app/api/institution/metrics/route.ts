@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import {
   getInstitutions,
-  getInstitutionById,
+  getInstitutionDashboardData,
   getInstitutionalAggregateMetrics,
+  resolveInstitutionAccess,
 } from "@/lib/supabase/db/institutions";
 import { AuthError, requireInstitution } from "@/lib/auth/server";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
@@ -15,15 +16,18 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get("status") || undefined;
 
     if (user.role !== "admin") {
-      if (!user.institutionId) {
+      const access = await resolveInstitutionAccess(user.id);
+      const effectiveId = access?.institution.id || user.institutionId;
+      if (!effectiveId) {
         throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
       }
-      const [ownInstitution, aggregateMetrics] = await Promise.all([
-        getInstitutionById(user.institutionId),
-        getInstitutionalAggregateMetrics(),
-      ]);
+      const dashboard = await getInstitutionDashboardData(user.id);
+      const aggregateMetrics =
+        dashboard?.aggregateMetrics || (await getInstitutionalAggregateMetrics(effectiveId));
+
       return createSuccessResponse({
-        institutions: ownInstitution ? [ownInstitution] : [],
+        institutions: dashboard?.institution ? [dashboard.institution] : [],
+        analytics: dashboard?.analytics || null,
         aggregateMetrics,
       });
     }

@@ -1,7 +1,19 @@
 import { NextRequest } from "next/server";
-import { getInstitutions, getInstitutionCohorts } from "@/lib/supabase/db/institutions";
+import {
+  createInstitutionalCohort,
+  getInstitutions,
+  getInstitutionCohorts,
+  resolveInstitutionAccess,
+} from "@/lib/supabase/db/institutions";
 import { AuthError, requireInstitution, requireOwnedInstitution } from "@/lib/auth/server";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { hasInstitutionPermission } from "@/server/domain/institution-rules";
+import { createCohortSchema } from "@/schemas/institution.schema";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+  AuthorizationError,
+} from "@/lib/error/handler";
 
 export async function GET(request: NextRequest) {
   try {
@@ -10,16 +22,19 @@ export async function GET(request: NextRequest) {
     const requestedInstitutionId = searchParams.get("institutionId");
 
     if (user.role !== "admin") {
-      const targetInstitutionId = requestedInstitutionId || user.institutionId || "";
-      if (!targetInstitutionId) {
-        throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
+      const access = await resolveInstitutionAccess(user.id);
+      const effectiveId = access?.institution.id || user.institutionId || "";
+      const targetInstitutionId = requestedInstitutionId || effectiveId;
+      if (!effectiveId || !targetInstitutionId || targetInstitutionId !== effectiveId) {
+        if (!targetInstitutionId) {
+          throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
+        }
+        await requireOwnedInstitution(targetInstitutionId);
       }
-      await requireOwnedInstitution(targetInstitutionId);
       const cohorts = await getInstitutionCohorts(targetInstitutionId);
       return createSuccessResponse(cohorts, { institutionId: targetInstitutionId });
     }
 
-    // Admin path
     if (requestedInstitutionId) {
       const cohorts = await getInstitutionCohorts(requestedInstitutionId);
       return createSuccessResponse(cohorts, { institutionId: requestedInstitutionId });
@@ -36,6 +51,57 @@ export async function GET(request: NextRequest) {
       institutionId: targetId,
       institutionName: institutions[0]?.name,
     });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await requireInstitution();
+    const access = await resolveInstitutionAccess(user.id);
+    if (!access) {
+      throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
+    }
+    if (!hasInstitutionPermission(access.memberRole, "cohorts:write")) {
+      throw new AuthorizationError("Your verifier role does not permit creating training cohorts.");
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      throw new ValidationError("Request payload must be a JSON object.");
+    }
+
+    const normalized = {
+      ...body,
+      targetCapacity:
+        body.targetCapacity !== undefined && body.targetCapacity !== null && body.targetCapacity !== ""
+          ? Number(body.targetCapacity)
+          : 30,
+    };
+
+    const parsed = createCohortSchema.safeParse(normalized);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message || "Invalid cohort details.",
+        parsed.error.issues
+      );
+    }
+
+    const cohort = await createInstitutionalCohort({
+      institutionId: access.institution.id,
+      name: parsed.data.name,
+      trade: parsed.data.trade,
+      targetCapacity: parsed.data.targetCapacity,
+      startDate: parsed.data.startDate,
+      endDate: parsed.data.endDate ?? null,
+    });
+
+    return createSuccessResponse(
+      cohort,
+      { message: "Vocational training cohort created successfully." },
+      201
+    );
   } catch (error) {
     return handleApiError(error);
   }

@@ -201,6 +201,16 @@ export async function getAuthenticatedSession(): Promise<{
           .maybeSingle();
         if (inst) {
           institutionId = inst.id;
+        } else {
+          const { data: mem } = await supabase
+            .from("institution_members")
+            .select("institution_id")
+            .eq("user_id", authUser.id)
+            .eq("status", "active")
+            .maybeSingle();
+          if (mem) {
+            institutionId = mem.institution_id;
+          }
         }
       } else if (verifiedRole === "vendor") {
         const { data: v } = await supabase
@@ -383,6 +393,16 @@ export async function getAuthenticatedSession(): Promise<{
                 .maybeSingle();
               if (inst) {
                 institutionId = inst.id;
+              } else {
+                const { data: mem } = await adminClient
+                  .from("institution_members")
+                  .select("institution_id")
+                  .eq("user_id", verified.userId)
+                  .eq("status", "active")
+                  .maybeSingle();
+                if (mem) {
+                  institutionId = mem.institution_id;
+                }
               }
             }
           } catch {
@@ -430,8 +450,8 @@ export async function getAuthenticatedSession(): Promise<{
             if (demoMembership) contractorOrgId = demoMembership.org.id;
           }
           if (!institutionId) {
-            const demoInst = localDemoStore.findInstitutionByUserId(verified.userId);
-            if (demoInst) institutionId = demoInst.id;
+            const demoInstMem = localDemoStore.resolveInstitutionMembership(verified.userId);
+            if (demoInstMem) institutionId = demoInstMem.institution.id;
           }
         }
 
@@ -608,11 +628,20 @@ export async function requireOwnedInstitution(institutionId: string): Promise<Au
     throw new AuthError("Forbidden: Institution scope is required.", 403);
   }
 
-  if (user.isDemo && process.env.NODE_ENV !== "production") {
-    if (!user.institutionId || user.institutionId !== institutionId) {
-      throw new AuthError("Forbidden: You do not own or manage this institution.", 403);
+  if (isDemoPersistenceAllowed()) {
+    const localMem = localDemoStore.resolveInstitutionMembership(user.id);
+    if (localMem) {
+      if (localMem.institution.id !== institutionId) {
+        throw new AuthError("Forbidden: You do not own or manage this institution.", 403);
+      }
+      return user;
     }
-    return user;
+    if (user.isDemo) {
+      if (!user.institutionId || user.institutionId !== institutionId) {
+        throw new AuthError("Forbidden: You do not own or manage this institution.", 403);
+      }
+      return user;
+    }
   }
 
   const supabase = await createServerSupabaseClient();
@@ -622,7 +651,19 @@ export async function requireOwnedInstitution(institutionId: string): Promise<Au
     .eq("id", institutionId)
     .maybeSingle();
 
-  if (error || !institution || institution.user_id !== user.id) {
+  if (!error && institution && institution.user_id === user.id) {
+    return user;
+  }
+
+  const { data: memberRow } = await supabase
+    .from("institution_members")
+    .select("id, institution_id, status")
+    .eq("institution_id", institutionId)
+    .eq("user_id", user.id)
+    .eq("status", "active")
+    .maybeSingle();
+
+  if (!memberRow) {
     throw new AuthError("Forbidden: You do not own or manage this institution.", 403);
   }
 
@@ -676,27 +717,51 @@ export async function requireInstitutionCohortOwnership(cohortId: string): Promi
     throw new AuthError("Forbidden: Cohort identifier is required.", 403);
   }
 
-  if (user.isDemo && process.env.NODE_ENV !== "production") {
-    if (!user.institutionId) {
-      throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
+  if (isDemoPersistenceAllowed()) {
+    const localCohort = localDemoStore.getInstitutionalCohortById(cohortId);
+    const localMem = localDemoStore.resolveInstitutionMembership(user.id);
+    if (localCohort) {
+      if (!localMem || localCohort.institution_id !== localMem.institution.id) {
+        throw new AuthError("Forbidden: You do not own or have access to this institutional cohort.", 403);
+      }
+      return user;
     }
-    if (
-      cohortId.startsWith("cohort-other") ||
-      (cohortId.startsWith("cohort-inst-") && !cohortId.startsWith(`cohort-${user.institutionId}`))
-    ) {
-      throw new AuthError("Forbidden: You do not own or have access to this institutional cohort.", 403);
+    if (user.isDemo) {
+      const effectiveInstId = localMem?.institution.id || user.institutionId;
+      if (!effectiveInstId) {
+        throw new AuthError("Forbidden: Institutional account is not linked to an institution.", 403);
+      }
+      if (
+        cohortId.startsWith("cohort-other") ||
+        (cohortId.startsWith("cohort-inst-") && !cohortId.startsWith(`cohort-${effectiveInstId}`))
+      ) {
+        throw new AuthError("Forbidden: You do not own or have access to this institutional cohort.", 403);
+      }
+      return user;
     }
-    return user;
   }
 
   const supabase = await createServerSupabaseClient();
+  let scopedInstitutionId: string | null = null;
   const { data: institution } = await supabase
     .from("institutions")
     .select("id")
     .eq("user_id", user.id)
-    .single();
+    .maybeSingle();
 
-  if (!institution) {
+  if (institution?.id) {
+    scopedInstitutionId = institution.id;
+  } else {
+    const { data: memberRow } = await supabase
+      .from("institution_members")
+      .select("institution_id")
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .maybeSingle();
+    scopedInstitutionId = memberRow?.institution_id || null;
+  }
+
+  if (!scopedInstitutionId) {
     throw new AuthError("Forbidden: Institutional profile not found.", 403);
   }
 
@@ -706,7 +771,7 @@ export async function requireInstitutionCohortOwnership(cohortId: string): Promi
     .eq("id", cohortId)
     .single();
 
-  if (error || !cohort || cohort.institution_id !== institution.id) {
+  if (error || !cohort || cohort.institution_id !== scopedInstitutionId) {
     throw new AuthError("Forbidden: You do not own or have access to this institutional cohort.", 403);
   }
 

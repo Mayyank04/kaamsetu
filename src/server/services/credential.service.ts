@@ -40,6 +40,7 @@ import {
   DashboardCredentialInfo,
 } from "@/types/dashboard";
 import { resolveHonestTrustTier } from "@/lib/worker/trust-tier";
+import { verifyInstitutionalCredentialByIdentifier } from "@/lib/institution/credential-service";
 
 assertServerOnly("src/server/services/credential.service");
 
@@ -325,6 +326,91 @@ export class CredentialService {
         verificationUrl,
         credential: null,
         worker: null,
+      };
+    }
+
+    // 0. Institutional Credential Verification (`KST-INST-...`)
+    if (registryId.toUpperCase().startsWith("KST-INST-")) {
+      const instVer = await verifyInstitutionalCredentialByIdentifier(registryId);
+      if (instVer.status === "not_found") {
+        return {
+          found: false,
+          isValid: false,
+          status: "missing",
+          isDemo: false,
+          reason: instVer.reason || `No institutional credential '${registryId}' exists.`,
+          verificationUrl,
+          credential: null,
+          worker: null,
+        };
+      }
+      if (instVer.status === "private") {
+        return {
+          found: true,
+          isValid: false,
+          status: "private",
+          isDemo: instVer.isSimulated,
+          reason:
+            instVer.reason ||
+            "Worker has disabled public disclosure for this institutional credential.",
+          verificationUrl,
+          credential: null,
+          worker: null,
+        };
+      }
+
+      const mappedStatus: CredentialLifecycleStatus =
+        instVer.status === "tampered"
+          ? "tampered"
+          : instVer.status === "revoked"
+            ? "revoked"
+            : instVer.status === "suspended"
+              ? "suspended"
+              : instVer.status === "expired"
+                ? "expired"
+                : instVer.isSimulated
+                  ? "demo"
+                  : "active";
+
+      return {
+        found: true,
+        isValid: instVer.isValid,
+        status: mappedStatus,
+        isDemo: instVer.isSimulated,
+        reason: instVer.reason || "Institutional credential verification completed.",
+        verificationUrl,
+        credential: {
+          registryId: instVer.credentialIdentifier,
+          algorithm: "HMAC-SHA256",
+          keyVersion: instVer.keyVersion || DEFAULT_KEY_VERSION,
+          issuedAt: instVer.issuedAt || null,
+          expiresAt: instVer.expiresAt ?? null,
+          canonicalHash: instVer.canonicalHash ?? null,
+          issuer: instVer.institutionName
+            ? `${instVer.institutionName} (${instVer.authorizedIssuerName})`
+            : CREDENTIAL_ISSUER,
+        },
+        worker: {
+          registryId: instVer.credentialIdentifier,
+          slug: instVer.credentialIdentifier.toLowerCase(),
+          fullName: instVer.workerName || "Certified Craftsperson",
+          avatarUrl: null,
+          primaryTrade: instVer.tradeTitle,
+          category: instVer.tradeTitle,
+          nsqfLevel: instVer.nsqfLevel || null,
+          yearsExperience: 0,
+          city: "Guwahati",
+          state: "Assam",
+          kaamScore: 0,
+          kaamScoreLevel: 1,
+          kaamScoreTier: instVer.isSimulated
+            ? "Simulated Institutional Evidence (Sandbox)"
+            : "Institution Verified",
+          aadhaarVerified: false,
+          digiLockerLinked: false,
+          phoneVerificationStatus: instVer.isSimulated ? "sandbox_verified" : "sms_verified",
+          createdAt: instVer.issuedAt || new Date().toISOString(),
+        },
       };
     }
 

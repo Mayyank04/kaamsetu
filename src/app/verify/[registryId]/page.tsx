@@ -221,7 +221,7 @@ export default async function VerifyRegistryPage({ params }: VerifyPageProps) {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs font-mono">
             <div>
               <span className="text-[10px] text-sand/70 block uppercase">Registry ID</span>
-              <span className="font-bold text-sand text-xs sm:text-sm break-all">{worker.registryId}</span>
+              <span className="font-bold text-sand text-xs sm:whitespace-nowrap break-words">{worker.registryId}</span>
             </div>
             <div>
               <span className="text-[10px] text-sand/70 block uppercase">Experience</span>

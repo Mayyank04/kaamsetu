@@ -826,6 +826,227 @@ export function runLivePostgresVerification() {
 
       return "Org A/B isolated (1:1); self-upgrade trigger blocked; team member active->revoked RLS verified";
     });
+
+    // T15: Phase 14 — Institutional multi-tenant RLS, dual-approval DB constraint, anti-spoofing trigger & atomic issuance/revocation RPCs
+    runTest("T15: Phase 14 institution RLS isolation, dual-approval constraint, anti-spoofing trigger & atomic RPCs", () => {
+      const seedInst = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+          ('44444444-4444-4444-4444-444444440010', 'instA@phone.kaamsetu.internal', '{"full_name":"Inst A Owner","role":"institution","phone":"+919864000010"}'),
+          ('44444444-4444-4444-4444-444444440011', 'instB@phone.kaamsetu.internal', '{"full_name":"Inst B Owner","role":"institution","phone":"+919864000011"}'),
+          ('44444444-4444-4444-4444-444444440012', 'assessorA@phone.kaamsetu.internal', '{"full_name":"Assessor A","role":"institution","phone":"+919864000012"}')
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO public.institutions (id, user_id, name, institution_type, state, district, contact_email, partner_status, verification_status) VALUES
+          ('dddddddd-dddd-dddd-dddd-dddddddd0001', '44444444-4444-4444-4444-444444440010', 'ITI Guwahati Alpha', 'vocational_iti', 'Assam', 'Kamrup Metropolitan', 'alpha@iti.gov.in', 'operational', 'verified'),
+          ('dddddddd-dddd-dddd-dddd-dddddddd0002', '44444444-4444-4444-4444-444444440011', 'ITI Shillong Beta', 'vocational_iti', 'Meghalaya', 'East Khasi Hills', 'beta@iti.gov.in', 'pilot_proposal', 'in_review');
+
+        INSERT INTO public.institutional_cohorts (id, institution_id, name, trade, target_capacity, start_date, status) VALUES
+          ('dddddddd-dddd-dddd-dddd-dddddddd0011', 'dddddddd-dddd-dddd-dddd-dddddddd0001', 'Solar Batch A', 'Electrical', 20, '2026-01-01', 'active');
+
+        INSERT INTO public.institutional_assessments (
+          id, institution_id, cohort_id, worker_profile_id, trade_title, nsqf_level, assessment_reference,
+          is_sensitive_attestation, requires_dual_approval, evidence_origin, worker_consent_granted, status,
+          primary_reviewer_id, secondary_approver_id, created_by
+        ) VALUES (
+          'dddddddd-dddd-dddd-dddd-dddddddd0021',
+          'dddddddd-dddd-dddd-dddd-dddddddd0001',
+          'dddddddd-dddd-dddd-dddd-dddddddd0011',
+          '55555555-5555-5555-5555-555555550001',
+          'Master Solar Electrician',
+          5,
+          'ASSESS-P14-01',
+          true,
+          true,
+          'real',
+          true,
+          'approved',
+          '44444444-4444-4444-4444-444444440012',
+          '44444444-4444-4444-4444-444444440010',
+          '44444444-4444-4444-4444-444444440012'
+        );
+
+        INSERT INTO public.assessment_evidence_items (
+          id, assessment_id, institution_id, worker_profile_id, evidence_type, title, artifact_summary, evidence_origin, submitted_by
+        ) VALUES (
+          'dddddddd-dddd-dddd-dddd-dddddddd0031',
+          'dddddddd-dddd-dddd-dddd-dddddddd0021',
+          'dddddddd-dddd-dddd-dddd-dddddddd0001',
+          '55555555-5555-5555-5555-555555550001',
+          'practical_rubric',
+          'Rooftop PV Panel Lab Sheet',
+          'Scored 92/100 on inverter isolation and earthing checks.',
+          'real',
+          '44444444-4444-4444-4444-444444440012'
+        );
+      `);
+      if (seedInst.status !== 0) throw new Error("Failed seeding T15: " + seedInst.stderr);
+
+      // 1. Atomic credential issuance RPC writes credential + transitions assessment + logs verification history
+      const issueRpc = psql(`
+        SELECT (public.issue_institutional_credential_atomic(
+          'dddddddd-dddd-dddd-dddd-dddddddd0001',
+          'dddddddd-dddd-dddd-dddd-dddddddd0011',
+          NULL,
+          'dddddddd-dddd-dddd-dddd-dddddddd0021',
+          '55555555-5555-5555-5555-555555550001',
+          'KST-INST-5-PGVERIFY01',
+          'Master Solar Electrician',
+          5,
+          'ASSESS-P14-01',
+          '44444444-4444-4444-4444-444444440010',
+          'Inst A Owner',
+          'owner',
+          '44444444-4444-4444-4444-444444440010',
+          true,
+          false,
+          'real',
+          now() + interval '1 year',
+          'hash-p14-01',
+          'sig-p14-01',
+          'v1',
+          'HMAC-SHA256'
+        )).id;
+      `);
+      if (issueRpc.status !== 0) throw new Error("Atomic issuance RPC failed: " + issueRpc.stderr);
+      const credId = issueRpc.stdout.trim();
+
+      // 2. DB separation-of-duties constraint blocks same actor as primary & secondary approver
+      const selfDualAttempt = psql(`
+        INSERT INTO public.institutional_assessments (
+          institution_id, worker_profile_id, trade_title, nsqf_level, assessment_reference,
+          requires_dual_approval, primary_reviewer_id, secondary_approver_id
+        ) VALUES (
+          'dddddddd-dddd-dddd-dddd-dddddddd0001',
+          '55555555-5555-5555-5555-555555550001',
+          'Conflicting Self Approval',
+          5,
+          'ASSESS-CONFLICT',
+          true,
+          '44444444-4444-4444-4444-444444440010',
+          '44444444-4444-4444-4444-444444440010'
+        );
+      `);
+      if (selfDualAttempt.status === 0) {
+        throw new Error("DB separation-of-duties CHECK failed to block same primary & secondary approver!");
+      }
+
+      // 3. Anti-spoofing trigger blocks Inst B from self-setting verification_status='verified'
+      const spoofVerify = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440011';
+        UPDATE public.institutions
+        SET verification_status = 'verified'
+        WHERE id = 'dddddddd-dddd-dddd-dddd-dddddddd0002';
+        COMMIT;
+      `);
+      if (spoofVerify.status === 0) {
+        throw new Error("Institution verification anti-spoofing trigger failed to block self-verification!");
+      }
+
+      // 4. Cross-institution RLS isolation: Inst B sees 0 of Inst A's evidence & assessments and cannot revoke Inst A's credential
+      const instBSeesEvidence = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440011';
+        SELECT count(*) FROM public.assessment_evidence_items;
+        COMMIT;
+      `);
+      if (Number(instBSeesEvidence.stdout.trim()) !== 0) {
+        throw new Error("Cross-institution RLS leak: Inst B saw Inst A evidence: " + instBSeesEvidence.stdout);
+      }
+
+      const instBRevokeAttempt = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440011';
+        UPDATE public.institutional_credentials
+        SET status = 'revoked'
+        WHERE id = '${credId}';
+        COMMIT;
+      `);
+      const stillIssued = psql(`SELECT status FROM public.institutional_credentials WHERE id = '${credId}';`);
+      if (stillIssued.stdout.trim() !== "issued") {
+        throw new Error("Cross-institution RLS leak: Inst B mutated Inst A credential: " + stillIssued.stdout + instBRevokeAttempt.stderr);
+      }
+
+      // 5. Active member gains evidence visibility; revoked member immediately drops to 0
+      const addAssessor = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440010';
+        INSERT INTO public.institution_members (institution_id, user_id, member_role, invited_by, status)
+        VALUES ('dddddddd-dddd-dddd-dddd-dddddddd0001', '44444444-4444-4444-4444-444444440012', 'assessor', '44444444-4444-4444-4444-444444440010', 'active');
+        COMMIT;
+      `);
+      if (addAssessor.status !== 0) throw new Error("Failed adding institution assessor: " + addAssessor.stderr);
+
+      const assessorSeesEv = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440012';
+        SELECT count(*) FROM public.assessment_evidence_items;
+        COMMIT;
+      `);
+      if (Number(assessorSeesEv.stdout.trim()) !== 1) {
+        throw new Error("Active institution assessor should see Inst A evidence, got: " + assessorSeesEv.stdout);
+      }
+
+      psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440010';
+        UPDATE public.institution_members
+        SET status = 'revoked'
+        WHERE institution_id = 'dddddddd-dddd-dddd-dddd-dddddddd0001'
+          AND user_id = '44444444-4444-4444-4444-444444440012';
+        COMMIT;
+      `);
+
+      const revokedAssessorEv = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440012';
+        SELECT count(*) FROM public.assessment_evidence_items;
+        COMMIT;
+      `);
+      if (Number(revokedAssessorEv.stdout.trim()) !== 0) {
+        throw new Error("Revoked assessor still saw Inst A evidence: " + revokedAssessorEv.stdout);
+      }
+
+      // 6. Atomic revocation RPC succeeds once and blocks terminal mutation on second call
+      const revokeRpc1 = psql(`
+        SELECT (public.transition_institutional_credential_atomic(
+          '${credId}',
+          'dddddddd-dddd-dddd-dddd-dddddddd0001',
+          'revoked',
+          'Audit irregularity found',
+          '44444444-4444-4444-4444-444444440010',
+          'Inst A Owner',
+          'owner'
+        )).status;
+      `);
+      if (revokeRpc1.status !== 0 || revokeRpc1.stdout.trim() !== "revoked") {
+        throw new Error("Atomic revoke RPC failed: " + revokeRpc1.stderr);
+      }
+
+      const revokeRpc2 = psql(`
+        SELECT (public.transition_institutional_credential_atomic(
+          '${credId}',
+          'dddddddd-dddd-dddd-dddd-dddddddd0001',
+          'active',
+          'Attempt reactivating terminal revoked credential',
+          '44444444-4444-4444-4444-444444440010',
+          'Inst A Owner',
+          'owner'
+        )).status;
+      `);
+      if (revokeRpc2.status === 0) {
+        throw new Error("Atomic transition RPC failed to block reactivating a terminal revoked credential!");
+      }
+
+      return "Inst A/B isolated; dual-approval DB check enforced; anti-spoofing trigger active; member revoke & atomic RPCs verified";
+    });
   });
 
   // ---------------------------------------------------------------------------
