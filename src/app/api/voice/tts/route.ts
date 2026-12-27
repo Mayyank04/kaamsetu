@@ -9,6 +9,8 @@ import { TranslationDomainService } from "@/server/services/translation.service"
 import { ttsSynthesisRequestSchema } from "@/schemas/translation.schema";
 import { TTSRequest } from "@/lib/voice/types";
 import { ValidationError } from "@/lib/errors";
+import { validatePublicUtilityRateLimit } from "@/lib/security/rate-limiter";
+import { extractClientIp } from "@/server/auth/cookie";
 import { ZodError } from "zod";
 
 export const GET = createZeroArgApiHandler(
@@ -28,6 +30,23 @@ export const GET = createZeroArgApiHandler(
 
 export async function POST(req: NextRequest) {
   try {
+    const clientIp = extractClientIp(req);
+    const rate = await validatePublicUtilityRateLimit("api:voice:tts", clientIp, 20, 60);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          audioGenerated: false,
+          error: rate.reason || "Too many speech synthesis requests. Please try again shortly.",
+          fallbackToBrowser: true,
+        },
+        {
+          status: rate.statusCode || 429,
+          headers: rate.remainingSeconds ? { "Retry-After": String(rate.remainingSeconds) } : undefined,
+        }
+      );
+    }
+
     const input = await parseJsonBody(req, ttsSynthesisRequestSchema, { maxBytes: 16 * 1024 });
     const result = await TranslationDomainService.synthesizeSpeech(input as unknown as TTSRequest);
 

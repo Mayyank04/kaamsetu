@@ -15,6 +15,7 @@ import {
   IdentitySchemaV2Export,
 } from "@/lib/identity/identity-schema-v2-service";
 import { validateIdentityExportRateLimit } from "@/lib/security/rate-limiter";
+import { sanitizeDownloadFilename } from "@/lib/security/sanitize";
 
 /**
  * Escapes HTML entities to prevent Stored XSS and HTML injection.
@@ -231,10 +232,11 @@ export async function POST(req: NextRequest) {
         sanitizeCsv(exportDossier.issuedAt),
       ];
       const csvContent = `${headers.join(",")}\n${row.join(",")}\n`;
+      const safeExportId = sanitizeDownloadFilename(exportDossier.id, "identity");
       return new NextResponse(csvContent, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="identity_${exportDossier.id}.csv"`,
+          "Content-Disposition": `attachment; filename="identity_${safeExportId}.csv"`,
         },
       });
     }
@@ -306,10 +308,11 @@ export async function POST(req: NextRequest) {
 </body>
 </html>`;
 
+      const safeDossierId = sanitizeDownloadFilename(exportDossier.id, "dossier");
       return new NextResponse(htmlContent, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Content-Disposition": `inline; filename="dossier_${exportDossier.id}.html"`,
+          "Content-Disposition": `inline; filename="dossier_${safeDossierId}.html"`,
         },
       });
     }

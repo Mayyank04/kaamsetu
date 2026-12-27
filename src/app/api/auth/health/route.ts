@@ -8,6 +8,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { assertAllowedExternalUrl } from "@/lib/security/ssrf";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isConfigured } from "@/lib/env";
 
@@ -105,10 +106,15 @@ export async function GET() {
     );
   }
 
-  // Fast connectivity probe (3s timeout) to prevent hanging when remote Supabase host is paused/unreachable
+  // Fast connectivity probe (3s timeout) with SSRF host allowlist validation
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/$/, "");
-    const probeRes = await fetch(`${supabaseUrl}/rest/v1/`, {
+    const probeUrl = assertAllowedExternalUrl(
+      `${supabaseUrl}/rest/v1/`,
+      ["*.supabase.co"],
+      "SupabaseHealthProbe"
+    );
+    const probeRes = await fetch(probeUrl, {
       method: "GET",
       headers: {
         apikey: process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -127,7 +133,9 @@ export async function GET() {
         code: "DATABASE_CONNECTION_ERROR",
         message:
           "Supabase database host is unreachable (DNS failure, paused project, or network timeout). Verify your Supabase project status and NEXT_PUBLIC_SUPABASE_URL.",
-        details: probeErr instanceof Error ? probeErr.message : String(probeErr),
+        ...(process.env.NODE_ENV !== "production"
+          ? { details: probeErr instanceof Error ? probeErr.message : String(probeErr) }
+          : {}),
         deploymentEnv,
         mode,
         mfaSupported: true,

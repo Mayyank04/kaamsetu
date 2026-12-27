@@ -9,6 +9,7 @@ import { AuthProvider } from "@/lib/auth/use-auth";
 import { I18nProvider } from "@/lib/i18n/i18n-context";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import { WebVitalsReporter } from "@/components/monitoring/web-vitals-reporter";
+import { serializeSafeJsonLd } from "@/lib/security/sanitize";
 import "./globals.css";
 
 // Self-hosted typography: Plus_Jakarta_Sans and Indic Noto fonts (Noto_Sans_Devanagari, Noto_Sans_Bengali, Noto_Sans_Tamil, Noto_Sans_Telugu)
@@ -150,7 +151,7 @@ export default function RootLayout({
       <body className="min-h-screen flex flex-col bg-background text-foreground font-sans antialiased">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(rootJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(rootJsonLd) }}
         />
         <I18nProvider>
           <AuthProvider>

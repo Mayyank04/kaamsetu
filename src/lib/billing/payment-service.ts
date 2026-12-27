@@ -109,6 +109,9 @@ export async function createSubscriptionOrder(params: CreateOrderParams): Promis
   const gateway = params.gateway || (process.env.ENABLE_LIVE_PAYMENTS === "true" ? "razorpay" : "sandbox");
 
   if (!isConfigured.supabase) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("FATAL DATABASE CONFIGURATION: Billing persistence is unavailable in production.");
+    }
     const mockOrder: SubscriptionOrder = {
       id: `order-demo-${Date.now()}`,
       organization_id: params.organizationId,
@@ -195,6 +198,13 @@ export async function verifyAndCapturePayment(
   }
 
   if (!isConfigured.supabase) {
+    if (process.env.NODE_ENV === "production") {
+      return {
+        isVerified: false,
+        order: null as any,
+        errorMessage: "Payment ledger database is unavailable in production.",
+      };
+    }
     const mockCapturedOrder: SubscriptionOrder = {
       id: `order-demo-${Date.now()}`,
       organization_id: "org-demo-aarav-001",
@@ -283,7 +293,8 @@ export async function verifyAndCapturePayment(
 }
 
 /**
- * Validates cryptographic webhook signature (X-Razorpay-Signature)
+ * Validates cryptographic webhook signature (X-Razorpay-Signature).
+ * Supports zero-downtime key rotation via PAYMENT_GATEWAY_SECRET_PREVIOUS / RAZORPAY_WEBHOOK_SECRET_PREVIOUS.
  */
 export function verifyWebhookSignature(
   rawBody: string,
@@ -299,7 +310,21 @@ export function verifyWebhookSignature(
     .update(rawBody)
     .digest("hex");
 
-  const isValid = safeTimingEqual(signatureHeader.trim(), expectedSignature);
+  let isValid = safeTimingEqual(signatureHeader.trim(), expectedSignature);
+
+  // Support secret rotation window when previous secret is configured
+  const prevSecret =
+    !secretOverride
+      ? process.env.PAYMENT_GATEWAY_SECRET_PREVIOUS || process.env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS
+      : undefined;
+  if (!isValid && prevSecret) {
+    const prevExpected = crypto
+      .createHmac("sha256", prevSecret)
+      .update(rawBody)
+      .digest("hex");
+    isValid = safeTimingEqual(signatureHeader.trim(), prevExpected);
+  }
+
   return {
     isValid,
     error: isValid ? undefined : "Cryptographic webhook signature mismatch.",
@@ -349,6 +374,13 @@ export async function processPaymentWebhookEvent(params: {
   const gateway = params.gateway || "razorpay";
 
   if (!isConfigured.supabase) {
+    if (process.env.NODE_ENV === "production") {
+      return {
+        success: false,
+        duplicate: false,
+        error: "Webhook persistence database is unavailable in production.",
+      };
+    }
     return {
       success: true,
       duplicate: false,
@@ -539,6 +571,9 @@ export async function cancelContractorSubscription(
   organizationId: string
 ): Promise<ContractorOrganization> {
   if (!isConfigured.supabase) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("FATAL DATABASE CONFIGURATION: Subscription cancellation requires persistent database in production.");
+    }
     return {
       id: organizationId,
       owner_id: "demo-owner",
@@ -580,6 +615,9 @@ export async function getOrganizationBillingHistory(
   organizationId: string
 ): Promise<SubscriptionOrder[]> {
   if (!isConfigured.supabase) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("FATAL DATABASE CONFIGURATION: Billing history requires persistent database in production.");
+    }
     return [
       {
         id: "ord-hist-1",

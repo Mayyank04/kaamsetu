@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { serializeSafeJsonLd } from "@/lib/security/sanitize";
 
 export const metadata: Metadata = {
   title: "Find Verified Professionals & Artisans | KAAMSETU",
@@ -49,7 +50,7 @@ export default function FindProfessionalsLayout({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(jsonLd) }}
       />
       {children}
     </>

@@ -178,6 +178,15 @@ export async function generateOfflineIdentitySummary2_2(
     lastSyncTimestamp?: string;
   }
 ) {
+  const keyVersion = DEFAULT_KEY_VERSION;
+  const secretResolution = getSigningKeyForVersion(keyVersion);
+  if (!secretResolution.key && process.env.NODE_ENV === "production") {
+    throw new Error(
+      "FATAL CRYPTOGRAPHIC CONFIGURATION: Signing key is required for offline identity signatures in production."
+    );
+  }
+  const secret = secretResolution.key || "kaamsetu-offline-key-minimum-32-chars-long";
+
   let worker: any = null;
   let credCount = fallback?.credentialCount || 0;
 
@@ -211,7 +220,6 @@ export async function generateOfflineIdentitySummary2_2(
   const primaryTrade = (worker as any)?.occupations?.title || fallback?.primaryTrade || "Solar PV Specialist";
   const kaamscore = worker?.kaamscore ?? fallback?.kaamscore ?? 825;
   const lastSyncTimestamp = fallback?.lastSyncTimestamp || new Date().toISOString();
-  const keyVersion = DEFAULT_KEY_VERSION;
 
   const canonicalPayload = JSON.stringify({
     cachedKeyVersion: keyVersion,
@@ -222,9 +230,6 @@ export async function generateOfflineIdentitySummary2_2(
     primaryTrade,
     registryId,
   });
-
-  const secretResolution = getSigningKeyForVersion(keyVersion);
-  const secret = secretResolution.key || "kaamsetu-offline-key-minimum-32-chars-long";
 
   const integritySignature = crypto
     .createHmac("sha256", secret)

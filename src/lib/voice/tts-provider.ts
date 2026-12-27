@@ -16,6 +16,7 @@
 
 import { TTSProviderStatus, TTSRequest, PlaybackSpeed } from "./types";
 import { getLanguageBCP47, detectScriptLanguage } from "./voice-selection";
+import { assertAllowedExternalUrl } from "@/lib/security/ssrf";
 
 export interface AudioBufferVerification {
   isValid: boolean;
@@ -278,7 +279,11 @@ export class TTSProviderService {
     speed: PlaybackSpeed,
     apiKey: string
   ): Promise<Buffer | null> {
-    const url = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`;
+    const url = assertAllowedExternalUrl(
+      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+      ["texttospeech.googleapis.com"],
+      "GoogleCloudTTS"
+    );
     const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -318,11 +323,28 @@ export class TTSProviderService {
     apiKey: string,
     region: string
   ): Promise<Buffer | null> {
-    const url = `https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`;
+    const cleanRegion = (region || "").trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,32}$/.test(cleanRegion)) {
+      throw new Error("Invalid Azure TTS region configuration.");
+    }
+    const url = assertAllowedExternalUrl(
+      `https://${cleanRegion}.tts.speech.microsoft.com/cognitiveservices/v1`,
+      ["*.tts.speech.microsoft.com"],
+      "AzureTTS"
+    );
     const ratePercentage = Math.round((speed - 1) * 100);
     const rateStr = ratePercentage >= 0 ? `+${ratePercentage}%` : `${ratePercentage}%`;
 
-    const ssml = `<speak version='1.0' xml:lang='${bcp47}'><voice xml:lang='${bcp47}'><prosody rate='${rateStr}'>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</prosody></voice></speak>`;
+    const escapeXml = (val: string) =>
+      val
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+    const safeLang = /^[a-zA-Z0-9-]{2,16}$/.test(bcp47) ? bcp47 : "en-IN";
+
+    const ssml = `<speak version='1.0' xml:lang='${safeLang}'><voice xml:lang='${safeLang}'><prosody rate='${rateStr}'>${escapeXml(text)}</prosody></voice></speak>`;
 
     const response = await fetch(url, {
       method: "POST",

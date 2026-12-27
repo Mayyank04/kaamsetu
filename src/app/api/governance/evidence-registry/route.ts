@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await query.order("collection_timestamp", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
     }
 
     const rows = data || [];

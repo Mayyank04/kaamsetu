@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { exportCohortOutcomeReport, logInstitutionAction } from "@/lib/supabase/db/institutional-ops";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
 import { requireInstitutionCohortOwnership, AuthError } from "@/lib/auth/server";
+import { sanitizeDownloadFilename } from "@/lib/security/sanitize";
 
 export async function GET(
   request: NextRequest,
@@ -35,11 +36,12 @@ export async function GET(
     const { data, mimeType } = await exportCohortOutcomeReport(cohortId, format);
 
     if (format === "csv") {
+      const safeCohortId = sanitizeDownloadFilename(cohortId, "cohort");
       return new NextResponse(data as string, {
         status: 200,
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="cohort_${cohortId}_outcomes.csv"`,
+          "Content-Disposition": `attachment; filename="cohort_${safeCohortId}_outcomes.csv"`,
         },
       });
     }

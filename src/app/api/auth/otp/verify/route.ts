@@ -6,6 +6,7 @@ import { createTrackedSession } from "@/server/auth/session-store";
 import { setSessionCookie } from "@/server/auth/cookie";
 import { getUserMfaStatus } from "@/server/auth/account-security";
 import { signMfaChallengeToken } from "@/server/auth/mfa";
+import { logger } from "@/lib/security/privacy-logger";
 
 export async function POST(request: NextRequest) {
   try {
@@ -136,7 +137,7 @@ export async function POST(request: NextRequest) {
       }
     );
   } catch (err: unknown) {
-    console.error("[OTP_VERIFY_ROUTE_ERROR]", err);
+    logger.error("[OTP_VERIFY_ROUTE_ERROR]", err);
     return NextResponse.json(
       {
         success: false,

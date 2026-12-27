@@ -128,7 +128,7 @@ export async function GET(req: NextRequest) {
       .range(offset, offset + limit - 1);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to load payout records." }, { status: 500 });
     }
 
     // Mask sensitive financial fields if accessed across administrative boundaries
@@ -162,7 +162,11 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     const status = err.statusCode || (err.name === "AuthError" ? 401 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to load payout records.";
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -281,7 +285,7 @@ export async function POST(req: NextRequest) {
       if (error.code === "23505") {
         return NextResponse.json({ error: "Duplicate payout submission rejected by uniqueness constraint." }, { status: 409 });
       }
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to create payout confirmation." }, { status: 500 });
     }
 
     return NextResponse.json({ payoutConfirmation: data }, { status: 201 });
@@ -290,7 +294,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Validation error", details: err.errors }, { status: 422 });
     }
     const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to record payout confirmation.";
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -389,7 +397,7 @@ export async function PATCH(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to update payout confirmation." }, { status: 500 });
     }
 
     const evaluation = evaluatePayoutProvenance({
@@ -409,6 +417,10 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Validation error", details: err.errors }, { status: 422 });
     }
     const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to update payout confirmation.";
+    return NextResponse.json({ error: message }, { status });
   }
 }

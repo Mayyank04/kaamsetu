@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, incident }, { status: 201 });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
   }
 }
 
@@ -131,6 +131,6 @@ export async function PATCH(req: NextRequest) {
 
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
   }
 }

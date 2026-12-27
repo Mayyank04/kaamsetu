@@ -9,10 +9,27 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { validateBookingCreationRateLimit } from "@/lib/security/rate-limiter";
+import { extractClientIp } from "@/server/auth/cookie";
 
 export const POST = createApiHandler(
   async (request) => {
     const user = await requireAuthenticatedUser();
+    const clientIp = extractClientIp(request);
+    const rate = await validateBookingCreationRateLimit(user.id, clientIp);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: rate.reason || "Too many booking requests. Please wait before submitting another.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: rate.statusCode || 429,
+          headers: rate.remainingSeconds ? { "Retry-After": String(rate.remainingSeconds) } : undefined,
+        }
+      );
+    }
     const data = await parseJsonBody(request, createBookingRequestSchema, { maxBytes: 32 * 1024 });
 
     // Anti-self-booking invariant: a worker cannot book their own worker profile

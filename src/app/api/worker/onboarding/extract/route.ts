@@ -1,12 +1,28 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { onboardingExtractionRequestSchema } from "@/schemas/onboarding.schema";
 import { extractOnboardingProfile } from "@/lib/gemini/onboarding-extractor";
 import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { parseJsonBody } from "@/server/http/api-handler";
+import { validatePublicUtilityRateLimit } from "@/lib/security/rate-limiter";
+import { extractClientIp } from "@/server/auth/cookie";
 
 export async function POST(request: NextRequest) {
   try {
-    const json = await request.json();
-    const validatedInput = onboardingExtractionRequestSchema.parse(json);
+    const clientIp = extractClientIp(request);
+    const rate = await validatePublicUtilityRateLimit("api:ai:extract", clientIp, 15, 60);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { success: false, error: rate.reason || "Too many onboarding extraction requests." },
+        {
+          status: rate.statusCode || 429,
+          headers: rate.remainingSeconds ? { "Retry-After": String(rate.remainingSeconds) } : undefined,
+        }
+      );
+    }
+
+    const validatedInput = await parseJsonBody(request, onboardingExtractionRequestSchema, {
+      maxBytes: 32 * 1024,
+    });
 
     const extraction = await extractOnboardingProfile(validatedInput);
 

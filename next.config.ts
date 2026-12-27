@@ -3,22 +3,24 @@ import type { NextConfig } from "next";
 const isDevelopment = process.env.NODE_ENV !== "production";
 
 const securityHeaders = [
-  // 1. Content Security Policy (strict production policy; 'unsafe-eval' limited to local dev Fast Refresh)
+  // 1. Content Security Policy fallback (per-request cryptographic nonce CSP is injected by src/middleware.ts;
+  //    'unsafe-eval' and 'unsafe-inline' scripts are excluded from production).
   {
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
       isDevelopment
         ? "script-src 'self' 'unsafe-eval' 'unsafe-inline'"
-        : "script-src 'self' 'unsafe-inline'",
+        : "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' blob: data: https://images.unsplash.com https://lh3.googleusercontent.com https://*.supabase.co",
-      "font-src 'self' data: https://fonts.gstatic.com",
+      "font-src 'self' data:",
       "connect-src 'self' https://*.supabase.co https://api.twilio.com https://generativelanguage.googleapis.com",
       "frame-ancestors 'none'",
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
+      ...(isDevelopment ? [] : ["upgrade-insecure-requests"]),
     ].join("; "),
   },
   // 2. Clickjacking Protection
@@ -46,7 +48,16 @@ const securityHeaders = [
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains; preload",
   },
-  // 7. XSS Protection legacy header
+  // 7. Cross-Origin Isolation Headers
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin",
+  },
+  {
+    key: "Cross-Origin-Resource-Policy",
+    value: "same-origin",
+  },
+  // 8. Legacy XSS Protection header
   {
     key: "X-XSS-Protection",
     value: "1; mode=block",

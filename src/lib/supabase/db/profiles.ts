@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { sanitizePostgrestFilterValue } from "@/lib/security/sanitize";
 import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { WorkerProfile, Occupation, Skill, PortfolioItem, Review, WorkRecord } from "@/types/database.types";
 import { FEATURED_PROFESSIONALS } from "@/lib/data/professionals";
@@ -279,8 +280,11 @@ export async function getPublishedWorkerProfiles(
       .order("kaamscore", { ascending: false });
 
     if (filters.search && filters.search.trim()) {
-      const q = `%${filters.search.trim()}%`;
-      query = query.or(`headline.ilike.${q},bio.ilike.${q},city.ilike.${q}`);
+      const safeSearch = sanitizePostgrestFilterValue(filters.search);
+      if (safeSearch) {
+        const q = `%${safeSearch}%`;
+        query = query.or(`headline.ilike.${q},bio.ilike.${q},city.ilike.${q}`);
+      }
     }
 
     if (filters.categorySlug && filters.categorySlug !== "all") {
@@ -300,20 +304,26 @@ export async function getPublishedWorkerProfiles(
     }
 
     if (filters.skill && filters.skill !== "all") {
-      const sk = `%${filters.skill.trim()}%`;
-      query = query.or(`headline.ilike.${sk},bio.ilike.${sk}`);
+      const safeSkill = sanitizePostgrestFilterValue(filters.skill);
+      if (safeSkill) {
+        const sk = `%${safeSkill}%`;
+        query = query.or(`headline.ilike.${sk},bio.ilike.${sk}`);
+      }
     }
 
     if (filters.state && filters.state !== "all") {
-      query = query.ilike("state", filters.state);
+      const safeState = sanitizePostgrestFilterValue(filters.state);
+      if (safeState) query = query.ilike("state", safeState);
     }
 
     if (filters.district && filters.district !== "all") {
-      query = query.ilike("district", filters.district);
+      const safeDistrict = sanitizePostgrestFilterValue(filters.district);
+      if (safeDistrict) query = query.ilike("district", safeDistrict);
     }
 
     if (filters.city && filters.city !== "all") {
-      query = query.ilike("city", filters.city);
+      const safeCity = sanitizePostgrestFilterValue(filters.city);
+      if (safeCity) query = query.ilike("city", safeCity);
     }
 
     if (filters.pincode && filters.pincode.trim()) {
@@ -372,14 +382,19 @@ export async function getPublishedWorkerProfiles(
         .order("kaamscore", { ascending: false });
 
       if (filters.search && filters.search.trim()) {
-        const q = `%${filters.search.trim()}%`;
-        fallbackQuery = fallbackQuery.or(`headline.ilike.${q},bio.ilike.${q},city.ilike.${q}`);
+        const safeSearch = sanitizePostgrestFilterValue(filters.search);
+        if (safeSearch) {
+          const q = `%${safeSearch}%`;
+          fallbackQuery = fallbackQuery.or(`headline.ilike.${q},bio.ilike.${q},city.ilike.${q}`);
+        }
       }
       if (filters.state && filters.state !== "all") {
-        fallbackQuery = fallbackQuery.ilike("state", filters.state);
+        const safeState = sanitizePostgrestFilterValue(filters.state);
+        if (safeState) fallbackQuery = fallbackQuery.ilike("state", safeState);
       }
       if (filters.city && filters.city !== "all") {
-        fallbackQuery = fallbackQuery.ilike("city", filters.city);
+        const safeCity = sanitizePostgrestFilterValue(filters.city);
+        if (safeCity) fallbackQuery = fallbackQuery.ilike("city", safeCity);
       }
       if (filters.pincode && filters.pincode.trim()) {
         fallbackQuery = fallbackQuery.eq("pincode", filters.pincode.trim());

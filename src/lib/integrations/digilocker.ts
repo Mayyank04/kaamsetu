@@ -8,6 +8,39 @@
 
 import crypto from "crypto";
 import { logger } from "@/lib/security/privacy-logger";
+import { assertCryptographicKeyQuality } from "@/lib/crypto/key-validator";
+import { assertAllowedExternalUrl } from "@/lib/security/ssrf";
+
+const DIGILOCKER_ALLOWED_HOSTS = ["*.digitallocker.gov.in", "*.digilocker.gov.in"];
+const DIGILOCKER_STATE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
+
+function getDigiLockerStateSecret(): string {
+  const secret = process.env.DIGILOCKER_STATE_SECRET || process.env.AUTH_SECRET;
+  if (process.env.NODE_ENV === "production") {
+    if (!secret) {
+      throw new Error(
+        "FATAL CRYPTOGRAPHIC CONFIGURATION: DIGILOCKER_STATE_SECRET or AUTH_SECRET is required in production."
+      );
+    }
+    assertCryptographicKeyQuality(secret, "DIGILOCKER_STATE_SECRET");
+    return secret;
+  }
+  return secret || "kaamsetu-digilocker-state-secret-boundary";
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length || a.length === 0) {
+    return false;
+  }
+  try {
+    const bufA = Buffer.from(a, "hex");
+    const bufB = Buffer.from(b, "hex");
+    if (bufA.length !== bufB.length || bufA.length === 0) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
 
 export interface DigiLockerOAuthConfig {
   clientId: string;
@@ -71,14 +104,18 @@ export function generateDigiLockerAuthUrl(workerProfileId: string): {
     .update(codeVerifier)
     .digest("base64url");
 
-  // State encodes workerProfileId and timestamp signed with HMAC
-  const hmacSecret = process.env.AUTH_SECRET || "kaamsetu-digilocker-state-secret-boundary";
+  // State encodes workerProfileId and timestamp signed with HMAC (fail-closed in production)
+  const hmacSecret = getDigiLockerStateSecret();
   const timestamp = Date.now().toString();
   const rawState = `${workerProfileId}:${timestamp}`;
   const signature = crypto.createHmac("sha256", hmacSecret).update(rawState).digest("hex");
   const state = Buffer.from(JSON.stringify({ raw: rawState, sig: signature })).toString("base64url");
 
-  const baseUrl = process.env.DIGILOCKER_AUTH_URL || "https://api.digitallocker.gov.in/public/oauth2/1/authorize";
+  const baseUrl = assertAllowedExternalUrl(
+    process.env.DIGILOCKER_AUTH_URL || "https://api.digitallocker.gov.in/public/oauth2/1/authorize",
+    DIGILOCKER_ALLOWED_HOSTS,
+    "DigiLockerAuthorize"
+  );
   const clientId = process.env.DIGILOCKER_CLIENT_ID || "PENDING_NEGD_PARTNERSHIP";
   const redirectUri = process.env.DIGILOCKER_REDIRECT_URI || "https://kaamsetu.in/api/integrations/digilocker/callback";
 
@@ -111,13 +148,32 @@ export async function verifyDigiLockerCallback(
   state: string,
   codeVerifier: string
 ): Promise<DigiLockerVerificationResult> {
-  // 1. Validate State HMAC
+  // 1. Validate State HMAC (constant-time + rotation support + 10-minute expiry replay guard)
   try {
     const parsedState = JSON.parse(Buffer.from(state, "base64url").toString("utf8"));
-    const hmacSecret = process.env.AUTH_SECRET || "kaamsetu-digilocker-state-secret-boundary";
-    const expectedSig = crypto.createHmac("sha256", hmacSecret).update(parsedState.raw).digest("hex");
+    if (!parsedState || typeof parsedState.raw !== "string" || typeof parsedState.sig !== "string") {
+      return {
+        isVerified: false,
+        pointsContributed: 0,
+        status: "token_invalid",
+        rejectionReason: "Malformed OAuth state parameter",
+      };
+    }
 
-    if (parsedState.sig !== expectedSig) {
+    const hmacSecret = getDigiLockerStateSecret();
+    const expectedSig = crypto.createHmac("sha256", hmacSecret).update(parsedState.raw).digest("hex");
+    let sigValid = timingSafeHexEqual(parsedState.sig, expectedSig);
+
+    // Support key rotation window via DIGILOCKER_STATE_SECRET_PREVIOUS
+    if (!sigValid && process.env.DIGILOCKER_STATE_SECRET_PREVIOUS) {
+      const prevExpected = crypto
+        .createHmac("sha256", process.env.DIGILOCKER_STATE_SECRET_PREVIOUS)
+        .update(parsedState.raw)
+        .digest("hex");
+      sigValid = timingSafeHexEqual(parsedState.sig, prevExpected);
+    }
+
+    if (!sigValid) {
       logger.warn("DigiLocker OAuth state signature mismatch. Potential CSRF attempt.");
       return {
         isVerified: false,
@@ -126,7 +182,20 @@ export async function verifyDigiLockerCallback(
         rejectionReason: "Invalid state token signature",
       };
     }
-  } catch (err) {
+
+    // Validate state freshness timestamp (reject expired/replayed OAuth state > 10 minutes old)
+    const parts = parsedState.raw.split(":");
+    const issuedAtMs = parseInt(parts[parts.length - 1] || "", 10);
+    if (isNaN(issuedAtMs) || Math.abs(Date.now() - issuedAtMs) > DIGILOCKER_STATE_MAX_AGE_MS) {
+      logger.warn("DigiLocker OAuth state expired or invalid timestamp.");
+      return {
+        isVerified: false,
+        pointsContributed: 0,
+        status: "token_invalid",
+        rejectionReason: "OAuth state token expired. Please restart verification.",
+      };
+    }
+  } catch {
     return {
       isVerified: false,
       pointsContributed: 0,
@@ -147,9 +216,13 @@ export async function verifyDigiLockerCallback(
     };
   }
 
-  // 3. Real Production Token Exchange (Executed when credentials are live)
+  // 3. Real Production Token Exchange (SSRF-guarded allowlist + bounded 8s timeout)
   try {
-    const tokenEndpoint = process.env.DIGILOCKER_TOKEN_URL || "https://api.digitallocker.gov.in/public/oauth2/1/token";
+    const tokenEndpoint = assertAllowedExternalUrl(
+      process.env.DIGILOCKER_TOKEN_URL || "https://api.digitallocker.gov.in/public/oauth2/1/token",
+      DIGILOCKER_ALLOWED_HOSTS,
+      "DigiLockerTokenExchange"
+    );
     const response = await fetch(tokenEndpoint, {
       method: "POST",
       headers: {
@@ -163,6 +236,7 @@ export async function verifyDigiLockerCallback(
         client_secret: process.env.DIGILOCKER_CLIENT_SECRET || "",
         code_verifier: codeVerifier,
       }),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!response.ok) {

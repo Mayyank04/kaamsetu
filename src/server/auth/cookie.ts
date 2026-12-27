@@ -56,7 +56,7 @@ export function clearSessionCookie(response: NextResponse, request?: NextRequest
   });
 }
 
-export function extractClientIp(request?: NextRequest): string {
+export function extractClientIp(request?: Pick<Request, "headers">): string {
   if (!request) return "127.0.0.1";
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) return forwarded.split(",")[0].trim();

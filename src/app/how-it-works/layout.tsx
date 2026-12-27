@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { serializeSafeJsonLd } from "@/lib/security/sanitize";
 
 export const metadata: Metadata = {
   title: "How Verification Works | KAAMSETU — Sovereign Skill Recognition",
@@ -75,7 +76,7 @@ export default function HowItWorksLayout({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(faqJsonLd) }}
       />
       {children}
     </>

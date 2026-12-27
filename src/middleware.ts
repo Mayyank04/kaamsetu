@@ -1,6 +1,12 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { sanitizeRedirectUrl } from "@/lib/security/redirect";
+import { generateCspNonce, buildContentSecurityPolicy } from "@/lib/security/csp";
+import {
+  buildHardenedCorsHeaders,
+  isOriginAllowed,
+  validateApiCsrfAndOrigin,
+} from "@/lib/security/csrf";
 
 // Routes requiring server authentication
 const PROTECTED_PREFIXES = [
@@ -37,10 +43,64 @@ function getDashboardForRole(role: string | undefined): string {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 1. Update session cookies and resolve authoritative server/HMAC role (never user_metadata)
+  // 0. API Guard: Hardened CORS + CSRF Origin/Referer/Sec-Fetch-Site validation
+  //    Never redirects API requests to /login; route handlers still enforce fine-grained 401/403/404.
+  if (pathname.startsWith("/api/")) {
+    const originHeader = request.headers.get("origin");
+    const corsHeaders = buildHardenedCorsHeaders(originHeader, request.nextUrl.origin);
+
+    // Handle CORS preflight requests strictly against allowlisted origins
+    if (request.method === "OPTIONS") {
+      if (originHeader && !isOriginAllowed(originHeader, request.nextUrl.origin)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: {
+              code: "CORS_ORIGIN_FORBIDDEN",
+              message: "Origin is not permitted to access this API.",
+            },
+          },
+          { status: 403, headers: { Vary: "Origin" } }
+        );
+      }
+      return new NextResponse(null, { status: 204, headers: corsHeaders });
+    }
+
+    // Enforce CSRF / Origin validation on state-changing API mutations
+    const csrfCheck = validateApiCsrfAndOrigin(request);
+    if (!csrfCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: csrfCheck.code || "CSRF_ORIGIN_MISMATCH",
+            message: csrfCheck.message || "Cross-site request blocked by CSRF policy.",
+          },
+        },
+        { status: 403, headers: corsHeaders }
+      );
+    }
+
+    const apiResponse = NextResponse.next();
+    for (const [key, value] of Object.entries(corsHeaders)) {
+      apiResponse.headers.set(key, value);
+    }
+    return apiResponse;
+  }
+
+  // 1. Generate per-request CSP nonce and attach to request/response headers
+  const nonce = generateCspNonce();
+  const isDevelopment = process.env.NODE_ENV !== "production";
+  const cspHeader = buildContentSecurityPolicy({ nonce, isDevelopment });
+
+  // Propagate nonce & CSP onto incoming request headers so Next.js 15 applies nonce to inline scripts
+  request.headers.set("x-nonce", nonce);
+  request.headers.set("Content-Security-Policy", cspHeader);
+
+  // 2. Update session cookies and resolve authoritative server/HMAC role (never user_metadata)
   const { supabaseResponse, user, trustedRole } = await updateSession(request);
 
-  // 2. Check protected route access
+  // 3. Check protected route access
   const isProtected = PROTECTED_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
   );
@@ -51,7 +111,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  // 2b. Role-isolated portal boundary checks (authoritative trustedRole only)
+  // 3b. Role-isolated portal boundary checks (authoritative trustedRole only)
   if (user) {
     if (pathname.startsWith("/admin") && trustedRole !== "admin") {
       return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
@@ -79,11 +139,17 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // 3. Guest routes check (redirect to proper dashboard if already authenticated)
+  // 4. Guest routes check (redirect to proper dashboard if already authenticated)
   const isAuthRoute = AUTH_ROUTES.some((route) => pathname.startsWith(route));
   if (isAuthRoute && user) {
     return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
   }
+
+  // 5. Attach dynamic nonce-based CSP and Cross-Origin Isolation headers
+  supabaseResponse.headers.set("Content-Security-Policy", cspHeader);
+  supabaseResponse.headers.set("x-nonce", nonce);
+  supabaseResponse.headers.set("Cross-Origin-Opener-Policy", "same-origin");
+  supabaseResponse.headers.set("Cross-Origin-Resource-Policy", "same-origin");
 
   return supabaseResponse;
 }
@@ -91,13 +157,12 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for:
+     * Match all request paths (including /api/* for CSRF/CORS enforcement) except for:
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
-     * - images/ or public assets with common extensions
-     * - api routes (handled independently with fine-grained HTTP status codes)
+     * - public image assets with common extensions
      */
-    "/((?!_next/static|_next/image|favicon.ico|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

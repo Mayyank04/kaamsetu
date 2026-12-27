@@ -38,10 +38,52 @@ export function maskSecret(secret?: string | null): string {
 }
 
 /**
- * Sanitizes an object by recursively masking known sensitive keys.
+ * Redacts PII (Indian/E.164 phone numbers, emails) and secret material (Bearer tokens, JWTs,
+ * 6-digit OTPs, API keys) embedded inside free-form error strings or diagnostic messages.
+ */
+export function redactSensitiveString(input: string): string {
+  if (!input || typeof input !== "string") return "";
+  return input
+    // Redact JWTs (three base64url segments starting with eyJ)
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED_JWT]")
+    // Redact Bearer / Basic authorization values
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED_TOKEN]")
+    // Redact email addresses
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, (m) => maskEmail(m))
+    // Redact E.164 or 10-digit Indian phone numbers
+    .replace(/(?:\+91[\s-]?)?[6-9]\d{9}\b/g, (m) => maskPhone(m))
+    // Redact labeled otp/code/token/secret query/KV pairs
+    .replace(/\b(otp|code|token|secret|password|proof|api[_-]?key)\s*[:=]\s*["']?[^\s"',;}{]+["']?/gi, "$1=[REDACTED]");
+}
+
+const SENSITIVE_KEY_SUBSTRINGS = [
+  "secret",
+  "key",
+  "token",
+  "otp",
+  "password",
+  "authorization",
+  "cookie",
+  "proof",
+  "signature",
+  "aadhaar",
+  "credential",
+  "session",
+  "recovery",
+];
+
+/**
+ * Sanitizes an object or string by recursively masking known sensitive keys and patterns.
  */
 export function sanitizeLogData(data: unknown): unknown {
   if (data === null || data === undefined) return data;
+  if (typeof data === "string") return redactSensitiveString(data);
+  if (data instanceof Error) {
+    return {
+      name: data.name,
+      message: redactSensitiveString(data.message),
+    };
+  }
   if (typeof data !== "object") return data;
 
   if (Array.isArray(data)) {
@@ -55,14 +97,10 @@ export function sanitizeLogData(data: unknown): unknown {
       sanitized[key] = typeof value === "string" ? maskPhone(value) : "[MASKED_PHONE]";
     } else if (lowerKey.includes("email")) {
       sanitized[key] = typeof value === "string" ? maskEmail(value) : "[MASKED_EMAIL]";
-    } else if (
-      lowerKey.includes("secret") ||
-      lowerKey.includes("key") ||
-      lowerKey.includes("token") ||
-      lowerKey.includes("otp") ||
-      lowerKey.includes("password")
-    ) {
-      sanitized[key] = maskSecret(typeof value === "string" ? value : undefined);
+    } else if (SENSITIVE_KEY_SUBSTRINGS.some((sub) => lowerKey.includes(sub))) {
+      sanitized[key] = maskSecret(typeof value === "string" ? value : "[OBJECT]");
+    } else if (typeof value === "string") {
+      sanitized[key] = redactSensitiveString(value);
     } else if (typeof value === "object" && value !== null) {
       sanitized[key] = sanitizeLogData(value);
     } else {
@@ -76,13 +114,31 @@ export function sanitizeLogData(data: unknown): unknown {
 export const logger = {
   info(message: string, data?: unknown) {
     if (process.env.NODE_ENV !== "test") {
-      console.log(JSON.stringify({ level: "info", message, ...(data ? { data: sanitizeLogData(data) } : {}) }));
+      console.log(
+        JSON.stringify({
+          level: "info",
+          message: redactSensitiveString(message),
+          ...(data !== undefined ? { data: sanitizeLogData(data) } : {}),
+        })
+      );
     }
   },
   warn(message: string, data?: unknown) {
-    console.warn(JSON.stringify({ level: "warn", message, ...(data ? { data: sanitizeLogData(data) } : {}) }));
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        message: redactSensitiveString(message),
+        ...(data !== undefined ? { data: sanitizeLogData(data) } : {}),
+      })
+    );
   },
   error(message: string, data?: unknown) {
-    console.error(JSON.stringify({ level: "error", message, ...(data ? { data: sanitizeLogData(data) } : {}) }));
+    console.error(
+      JSON.stringify({
+        level: "error",
+        message: redactSensitiveString(message),
+        ...(data !== undefined ? { data: sanitizeLogData(data) } : {}),
+      })
+    );
   },
 };

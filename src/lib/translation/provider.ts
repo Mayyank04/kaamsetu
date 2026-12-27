@@ -16,6 +16,7 @@ import { protectEntities, restoreEntities, getTranslationDisclaimer } from "./va
 import { getGeminiClient } from "../gemini/client";
 import { getGeminiModelCandidates } from "../gemini/onboarding-extractor";
 import { isConfigured } from "../env";
+import { assertAllowedExternalUrl } from "@/lib/security/ssrf";
 
 export interface TranslationProvider {
   name: TranslationProviderType;
@@ -366,8 +367,13 @@ export class BhashiniTranslationProvider implements TranslationProvider {
 
     const { maskedText, entities } = protectEntities(req.text);
 
-    // Call Bhashini ULCA pipeline API
-    const response = await fetch("https://dhruva-api.bhashini.gov.in/services/inference/pipeline", {
+    // Call Bhashini ULCA pipeline API (SSRF-guarded allowlist)
+    const bhashiniUrl = assertAllowedExternalUrl(
+      "https://dhruva-api.bhashini.gov.in/services/inference/pipeline",
+      ["dhruva-api.bhashini.gov.in"],
+      "BhashiniTranslation"
+    );
+    const response = await fetch(bhashiniUrl, {
       method: "POST",
       headers: {
         Authorization: this.apiKey,
@@ -472,9 +478,14 @@ export class GoogleCloudTranslationProvider implements TranslationProvider {
 
     const { maskedText, entities } = protectEntities(req.text);
 
-    // Call Google Cloud Translate v2 REST API
-    const response = await fetch(
+    // Call Google Cloud Translate v2 REST API (SSRF-guarded allowlist)
+    const googleUrl = assertAllowedExternalUrl(
       `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(this.apiKey)}`,
+      ["translation.googleapis.com"],
+      "GoogleCloudTranslation"
+    );
+    const response = await fetch(
+      googleUrl,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -573,9 +584,13 @@ export class AzureTranslationProvider implements TranslationProvider {
     const { maskedText, entities } = protectEntities(req.text);
 
     const fromQuery = source && source !== "auto" ? `&from=${encodeURIComponent(source)}` : "";
-    const endpoint = `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=${encodeURIComponent(
-      req.targetLanguage
-    )}${fromQuery}`;
+    const endpoint = assertAllowedExternalUrl(
+      `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&to=${encodeURIComponent(
+        req.targetLanguage
+      )}${fromQuery}`,
+      ["api.cognitive.microsofttranslator.com"],
+      "AzureTranslation"
+    );
 
     const response = await fetch(endpoint, {
       method: "POST",

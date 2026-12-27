@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { resolveIdentityDossierByToken } from "@/lib/interop/identity-access-service";
+import { logger } from "@/lib/security/privacy-logger";
 
 export async function GET(
   req: NextRequest,
@@ -36,8 +37,8 @@ export async function GET(
       success: true,
       dossier,
     });
-  } catch (error: any) {
-    console.error("Interop token resolution error:", error);
+  } catch (error: unknown) {
+    logger.error("Interop token resolution error", error);
     return NextResponse.json(
       { error: "Failed to resolve identity dossier" },
       { status: 500 }

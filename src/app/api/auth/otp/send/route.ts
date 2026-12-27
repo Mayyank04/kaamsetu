@@ -3,6 +3,7 @@ import { phoneAuthSchema } from "@/schemas/auth.schema";
 import { sendOtp } from "@/lib/auth/otp-service";
 import { INVALID_PHONE_MESSAGE } from "@/lib/utilities/phone";
 import { isSandboxOtpAllowed } from "@/lib/env";
+import { logger } from "@/lib/security/privacy-logger";
 
 export async function POST(request: NextRequest) {
   try {
@@ -92,7 +93,7 @@ export async function POST(request: NextRequest) {
       }
     );
   } catch (err: unknown) {
-    console.error("[OTP_SEND_ROUTE_ERROR]", err);
+    logger.error("[OTP_SEND_ROUTE_ERROR]", err);
     return NextResponse.json(
       {
         success: false,
