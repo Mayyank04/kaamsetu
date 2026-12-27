@@ -3,6 +3,7 @@
  * Validates session cookies, enforces RBAC, and fails closed safely.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   getAuthenticatedSession,
   requireAuthenticatedUser,
@@ -13,6 +14,8 @@ import {
 } from "@/lib/auth/server";
 import { AppRole } from "@/types/database.types";
 import { AuthenticationError, AuthorizationError } from "@/lib/errors/app-error";
+
+assertServerOnly("src/server/auth/session");
 
 export type { AuthenticatedUser };
 export { AuthError, __setTestSession, __resetTestSession };

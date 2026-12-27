@@ -3,6 +3,7 @@
  * Encapsulates database access for contractor enterprises, projects, and workforce rosters.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   getContractorOrganization,
   getContractorWorkforce,
@@ -10,6 +11,8 @@ import {
   createContractorProject,
   InsertContractorProject,
 } from "@/lib/supabase/db/contractors";
+
+assertServerOnly("src/server/database/repositories/contractor.repository");
 import { WorkforceMemberWithDetails } from "@/types/contractor";
 import { ContractorOrganization, ContractorProject } from "@/types/database.types";
 import { NotFoundError } from "@/lib/errors/app-error";

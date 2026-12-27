@@ -1,22 +1,19 @@
 /**
  * KAAMSETU — Voice Engine TTS API Route
  * Endpoint: /api/voice/tts
- * Phase 50.4 Specification
- * 
- * GET: Returns status of all TTS providers (Google Cloud, Azure, Bhashini, Browser),
- * distinguishing server audio generators from client browser synthesizers.
- * 
- * POST: Performs server-side speech synthesis if configured, validating decodable audio
- * bytes. If unconfigured, truthfully returns audioGenerated: false with client browser fallback signal.
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { TTSProviderService } from "@/lib/voice/tts-provider";
+import { createZeroArgApiHandler, parseJsonBody } from "@/server/http/api-handler";
+import { TranslationDomainService } from "@/server/services/translation.service";
+import { ttsSynthesisRequestSchema } from "@/schemas/translation.schema";
 import { TTSRequest } from "@/lib/voice/types";
+import { ValidationError } from "@/lib/errors";
+import { ZodError } from "zod";
 
-export async function GET() {
-  try {
-    const providers = TTSProviderService.getProvidersStatus();
+export const GET = createZeroArgApiHandler(
+  async () => {
+    const providers = TranslationDomainService.getTtsProviderStatus();
     return NextResponse.json({
       success: true,
       timestamp: new Date().toISOString(),
@@ -25,22 +22,23 @@ export async function GET() {
         providers,
       },
     });
-  } catch (error: any) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: error?.message || "Failed to query TTS providers status",
-      },
-      { status: 500 }
-    );
-  }
-}
+  },
+  { route: "/api/voice/tts" }
+);
 
 export async function POST(req: NextRequest) {
   try {
-    const body: TTSRequest = await req.json();
+    const input = await parseJsonBody(req, ttsSynthesisRequestSchema, { maxBytes: 16 * 1024 });
+    const result = await TranslationDomainService.synthesizeSpeech(input as unknown as TTSRequest);
 
-    if (!body || !body.text || !body.text.trim()) {
+    return NextResponse.json({
+      timestamp: new Date().toISOString(),
+      ...result,
+      success: true,
+      fallbackReason: result.error,
+    });
+  } catch (error: unknown) {
+    if (error instanceof ZodError || error instanceof ValidationError) {
       return NextResponse.json(
         {
           success: false,
@@ -51,20 +49,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await TTSProviderService.synthesize(body);
-
-    return NextResponse.json({
-      timestamp: new Date().toISOString(),
-      ...result,
-      success: true,
-      fallbackReason: result.error,
-    });
-  } catch (error: any) {
     return NextResponse.json(
       {
         success: false,
         audioGenerated: false,
-        error: error?.message || "Speech synthesis failed",
+        error: "Speech synthesis failed",
         fallbackToBrowser: true,
       },
       { status: 500 }

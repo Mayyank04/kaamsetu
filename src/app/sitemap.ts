@@ -1,18 +1,9 @@
 import type { MetadataRoute } from "next";
 import { MARKETPLACE_CATEGORIES } from "@/lib/constants/marketplace-categories";
-
-function getBaseUrl(): string {
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
-  }
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  return "https://kaamsetu-neon.vercel.app";
-}
+import { getCanonicalAppUrl } from "@/lib/config/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = getBaseUrl();
+  const baseUrl = getCanonicalAppUrl();
   const lastModified = new Date("2026-11-29T00:00:00.000Z");
 
   const coreRoutes: MetadataRoute.Sitemap = [

@@ -8,8 +8,11 @@
  * Domain separation prevents key collisions across phone:send, phone:verify, and ip:send.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import * as crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+assertServerOnly("src/lib/security/rate-limiter");
 import { isConfigured } from "@/lib/env";
 import { assertCryptographicKeyQuality } from "@/lib/crypto/key-validator";
 

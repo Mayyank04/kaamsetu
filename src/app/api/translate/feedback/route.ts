@@ -1,27 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
-import { translationService } from "@/lib/translation/service";
+import { NextResponse } from "next/server";
+import { createApiHandler, parseJsonBody } from "@/server/http/api-handler";
+import { TranslationDomainService } from "@/server/services/translation.service";
+import { translationFeedbackSchema } from "@/schemas/translation.schema";
 
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-
-    if (!body.originalText || !body.translatedText || !body.rating) {
-      return NextResponse.json(
-        { success: false, error: "originalText, translatedText, and rating are required." },
-        { status: 400 }
-      );
-    }
-
-    const response = await translationService.submitFeedback(body);
+export const POST = createApiHandler(
+  async (request) => {
+    const input = await parseJsonBody(request, translationFeedbackSchema, { maxBytes: 32 * 1024 });
+    const response = await TranslationDomainService.submitFeedback(input);
 
     return NextResponse.json({
       success: true,
       data: response,
     });
-  } catch (error: any) {
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to submit translation feedback" },
-      { status: 500 }
-    );
-  }
-}
+  },
+  { route: "/api/translate/feedback" }
+);

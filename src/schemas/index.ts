@@ -3,3 +3,8 @@ export * from "./voice.schema";
 export * from "./worker.schema";
 export * from "./verification.schema";
 export * from "./onboarding.schema";
+export * from "./marketplace.schema";
+export * from "./booking.schema";
+export * from "./vendor.schema";
+export * from "./translation.schema";
+export * from "./administration.schema";

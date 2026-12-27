@@ -3,10 +3,14 @@
  * Orchestrates direct artisan service requests, status workflows, and zero-commission enforcement.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { BookingRepository } from "@/server/database/repositories/booking.repository";
 import { Booking, BookingStatus } from "@/types/database.types";
 import { InsertBooking } from "@/lib/supabase/db/bookings";
-import { ValidationError, AuthorizationError } from "@/lib/errors/app-error";
+import { ValidationError } from "@/lib/errors/app-error";
+import { assertZeroCommission } from "@/server/domain/booking-rules";
+
+assertServerOnly("src/server/services/booking.service");
 
 export class BookingService {
   /**
@@ -25,6 +29,7 @@ export class BookingService {
     if (!input.service_title) {
       throw new ValidationError("Service title is required", { field: "service_title" });
     }
+    assertZeroCommission((input as { platform_commission_amount?: number }).platform_commission_amount);
 
     return BookingRepository.create({
       ...input,

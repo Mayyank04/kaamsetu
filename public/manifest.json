@@ -24,8 +24,8 @@
   "shortcuts": [
     {
       "name": "Find Professionals",
-      "short_name": "Find Work",
-      "url": "/explore"
+      "short_name": "Find Pros",
+      "url": "/find-professionals"
     },
     {
       "name": "Universal Translator",

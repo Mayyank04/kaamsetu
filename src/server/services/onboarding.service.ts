@@ -3,7 +3,10 @@
  * Coordinates vernacular voice onboarding, geographic eligibility, and credential initialization.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { ApprovedProfileSubmission } from "@/schemas/onboarding.schema";
+
+assertServerOnly("src/server/services/onboarding.service");
 import { AuthenticatedUser } from "@/server/auth/session";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { calculateKaamScore } from "@/lib/scoring/kaamscore";

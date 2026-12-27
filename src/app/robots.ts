@@ -1,17 +1,8 @@
 import type { MetadataRoute } from "next";
-
-function getBaseUrl(): string {
-  if (process.env.NEXT_PUBLIC_APP_URL) {
-    return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
-  }
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  return "https://kaamsetu-neon.vercel.app";
-}
+import { getCanonicalAppUrl } from "@/lib/config/site";
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = getBaseUrl();
+  const baseUrl = getCanonicalAppUrl();
 
   return {
     rules: [
@@ -39,7 +30,8 @@ export default function robots(): MetadataRoute.Robots {
           "/customer/",
           "/bookings",
           "/login",
-          "/register",
+          "/signup",
+          "/offline",
           "/auth/",
         ],
       },
@@ -71,7 +63,8 @@ export default function robots(): MetadataRoute.Robots {
           "/customer/",
           "/bookings",
           "/login",
-          "/register",
+          "/signup",
+          "/offline",
           "/auth/",
         ],
       },

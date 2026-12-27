@@ -3,6 +3,7 @@
  * Encapsulates booking lifecycle queries and strictly enforces zero commission.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   createBooking as dbCreateBooking,
   getCustomerBookings,
@@ -10,6 +11,8 @@ import {
   updateBookingStatus as dbUpdateBookingStatus,
   InsertBooking,
 } from "@/lib/supabase/db/bookings";
+
+assertServerOnly("src/server/database/repositories/booking.repository");
 import { Booking, BookingStatus } from "@/types/database.types";
 import { NotFoundError, ValidationError } from "@/lib/errors/app-error";
 

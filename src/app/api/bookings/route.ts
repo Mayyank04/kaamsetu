@@ -1,49 +1,33 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { BookingService } from "@/server/services/booking.service";
-import { handleApiError, createSuccessResponse } from "@/lib/errors";
+import { assertZeroCommission, ZERO_COMMISSION_INR } from "@/server/domain/booking-rules";
+import { createApiHandler, parseJsonBody } from "@/server/http/api-handler";
+import { createBookingRequestSchema } from "@/schemas/booking.schema";
+import { createSuccessResponse, ValidationError } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
-import { z } from "zod";
 
-const createBookingSchema = z.object({
-  worker_profile_id: z.string().min(1, "Worker profile ID is required"),
-  service_title: z.string().min(3, "Service title must be at least 3 characters"),
-  description: z.string().optional().default(""),
-  location_address: z.string().min(5, "Address must be at least 5 characters"),
-  location_city: z.string().min(2, "City must be specified"),
-  location_state: z.string().optional().default("Assam"),
-  location_pincode: z.string().regex(/^[1-9][0-9]{5}$/, "A valid 6-digit Indian Postal PIN code is required"),
-  latitude: z.number().optional().nullable(),
-  longitude: z.number().optional().nullable(),
-  scheduled_start: z.string().refine((val) => !isNaN(Date.parse(val)), {
-    message: "Invalid scheduled start timestamp",
-  }),
-  scheduled_end: z.string().optional(),
-  estimated_cost: z.number().positive("Estimated cost must be positive").default(2000),
-  platform_commission_amount: z.number().optional(),
-});
-
-export async function POST(request: NextRequest) {
-  try {
+export const POST = createApiHandler(
+  async (request) => {
     const user = await requireAuthenticatedUser();
-    const json = await request.json();
+    const data = await parseJsonBody(request, createBookingRequestSchema, { maxBytes: 32 * 1024 });
 
-    // Reject explicit non-zero commission attempts
-    if (
-      json.platform_commission_amount !== undefined &&
-      Number(json.platform_commission_amount) !== 0
-    ) {
-      return NextResponse.json(
-        {
-          error: "Constitutional Invariant Violation: platform_commission_amount must be exactly 0.00",
-          code: "ZERO_COMMISSION_INVARIANT_VIOLATION",
-        },
-        { status: 400 }
-      );
+    // Reject explicit non-zero commission attempts (permanent constitutional invariant)
+    try {
+      assertZeroCommission(data.platform_commission_amount);
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        return NextResponse.json(
+          {
+            error: err.message,
+            code: "ZERO_COMMISSION_INVARIANT_VIOLATION",
+          },
+          { status: 400 }
+        );
+      }
+      throw err;
     }
-
-    const data = createBookingSchema.parse(json);
 
     // Geographic boundary validation (Guwahati Urban & Shillong Urban permitted)
     const geoValidation = GeographicAuthorizationService.validateLocation({
@@ -65,7 +49,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Duplicate submission prevention (same customer, worker, service & schedule within 5 min)
+    // Duplicate submission prevention in isolated demo persistence
     if (isDemoPersistenceAllowed()) {
       const duplicate = localDemoStore.findDuplicateBooking(
         user.id,
@@ -97,14 +81,13 @@ export async function POST(request: NextRequest) {
       scheduled_end: data.scheduled_end,
       estimated_cost: data.estimated_cost,
       status: "requested",
-      platform_commission_amount: 0.00,
-    } as any);
+      platform_commission_amount: ZERO_COMMISSION_INR,
+    } as Parameters<typeof BookingService.requestBooking>[1]);
 
     return createSuccessResponse(booking, {
       message: "Booking request transmitted to worker. 100% of payment goes directly to the professional with zero commission.",
-      platformCommissionAmount: 0.00,
+      platformCommissionAmount: ZERO_COMMISSION_INR,
     });
-  } catch (error) {
-    return handleApiError(error);
-  }
-}
+  },
+  { route: "/api/bookings" }
+);

@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
-import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
-import { createSuccessResponse, handleApiError } from "@/lib/error/handler";
+import { createApiHandler, parseJsonBody } from "@/server/http/api-handler";
+import { AdministrationService } from "@/server/services/administration.service";
+import { geoValidationRequestSchema } from "@/schemas/administration.schema";
+import { createSuccessResponse } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -8,26 +9,11 @@ export const dynamic = "force-dynamic";
  * POST /api/geo/validate
  * Validates a location payload and returns the decoupled capability matrix.
  */
-export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { city, state, district, pincode, latitude, longitude } = body;
-
-    const validation = GeographicAuthorizationService.validateLocation({
-      city: city || "",
-      state: state || "",
-      district: district || undefined,
-      pincode: pincode || undefined,
-      latitude: typeof latitude === "number" ? latitude : undefined,
-      longitude: typeof longitude === "number" ? longitude : undefined,
-    });
-
-    return createSuccessResponse(validation, {
-      nationwide_permitted: validation.allowedForRegistration,
-      dispatch_authorized: validation.isDispatchEligible,
-      operating_classification: "CLASS_B_CONTROLLED_ROLLOUT",
-    });
-  } catch (error) {
-    return handleApiError(error);
-  }
-}
+export const POST = createApiHandler(
+  async (request) => {
+    const input = await parseJsonBody(request, geoValidationRequestSchema, { maxBytes: 16 * 1024 });
+    const { validation, meta } = AdministrationService.validateRegionalLocation(input);
+    return createSuccessResponse(validation, meta);
+  },
+  { route: "/api/geo/validate" }
+);

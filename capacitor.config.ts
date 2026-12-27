@@ -4,7 +4,7 @@
  * preserving Supabase SSR cookies, /api/* endpoints, and real-time voice/translation services,
  * with bundled offline shell fallback in ./mobile.
  */
-const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://kaamsetu-neon.vercel.app";
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.kaamsetu.cv";
 
 const config = {
   appId: "in.kaamsetu.platform",
@@ -15,6 +15,8 @@ const config = {
     cleartext: appUrl.startsWith("http://localhost"),
     errorPath: "index.html",
     allowNavigation: [
+      "www.kaamsetu.cv",
+      "kaamsetu.cv",
       "kaamsetu-neon.vercel.app",
       "*.supabase.co",
     ],

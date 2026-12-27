@@ -3,7 +3,10 @@
  * Encapsulates training partner cohort tracking, participant progress, and credential issuance.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { InstitutionRepository } from "../database/repositories/institution.repository";
+
+assertServerOnly("src/server/services/institution.service");
 import { Institution } from "@/types/database.types";
 import { CohortWithMetrics, ParticipantWithWorkerDetail } from "@/types/institution";
 import { ValidationError, NotFoundError } from "@/lib/errors/app-error";

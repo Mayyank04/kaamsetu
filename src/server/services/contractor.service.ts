@@ -3,7 +3,10 @@
  * Encapsulates enterprise crew management, project allocation, and subscription billing.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { ContractorRepository } from "../database/repositories/contractor.repository";
+
+assertServerOnly("src/server/services/contractor.service");
 import {
   PRICING_PLANS,
   SubscriptionTier,

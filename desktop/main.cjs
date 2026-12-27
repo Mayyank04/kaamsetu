@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Menu, shell } = require("electron");
 const path = require("path");
 
-const TARGET_URL = process.env.KAAMSETU_APP_URL || "https://kaamsetu-neon.vercel.app";
+const TARGET_URL = process.env.KAAMSETU_APP_URL || "https://www.kaamsetu.cv";
 const ALLOWED_ORIGIN = new URL(TARGET_URL).origin;
 
 let mainWindow = null;
@@ -26,7 +26,7 @@ function createMenu(win) {
       label: "Navigate",
       submenu: [
         { label: "Home", accelerator: "CmdOrCtrl+1", click: () => navigate("/") },
-        { label: "Find Professionals", accelerator: "CmdOrCtrl+2", click: () => navigate("/explore") },
+        { label: "Find Professionals", accelerator: "CmdOrCtrl+2", click: () => navigate("/find-professionals") },
         { label: "Universal Translator", accelerator: "CmdOrCtrl+3", click: () => navigate("/translate") },
         { label: "Create Skill Profile", accelerator: "CmdOrCtrl+4", click: () => navigate("/onboarding") },
         { type: "separator" },

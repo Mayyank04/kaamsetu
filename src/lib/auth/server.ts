@@ -1,5 +1,8 @@
+import { assertServerOnly } from "@/server/guard/server-only";
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+
+assertServerOnly("src/lib/auth/server");
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isConfigured } from "@/lib/env";
 import { AppRole } from "@/types/database.types";

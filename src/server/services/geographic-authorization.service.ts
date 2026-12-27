@@ -5,11 +5,14 @@
  * - Shillong Urban, East Khasi Hills, Meghalaya
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   GeographicAuthorizationService as CoreGeoService,
   LocationValidationRequest,
   LocationValidationResult,
 } from "@/lib/geo/geographic-authorization-service";
+
+assertServerOnly("src/server/services/geographic-authorization.service");
 import { AuthorizationError, ValidationError } from "@/lib/errors/app-error";
 
 export class GeographicAuthorizationService {

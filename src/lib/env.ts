@@ -1,31 +1,38 @@
 import { z } from "zod";
 import { assertCryptographicKeyQuality } from "./crypto/key-validator";
+import { SITE_CONFIG, getCanonicalAppUrl } from "./config/site";
+
+export { getCanonicalAppUrl };
+
+/**
+ * Normalizes blank environment strings ("") to undefined so optional URL/secret fields
+ * do not fail Zod validation when hosting platforms inject empty placeholders.
+ */
+export function emptyToUndefined(value: unknown): unknown {
+  if (typeof value === "string" && value.trim().length === 0) {
+    return undefined;
+  }
+  return value;
+}
+
+const optionalUrl = (message?: string) =>
+  z.preprocess(emptyToUndefined, z.string().url(message).optional());
+
+const optionalNonEmptyString = (message?: string) =>
+  z.preprocess(emptyToUndefined, z.string().min(1, message).optional());
 
 const envSchema = z.object({
   // Supabase Configuration
-  NEXT_PUBLIC_SUPABASE_URL: z
-    .string()
-    .url("NEXT_PUBLIC_SUPABASE_URL must be a valid URL")
-    .optional(),
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: z
-    .string()
-    .min(1, "NEXT_PUBLIC_SUPABASE_ANON_KEY is required")
-    .optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z
-    .string()
-    .min(1)
-    .optional(),
+  NEXT_PUBLIC_SUPABASE_URL: optionalUrl("NEXT_PUBLIC_SUPABASE_URL must be a valid URL"),
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: optionalNonEmptyString("NEXT_PUBLIC_SUPABASE_ANON_KEY is required"),
+  SUPABASE_SERVICE_ROLE_KEY: optionalNonEmptyString(),
 
   // Google Gemini API Configuration
-  GEMINI_API_KEY: z
-    .string()
-    .min(1, "GEMINI_API_KEY is required for voice and skill extraction")
-    .optional(),
-  GEMINI_MODEL: z
-    .string()
-    .min(1)
-    .optional()
-    .default("gemini-3.8-flash"),
+  GEMINI_API_KEY: optionalNonEmptyString("GEMINI_API_KEY is required for voice and skill extraction"),
+  GEMINI_MODEL: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).optional().default(SITE_CONFIG.defaultGeminiModel)
+  ),
 
   // Deployment Environment Isolation: local | demo | production
   KAAMSETU_DEPLOYMENT_ENV: z
@@ -72,10 +79,10 @@ const envSchema = z.object({
   ENABLE_IN_MEMORY_RATE_LIMIT_MOCK: z.string().optional(),
 
   // Application
-  NEXT_PUBLIC_APP_URL: z
-    .string()
-    .url()
-    .default("http://localhost:3000"),
+  NEXT_PUBLIC_APP_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default("http://localhost:3000")
+  ),
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),
@@ -85,37 +92,38 @@ const envSchema = z.object({
 });
 
 // Parse process.env with runtime safety
-function validateEnv() {
+export function parseEnvironmentConfig(rawEnv: Record<string, string | undefined> = process.env) {
+  const isProd = rawEnv.NODE_ENV === "production";
+  const isDemo = rawEnv.KAAMSETU_DEPLOYMENT_ENV === "demo";
   const parsed = envSchema.safeParse({
-    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-    GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+    NEXT_PUBLIC_SUPABASE_URL: rawEnv.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: rawEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: rawEnv.SUPABASE_SERVICE_ROLE_KEY,
+    GEMINI_API_KEY: rawEnv.GEMINI_API_KEY,
+    GEMINI_MODEL: rawEnv.GEMINI_MODEL || SITE_CONFIG.defaultGeminiModel,
     KAAMSETU_DEPLOYMENT_ENV:
-      process.env.KAAMSETU_DEPLOYMENT_ENV ||
-      (process.env.NODE_ENV === "production" ? "production" : "local"),
+      rawEnv.KAAMSETU_DEPLOYMENT_ENV || (isProd ? "production" : "local"),
     PHONE_OTP_MODE:
-      process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo"
+      isProd && !isDemo
         ? "sms"
-        : process.env.PHONE_OTP_MODE ||
-          process.env.AUTH_VERIFICATION_MODE ||
-          (process.env.NODE_ENV === "production" ? "sms" : "sandbox"),
+        : rawEnv.PHONE_OTP_MODE ||
+          rawEnv.AUTH_VERIFICATION_MODE ||
+          (isProd ? "sms" : "sandbox"),
     AUTH_VERIFICATION_MODE:
-      process.env.NODE_ENV === "production" && process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo"
+      isProd && !isDemo
         ? "sms"
-        : process.env.PHONE_OTP_MODE ||
-          process.env.AUTH_VERIFICATION_MODE ||
-          (process.env.NODE_ENV === "production" ? "sms" : "sandbox"),
-    SANDBOX_OTP_CODE: process.env.SANDBOX_OTP_CODE || "123456",
-    CREDENTIAL_SIGNING_KEY: process.env.CREDENTIAL_SIGNING_KEY,
-    ACTIVE_SIGNING_KEY_VERSION: process.env.ACTIVE_SIGNING_KEY_VERSION,
-    REVOKED_SIGNING_KEY_VERSIONS: process.env.REVOKED_SIGNING_KEY_VERSIONS,
-    RATE_LIMIT_HMAC_SECRET: process.env.RATE_LIMIT_HMAC_SECRET,
-    RATE_LIMIT_HMAC_SECRET_PREVIOUS: process.env.RATE_LIMIT_HMAC_SECRET_PREVIOUS,
-    ENABLE_IN_MEMORY_RATE_LIMIT_MOCK: process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK,
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-    NODE_ENV: process.env.NODE_ENV,
+        : rawEnv.PHONE_OTP_MODE ||
+          rawEnv.AUTH_VERIFICATION_MODE ||
+          (isProd ? "sms" : "sandbox"),
+    SANDBOX_OTP_CODE: rawEnv.SANDBOX_OTP_CODE || "123456",
+    CREDENTIAL_SIGNING_KEY: rawEnv.CREDENTIAL_SIGNING_KEY,
+    ACTIVE_SIGNING_KEY_VERSION: rawEnv.ACTIVE_SIGNING_KEY_VERSION,
+    REVOKED_SIGNING_KEY_VERSIONS: rawEnv.REVOKED_SIGNING_KEY_VERSIONS,
+    RATE_LIMIT_HMAC_SECRET: rawEnv.RATE_LIMIT_HMAC_SECRET,
+    RATE_LIMIT_HMAC_SECRET_PREVIOUS: rawEnv.RATE_LIMIT_HMAC_SECRET_PREVIOUS,
+    ENABLE_IN_MEMORY_RATE_LIMIT_MOCK: rawEnv.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK,
+    NEXT_PUBLIC_APP_URL: rawEnv.NEXT_PUBLIC_APP_URL,
+    NODE_ENV: rawEnv.NODE_ENV,
     ENABLE_DEMO_AUTH: "false",
     NEXT_PUBLIC_ENABLE_DEMO_AUTH: "false",
   });
@@ -126,7 +134,7 @@ function validateEnv() {
       JSON.stringify(parsed.error.format(), null, 2)
     );
     // Don't throw fatal error during build time if placeholders can serve as stubs
-    if (process.env.NODE_ENV === "production" && !process.env.NEXT_PHASE) {
+    if (isProd && !rawEnv.NEXT_PHASE) {
       throw new Error("Invalid environment configuration for production.");
     }
   }
@@ -134,7 +142,7 @@ function validateEnv() {
   return parsed.success ? parsed.data : envSchema.parse({});
 }
 
-export const env = validateEnv();
+export const env = parseEnvironmentConfig();
 
 /**
  * Validates that production environments never have insecure demo flags or stub keys enabled.

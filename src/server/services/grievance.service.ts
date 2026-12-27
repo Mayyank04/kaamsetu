@@ -4,12 +4,15 @@
  * retaliatory review quarantine, and restitution verification.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   submitWorkerGrievance,
   evaluateRetaliatoryReviewQuarantine,
   resolveGrievanceWithRestitution,
   SubmitGrievanceInput,
 } from "@/lib/disputes/grievance-service";
+
+assertServerOnly("src/server/services/grievance.service");
 import { ValidationError } from "@/lib/errors/app-error";
 
 export class GrievanceService {

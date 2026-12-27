@@ -17,8 +17,11 @@
  *    - Fails closed in production on database error without memory bypass
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import * as crypto from "crypto";
 import { isConfigured, env, isIsolatedDemoEnvironment, isSandboxOtpAllowed } from "@/lib/env";
+
+assertServerOnly("src/lib/auth/otp-service");
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {

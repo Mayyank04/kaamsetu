@@ -3,6 +3,9 @@
  * Sovereign cryptographic credential signing, verification, and W3C interoperability.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
+assertServerOnly("src/server/services/credential.service");
+
 import {
   signEd25519Credential,
   verifyEd25519Credential,
