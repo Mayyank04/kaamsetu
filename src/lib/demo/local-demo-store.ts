@@ -19,7 +19,11 @@ import {
   ContractorOrganization,
   ContractorProject,
   ContractorWorkforce,
+  FinancialAuditEvent,
+  FinancialGstLedger,
+  FinancialReconciliationException,
   Institution,
+  PaymentWebhookEvent,
   Review,
   SubscriptionOrder,
   WorkerAssociationEvent,
@@ -460,6 +464,10 @@ interface PersistedDemoData {
   workforceOpportunities: Record<string, DemoWorkforceOpportunityRecord>;
   opportunityApplications: Record<string, DemoOpportunityApplicationRecord>;
   subscriptionOrders: Record<string, SubscriptionOrder>;
+  paymentWebhookEvents: Record<string, PaymentWebhookEvent>;
+  financialGstLedger: Record<string, FinancialGstLedger>;
+  financialReconciliationExceptions: Record<string, FinancialReconciliationException>;
+  financialAuditEvents: Record<string, FinancialAuditEvent>;
   workerAssociationEvents: Record<string, WorkerAssociationEvent>;
   institutions: Record<string, Institution & { user_id?: string | null; accreditation_code?: string | null; city?: string | null; pincode?: string | null; primary_trades?: string[] }>;
   institutionMembers: Record<string, DemoInstitutionMemberRecord>;
@@ -537,6 +545,10 @@ function createEmptyStore(): PersistedDemoData {
     workforceOpportunities: {},
     opportunityApplications: {},
     subscriptionOrders: {},
+    paymentWebhookEvents: {},
+    financialGstLedger: {},
+    financialReconciliationExceptions: {},
+    financialAuditEvents: {},
     workerAssociationEvents: {},
     institutions: {},
     institutionMembers: {},
@@ -583,6 +595,10 @@ function getMemoryContainer(): PersistedDemoData {
           workforceOpportunities: parsed.workforceOpportunities || {},
           opportunityApplications: parsed.opportunityApplications || {},
           subscriptionOrders: parsed.subscriptionOrders || {},
+          paymentWebhookEvents: parsed.paymentWebhookEvents || {},
+          financialGstLedger: parsed.financialGstLedger || {},
+          financialReconciliationExceptions: parsed.financialReconciliationExceptions || {},
+          financialAuditEvents: parsed.financialAuditEvents || {},
           workerAssociationEvents: parsed.workerAssociationEvents || {},
           institutions: parsed.institutions || {},
           institutionMembers: parsed.institutionMembers || {},
@@ -1400,10 +1416,126 @@ export const localDemoStore = {
     return store.subscriptionOrders[orderReference] || null;
   },
 
+  findSubscriptionOrderByIdempotencyKey(
+    orgId: string,
+    idempotencyKey: string
+  ): SubscriptionOrder | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.subscriptionOrders).find(
+        (o) => o.organization_id === orgId && o.idempotency_key === idempotencyKey
+      ) || null
+    );
+  },
+
+  findSubscriptionOrderByGatewayPaymentId(gatewayPaymentId: string): SubscriptionOrder | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.subscriptionOrders).find(
+        (o) => o.gateway_payment_id === gatewayPaymentId
+      ) || null
+    );
+  },
+
   listOrganizationSubscriptionOrders(orgId: string): SubscriptionOrder[] {
     const store = getMemoryContainer();
     return Object.values(store.subscriptionOrders)
       .filter((o) => o.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  listAllSubscriptionOrders(): SubscriptionOrder[] {
+    const store = getMemoryContainer();
+    return Object.values(store.subscriptionOrders).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  saveWebhookEvent(evt: PaymentWebhookEvent): PaymentWebhookEvent {
+    const store = getMemoryContainer();
+    const key = `${evt.payment_gateway}:${evt.event_id}`;
+    store.paymentWebhookEvents[key] = evt;
+    flushToDisk(store);
+    return evt;
+  },
+
+  findWebhookEvent(gateway: string, eventId: string): PaymentWebhookEvent | null {
+    const store = getMemoryContainer();
+    return store.paymentWebhookEvents[`${gateway}:${eventId}`] || null;
+  },
+
+  listWebhookEvents(): PaymentWebhookEvent[] {
+    const store = getMemoryContainer();
+    return Object.values(store.paymentWebhookEvents).sort(
+      (a, b) => Date.parse(b.processed_at) - Date.parse(a.processed_at)
+    );
+  },
+
+  saveGstInvoice(inv: FinancialGstLedger): FinancialGstLedger {
+    const store = getMemoryContainer();
+    store.financialGstLedger[inv.invoice_number] = inv;
+    flushToDisk(store);
+    return inv;
+  },
+
+  findGstInvoiceByOrderReference(orderReference: string): FinancialGstLedger | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.financialGstLedger).find(
+        (i) => i.order_reference === orderReference
+      ) || null
+    );
+  },
+
+  listOrganizationGstInvoices(orgId: string): FinancialGstLedger[] {
+    const store = getMemoryContainer();
+    return Object.values(store.financialGstLedger)
+      .filter((i) => i.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  listAllGstInvoices(): FinancialGstLedger[] {
+    const store = getMemoryContainer();
+    return Object.values(store.financialGstLedger).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+    );
+  },
+
+  saveReconciliationException(
+    exc: FinancialReconciliationException
+  ): FinancialReconciliationException {
+    const store = getMemoryContainer();
+    store.financialReconciliationExceptions[exc.id] = exc;
+    flushToDisk(store);
+    return exc;
+  },
+
+  findReconciliationExceptionById(id: string): FinancialReconciliationException | null {
+    const store = getMemoryContainer();
+    return store.financialReconciliationExceptions[id] || null;
+  },
+
+  listReconciliationExceptions(status?: string | null): FinancialReconciliationException[] {
+    const store = getMemoryContainer();
+    return Object.values(store.financialReconciliationExceptions)
+      .filter((e) => (!status ? true : e.status === status))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  appendFinancialAuditEvent(evt: FinancialAuditEvent): FinancialAuditEvent {
+    const store = getMemoryContainer();
+    // Append-only: never overwrite an existing audit event ID
+    if (!store.financialAuditEvents[evt.id]) {
+      store.financialAuditEvents[evt.id] = evt;
+      flushToDisk(store);
+    }
+    return store.financialAuditEvents[evt.id];
+  },
+
+  listFinancialAuditEvents(orgId?: string | null): FinancialAuditEvent[] {
+    const store = getMemoryContainer();
+    return Object.values(store.financialAuditEvents)
+      .filter((e) => (!orgId ? true : e.organization_id === orgId))
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   },
 

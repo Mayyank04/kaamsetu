@@ -41,8 +41,11 @@ export async function POST(request: NextRequest) {
       gatewayOrderId: parsed.data.gatewayOrderId,
       gatewayPaymentId: parsed.data.gatewayPaymentId,
       gatewaySignature: parsed.data.gatewaySignature,
+      amountPaise: parsed.data.amountPaise,
+      currency: parsed.data.currency,
       sandboxSimulateCapture: parsed.data.sandboxSimulateCapture,
       sandboxSimulateFailure: parsed.data.sandboxSimulateFailure,
+      actorUserId: user.id,
     });
 
     if (!result.isVerified) {
@@ -57,9 +60,13 @@ export async function POST(request: NextRequest) {
       {
         order: result.order,
         organization: result.organization,
+        alreadyCaptured: Boolean(result.alreadyCaptured),
+        invoiceNumber: result.invoiceNumber || result.order?.invoice_number || null,
       },
       {
-        message: "Payment verified and captured on server. Subscription entitlements activated.",
+        message: result.alreadyCaptured
+          ? "Payment was already verified and captured. Existing entitlements preserved."
+          : "Payment verified and captured on server. Subscription entitlements activated.",
       }
     );
   } catch (error) {

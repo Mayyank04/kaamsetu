@@ -1,7 +1,10 @@
 import { requireContractor } from "@/lib/auth/server";
 import { resolveContractorAccess } from "@/lib/supabase/db/contractors";
 import { hasContractorPermission } from "@/server/domain/contractor-rules";
-import { getOrganizationBillingHistory } from "@/lib/billing/payment-service";
+import {
+  getOrganizationBillingHistory,
+  getPaymentGatewayStatus,
+} from "@/lib/billing/payment-service";
 import {
   handleApiError,
   createSuccessResponse,
@@ -13,7 +16,9 @@ export async function GET() {
     const user = await requireContractor();
     const access = await resolveContractorAccess(user.id);
     if (!access) {
-      return createSuccessResponse([]);
+      return createSuccessResponse([], {
+        gatewayStatus: getPaymentGatewayStatus(),
+      });
     }
 
     if (!hasContractorPermission(access.memberRole, "billing:read")) {
@@ -21,7 +26,9 @@ export async function GET() {
     }
 
     const history = await getOrganizationBillingHistory(access.organization.id);
-    return createSuccessResponse(history);
+    return createSuccessResponse(history, {
+      gatewayStatus: getPaymentGatewayStatus(),
+    });
   } catch (error) {
     return handleApiError(error);
   }

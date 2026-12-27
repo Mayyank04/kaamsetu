@@ -15,6 +15,11 @@ import {
   isDemoPersistenceAllowed,
   localDemoStore,
 } from "@/lib/demo/local-demo-store";
+import {
+  assertFullWageDisbursementPaise,
+  rupeesToPaise,
+} from "@/server/domain/financial-rules";
+import { recordFinancialAuditEvent } from "@/lib/billing/payment-service";
 
 const createPayoutSchema = z.object({
   paymentRecordId: z.string().uuid("Invalid paymentRecordId UUID").optional().nullable(),
@@ -24,6 +29,7 @@ const createPayoutSchema = z.object({
   contractorDeclaredAmount: z.number().positive("contractorDeclaredAmount must be > 0").max(10000000, "Amount exceeds permissible limit"),
   workerAgreedAmount: z.number().positive("workerAgreedAmount must be > 0").max(10000000, "Amount exceeds permissible limit"),
   actualPayoutAmount: z.number().positive("actualPayoutAmount must be > 0").max(10000000, "Amount exceeds permissible limit"),
+  platformCommissionAmount: z.number().optional().default(0),
   currency: z.literal("INR").default("INR"),
   payoutMethod: z.enum(["bank_transfer", "upi", "cash_voucher_verified", "direct_debit"]),
   payoutReference: z.string().min(3, "payoutReference must be at least 3 characters").max(100),
@@ -208,6 +214,36 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const parsed = createPayoutSchema.parse(body);
 
+    // Constitutional Zero-Commission & Full-Wage Disbursement Invariant (exact integer paise)
+    try {
+      assertFullWageDisbursementPaise({
+        declaredAmountPaise: rupeesToPaise(parsed.contractorDeclaredAmount),
+        actualPayoutPaise: rupeesToPaise(parsed.actualPayoutAmount),
+        platformCommissionPaise: rupeesToPaise(parsed.platformCommissionAmount ?? 0, {
+          allowNegative: true,
+        }),
+      });
+    } catch (invErr: unknown) {
+      await recordFinancialAuditEvent({
+        organizationId: parsed.contractorOrganizationId,
+        actorUserId: user.id,
+        actorRole: user.role,
+        eventType: "commission_violation_blocked",
+        amountPaise: rupeesToPaise(parsed.contractorDeclaredAmount),
+        summary: invErr instanceof Error ? invErr.message : "Blocked worker wage deduction/commission attempt.",
+      });
+      return NextResponse.json(
+        {
+          error:
+            invErr instanceof Error
+              ? invErr.message
+              : "Constitutional invariant violation: ₹0.00 commission on worker wages is permanently enforced.",
+          code: "CONSTITUTIONAL_COMMISSION_VIOLATION",
+        },
+        { status: 422 }
+      );
+    }
+
     const supabase = createAdminClient();
 
     // 1. Verify contractor ownership of the contractor organization
@@ -276,6 +312,7 @@ export async function POST(req: NextRequest) {
           contractor_declared_amount: parsed.contractorDeclaredAmount,
           worker_agreed_amount: parsed.workerAgreedAmount,
           actual_payout_amount: parsed.actualPayoutAmount,
+          platform_commission_amount: 0.0,
           payout_method: parsed.payoutMethod,
           payout_reference: parsed.payoutReference,
           payout_date: parsed.payoutDate || new Date().toISOString(),
@@ -294,6 +331,7 @@ export async function POST(req: NextRequest) {
         contractor_declared_amount: parsed.contractorDeclaredAmount,
         worker_agreed_amount: parsed.workerAgreedAmount,
         actual_payout_amount: parsed.actualPayoutAmount,
+        platform_commission_amount: 0.0,
         payout_method: parsed.payoutMethod,
         payout_reference: parsed.payoutReference,
         payout_date: parsed.payoutDate || new Date().toISOString(),

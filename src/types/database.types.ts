@@ -515,16 +515,16 @@ export interface Database {
           user_id: string;
           booking_id: string | null;
           type:
-            | "booking_requested"
-            | "booking_accepted"
-            | "booking_declined"
-            | "booking_started"
-            | "booking_completed"
-            | "booking_rescheduled"
-            | "booking_cancelled"
-            | "booking_dispute_opened"
-            | "review_received"
-            | "system_notice";
+          | "booking_requested"
+          | "booking_accepted"
+          | "booking_declined"
+          | "booking_started"
+          | "booking_completed"
+          | "booking_rescheduled"
+          | "booking_cancelled"
+          | "booking_dispute_opened"
+          | "review_received"
+          | "system_notice";
           title: string;
           body: string;
           action_url: string | null;
@@ -537,16 +537,16 @@ export interface Database {
           user_id: string;
           booking_id?: string | null;
           type:
-            | "booking_requested"
-            | "booking_accepted"
-            | "booking_declined"
-            | "booking_started"
-            | "booking_completed"
-            | "booking_rescheduled"
-            | "booking_cancelled"
-            | "booking_dispute_opened"
-            | "review_received"
-            | "system_notice";
+          | "booking_requested"
+          | "booking_accepted"
+          | "booking_declined"
+          | "booking_started"
+          | "booking_completed"
+          | "booking_rescheduled"
+          | "booking_cancelled"
+          | "booking_dispute_opened"
+          | "review_received"
+          | "system_notice";
           title: string;
           body: string;
           action_url?: string | null;
@@ -568,12 +568,12 @@ export interface Database {
           raised_by_user_id: string;
           raised_by_role: "customer" | "worker" | "contractor" | "admin";
           category:
-            | "no_show"
-            | "work_quality"
-            | "pricing_mismatch"
-            | "safety_conduct"
-            | "cancellation_dispute"
-            | "support_help";
+          | "no_show"
+          | "work_quality"
+          | "pricing_mismatch"
+          | "safety_conduct"
+          | "cancellation_dispute"
+          | "support_help";
           reason: string;
           status: "open" | "under_review" | "resolved" | "closed";
           resolution_notes: string | null;
@@ -586,12 +586,12 @@ export interface Database {
           raised_by_user_id: string;
           raised_by_role: "customer" | "worker" | "contractor" | "admin";
           category:
-            | "no_show"
-            | "work_quality"
-            | "pricing_mismatch"
-            | "safety_conduct"
-            | "cancellation_dispute"
-            | "support_help";
+          | "no_show"
+          | "work_quality"
+          | "pricing_mismatch"
+          | "safety_conduct"
+          | "cancellation_dispute"
+          | "support_help";
           reason: string;
           status?: "open" | "under_review" | "resolved" | "closed";
           resolution_notes?: string | null;
@@ -1378,12 +1378,27 @@ export interface Database {
           base_amount: number;
           gst_amount: number;
           total_amount: number;
+          base_amount_paise?: number;
+          gst_amount_paise?: number;
+          cgst_paise?: number;
+          sgst_paise?: number;
+          igst_paise?: number;
+          total_amount_paise?: number;
+          refunded_amount_paise?: number;
           currency: string;
           payment_gateway: "sandbox" | "razorpay" | "stripe" | "manual_invoice";
           gateway_order_id: string | null;
           gateway_payment_id: string | null;
           gateway_signature: string | null;
-          status: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded";
+          status: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded" | "partially_refunded";
+          is_test_mode?: boolean;
+          transaction_mode?: "sandbox" | "razorpay_test" | "live";
+          idempotency_key?: string | null;
+          invoice_number?: string | null;
+          credit_note_number?: string | null;
+          contractor_state_code?: string;
+          verified_at?: string | null;
+          refunded_at?: string | null;
           invoice_url: string | null;
           metadata: Json | null;
           created_at: string;
@@ -1398,12 +1413,27 @@ export interface Database {
           base_amount: number;
           gst_amount: number;
           total_amount: number;
+          base_amount_paise?: number;
+          gst_amount_paise?: number;
+          cgst_paise?: number;
+          sgst_paise?: number;
+          igst_paise?: number;
+          total_amount_paise?: number;
+          refunded_amount_paise?: number;
           currency?: string;
           payment_gateway?: "sandbox" | "razorpay" | "stripe" | "manual_invoice";
           gateway_order_id?: string | null;
           gateway_payment_id?: string | null;
           gateway_signature?: string | null;
-          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded";
+          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded" | "partially_refunded";
+          is_test_mode?: boolean;
+          transaction_mode?: "sandbox" | "razorpay_test" | "live";
+          idempotency_key?: string | null;
+          invoice_number?: string | null;
+          credit_note_number?: string | null;
+          contractor_state_code?: string;
+          verified_at?: string | null;
+          refunded_at?: string | null;
           invoice_url?: string | null;
           metadata?: Json | null;
           created_at?: string;
@@ -1418,12 +1448,27 @@ export interface Database {
           base_amount?: number;
           gst_amount?: number;
           total_amount?: number;
+          base_amount_paise?: number;
+          gst_amount_paise?: number;
+          cgst_paise?: number;
+          sgst_paise?: number;
+          igst_paise?: number;
+          total_amount_paise?: number;
+          refunded_amount_paise?: number;
           currency?: string;
           payment_gateway?: "sandbox" | "razorpay" | "stripe" | "manual_invoice";
           gateway_order_id?: string | null;
           gateway_payment_id?: string | null;
           gateway_signature?: string | null;
-          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded";
+          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded" | "partially_refunded";
+          is_test_mode?: boolean;
+          transaction_mode?: "sandbox" | "razorpay_test" | "live";
+          idempotency_key?: string | null;
+          invoice_number?: string | null;
+          credit_note_number?: string | null;
+          contractor_state_code?: string;
+          verified_at?: string | null;
+          refunded_at?: string | null;
           invoice_url?: string | null;
           metadata?: Json | null;
           created_at?: string;
@@ -1573,6 +1618,11 @@ export interface Database {
           payload: Json;
           status: "received" | "processed" | "ignored" | "failed";
           error_message: string | null;
+          gateway_signature_verified?: boolean;
+          is_test_mode?: boolean;
+          order_reference?: string | null;
+          event_timestamp?: string | null;
+          received_at?: string;
           processed_at: string;
         };
         Insert: {
@@ -1583,6 +1633,11 @@ export interface Database {
           payload?: Json;
           status?: "received" | "processed" | "ignored" | "failed";
           error_message?: string | null;
+          gateway_signature_verified?: boolean;
+          is_test_mode?: boolean;
+          order_reference?: string | null;
+          event_timestamp?: string | null;
+          received_at?: string;
           processed_at?: string;
         };
         Update: {
@@ -1593,6 +1648,11 @@ export interface Database {
           payload?: Json;
           status?: "received" | "processed" | "ignored" | "failed";
           error_message?: string | null;
+          gateway_signature_verified?: boolean;
+          is_test_mode?: boolean;
+          order_reference?: string | null;
+          event_timestamp?: string | null;
+          received_at?: string;
           processed_at?: string;
         };
         Relationships: [];
@@ -1629,7 +1689,7 @@ export interface Database {
         Relationships: [];
       };
 
-project_crew_assignments: {
+      project_crew_assignments: {
         Row: {
           id: string;
           project_id: string;
@@ -2710,17 +2770,27 @@ project_crew_assignments: {
         Row: {
           id: string;
           invoice_number: string;
+          order_reference?: string | null;
           organization_id: string;
           region_id: string | null;
           taxable_amount: number;
+          taxable_amount_paise?: number;
           gst_rate: number;
           cgst_amount: number;
+          cgst_paise?: number;
           sgst_amount: number;
+          sgst_paise?: number;
           igst_amount: number;
+          igst_paise?: number;
           total_tax_amount: number;
+          total_tax_paise?: number;
           grand_total: number;
+          grand_total_paise?: number;
           state_code: string;
           is_interstate: boolean;
+          is_test_mode?: boolean;
+          credit_note_number?: string | null;
+          sac_code?: string;
           payment_date: string;
           reconciliation_status: "pending" | "reconciled" | "refunded" | "disputed";
           created_at: string;
@@ -2728,17 +2798,27 @@ project_crew_assignments: {
         Insert: {
           id?: string;
           invoice_number: string;
+          order_reference?: string | null;
           organization_id: string;
           region_id?: string | null;
           taxable_amount: number;
+          taxable_amount_paise?: number;
           gst_rate?: number;
           cgst_amount?: number;
+          cgst_paise?: number;
           sgst_amount?: number;
+          sgst_paise?: number;
           igst_amount?: number;
+          igst_paise?: number;
           total_tax_amount: number;
+          total_tax_paise?: number;
           grand_total: number;
+          grand_total_paise?: number;
           state_code: string;
           is_interstate?: boolean;
+          is_test_mode?: boolean;
+          credit_note_number?: string | null;
+          sac_code?: string;
           payment_date?: string;
           reconciliation_status?: "pending" | "reconciled" | "refunded" | "disputed";
           created_at?: string;
@@ -2746,17 +2826,27 @@ project_crew_assignments: {
         Update: {
           id?: string;
           invoice_number?: string;
+          order_reference?: string | null;
           organization_id?: string;
           region_id?: string | null;
           taxable_amount?: number;
+          taxable_amount_paise?: number;
           gst_rate?: number;
           cgst_amount?: number;
+          cgst_paise?: number;
           sgst_amount?: number;
+          sgst_paise?: number;
           igst_amount?: number;
+          igst_paise?: number;
           total_tax_amount?: number;
+          total_tax_paise?: number;
           grand_total?: number;
+          grand_total_paise?: number;
           state_code?: string;
           is_interstate?: boolean;
+          is_test_mode?: boolean;
+          credit_note_number?: string | null;
+          sac_code?: string;
           payment_date?: string;
           reconciliation_status?: "pending" | "reconciled" | "refunded" | "disputed";
           created_at?: string;
@@ -2947,41 +3037,138 @@ project_crew_assignments: {
           id: string;
           ledger_entry_id: string | null;
           invoice_number: string | null;
-          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+          order_reference?: string | null;
+          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch" | "amount_mismatch" | "currency_mismatch" | "orphaned_gateway_payment" | "worker_commission_violation";
           amount: number;
+          amount_paise?: number;
           currency: string;
           status: "open" | "investigating" | "resolved_credited" | "resolved_adjusted" | "written_off";
+          is_test_mode?: boolean;
           resolution_notes: string | null;
           resolved_by: string | null;
           resolved_at: string | null;
+          metadata?: Json;
           created_at: string;
         };
         Insert: {
           id?: string;
           ledger_entry_id?: string | null;
           invoice_number?: string | null;
-          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+          order_reference?: string | null;
+          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch" | "amount_mismatch" | "currency_mismatch" | "orphaned_gateway_payment" | "worker_commission_violation";
           amount?: number;
+          amount_paise?: number;
           currency?: string;
           status?: "open" | "investigating" | "resolved_credited" | "resolved_adjusted" | "written_off";
+          is_test_mode?: boolean;
           resolution_notes?: string | null;
           resolved_by?: string | null;
           resolved_at?: string | null;
+          metadata?: Json;
           created_at?: string;
         };
         Update: {
           id?: string;
           ledger_entry_id?: string | null;
           invoice_number?: string | null;
-          exception_type?: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+          order_reference?: string | null;
+          exception_type?: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch" | "amount_mismatch" | "currency_mismatch" | "orphaned_gateway_payment" | "worker_commission_violation";
           amount?: number;
+          amount_paise?: number;
           currency?: string;
           status?: "open" | "investigating" | "resolved_credited" | "resolved_adjusted" | "written_off";
+          is_test_mode?: boolean;
           resolution_notes?: string | null;
           resolved_by?: string | null;
           resolved_at?: string | null;
+          metadata?: Json;
           created_at?: string;
         };
+        Relationships: [];
+      };
+
+      financial_audit_events: {
+        Row: {
+          id: string;
+          organization_id: string | null;
+          actor_user_id: string | null;
+          actor_role: string;
+          event_type:
+          | "order_created"
+          | "payment_pending"
+          | "payment_authorized"
+          | "payment_captured"
+          | "payment_failed"
+          | "payment_verification_rejected"
+          | "webhook_received"
+          | "webhook_duplicate_ignored"
+          | "webhook_rejected"
+          | "refund_initiated"
+          | "refund_processed"
+          | "partial_refund_processed"
+          | "subscription_activated"
+          | "subscription_renewed"
+          | "subscription_cancelled"
+          | "subscription_revoked_refund"
+          | "invoice_generated"
+          | "reconciliation_run"
+          | "exception_opened"
+          | "exception_resolved"
+          | "worker_payout_recorded"
+          | "commission_violation_blocked";
+          order_reference: string | null;
+          invoice_number: string | null;
+          gateway: string | null;
+          gateway_reference: string | null;
+          amount_paise: number;
+          worker_commission_paise: number;
+          currency: string;
+          is_test_mode: boolean;
+          summary: string;
+          details: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id?: string | null;
+          actor_user_id?: string | null;
+          actor_role?: string;
+          event_type:
+          | "order_created"
+          | "payment_pending"
+          | "payment_authorized"
+          | "payment_captured"
+          | "payment_failed"
+          | "payment_verification_rejected"
+          | "webhook_received"
+          | "webhook_duplicate_ignored"
+          | "webhook_rejected"
+          | "refund_initiated"
+          | "refund_processed"
+          | "partial_refund_processed"
+          | "subscription_activated"
+          | "subscription_renewed"
+          | "subscription_cancelled"
+          | "subscription_revoked_refund"
+          | "invoice_generated"
+          | "reconciliation_run"
+          | "exception_opened"
+          | "exception_resolved"
+          | "worker_payout_recorded"
+          | "commission_violation_blocked";
+          order_reference?: string | null;
+          invoice_number?: string | null;
+          gateway?: string | null;
+          gateway_reference?: string | null;
+          amount_paise?: number;
+          worker_commission_paise?: number;
+          currency?: string;
+          is_test_mode?: boolean;
+          summary: string;
+          details?: Json;
+          created_at?: string;
+        };
+        Update: never;
         Relationships: [];
       };
 
@@ -3178,6 +3365,7 @@ project_crew_assignments: {
           contractor_declared_amount: number;
           worker_agreed_amount: number;
           actual_payout_amount: number;
+          platform_commission_amount?: number;
           payout_method: "bank_transfer" | "upi" | "cash_voucher_verified";
           payout_reference: string | null;
           payout_date: string;
@@ -3196,6 +3384,7 @@ project_crew_assignments: {
           contractor_declared_amount: number;
           worker_agreed_amount: number;
           actual_payout_amount: number;
+          platform_commission_amount?: number;
           payout_method: "bank_transfer" | "upi" | "cash_voucher_verified";
           payout_reference?: string | null;
           payout_date?: string;
@@ -5230,22 +5419,22 @@ project_crew_assignments: {
           disputed_amount: number;
           agreed_wage_amount: number;
           dispute_reason:
-            | "missing_payment"
-            | "incorrect_amount"
-            | "incorrect_payment_reference"
-            | "duplicate_booking"
-            | "unauthorized_deduction"
-            | "incorrect_expense_deduction"
-            | "incorrect_job_completion"
-            | "unrecognized_customer_payment";
+          | "missing_payment"
+          | "incorrect_amount"
+          | "incorrect_payment_reference"
+          | "duplicate_booking"
+          | "unauthorized_deduction"
+          | "incorrect_expense_deduction"
+          | "incorrect_job_completion"
+          | "unrecognized_customer_payment";
           status:
-            | "opened"
-            | "acknowledged"
-            | "under_investigation"
-            | "resolved_worker_favorable"
-            | "resolved_employer_favorable"
-            | "appealed"
-            | "closed";
+          | "opened"
+          | "acknowledged"
+          | "under_investigation"
+          | "resolved_worker_favorable"
+          | "resolved_employer_favorable"
+          | "appealed"
+          | "closed";
           assigned_investigator_id: string | null;
           retaliation_flag: boolean;
           retaliatory_review_quarantined: boolean;
@@ -5264,22 +5453,22 @@ project_crew_assignments: {
           disputed_amount: number;
           agreed_wage_amount: number;
           dispute_reason:
-            | "missing_payment"
-            | "incorrect_amount"
-            | "incorrect_payment_reference"
-            | "duplicate_booking"
-            | "unauthorized_deduction"
-            | "incorrect_expense_deduction"
-            | "incorrect_job_completion"
-            | "unrecognized_customer_payment";
+          | "missing_payment"
+          | "incorrect_amount"
+          | "incorrect_payment_reference"
+          | "duplicate_booking"
+          | "unauthorized_deduction"
+          | "incorrect_expense_deduction"
+          | "incorrect_job_completion"
+          | "unrecognized_customer_payment";
           status?:
-            | "opened"
-            | "acknowledged"
-            | "under_investigation"
-            | "resolved_worker_favorable"
-            | "resolved_employer_favorable"
-            | "appealed"
-            | "closed";
+          | "opened"
+          | "acknowledged"
+          | "under_investigation"
+          | "resolved_worker_favorable"
+          | "resolved_employer_favorable"
+          | "appealed"
+          | "closed";
           assigned_investigator_id?: string | null;
           retaliation_flag?: boolean;
           retaliatory_review_quarantined?: boolean;
@@ -5298,22 +5487,22 @@ project_crew_assignments: {
           disputed_amount?: number;
           agreed_wage_amount?: number;
           dispute_reason?:
-            | "missing_payment"
-            | "incorrect_amount"
-            | "incorrect_payment_reference"
-            | "duplicate_booking"
-            | "unauthorized_deduction"
-            | "incorrect_expense_deduction"
-            | "incorrect_job_completion"
-            | "unrecognized_customer_payment";
+          | "missing_payment"
+          | "incorrect_amount"
+          | "incorrect_payment_reference"
+          | "duplicate_booking"
+          | "unauthorized_deduction"
+          | "incorrect_expense_deduction"
+          | "incorrect_job_completion"
+          | "unrecognized_customer_payment";
           status?:
-            | "opened"
-            | "acknowledged"
-            | "under_investigation"
-            | "resolved_worker_favorable"
-            | "resolved_employer_favorable"
-            | "appealed"
-            | "closed";
+          | "opened"
+          | "acknowledged"
+          | "under_investigation"
+          | "resolved_worker_favorable"
+          | "resolved_employer_favorable"
+          | "appealed"
+          | "closed";
           assigned_investigator_id?: string | null;
           retaliation_flag?: boolean;
           retaliatory_review_quarantined?: boolean;
@@ -5369,11 +5558,11 @@ project_crew_assignments: {
           scope_domains: string[];
           findings_summary: Record<string, unknown>;
           attestation_status:
-            | "PENDING_REVIEW"
-            | "ATTESTED"
-            | "CONDITIONALLY_ATTESTED"
-            | "REJECTED"
-            | "EXPIRED";
+          | "PENDING_REVIEW"
+          | "ATTESTED"
+          | "CONDITIONALLY_ATTESTED"
+          | "REJECTED"
+          | "EXPIRED";
           effective_from: string | null;
           expires_at: string | null;
           verified_by: string | null;
@@ -5391,11 +5580,11 @@ project_crew_assignments: {
           scope_domains: string[];
           findings_summary?: Record<string, unknown>;
           attestation_status:
-            | "PENDING_REVIEW"
-            | "ATTESTED"
-            | "CONDITIONALLY_ATTESTED"
-            | "REJECTED"
-            | "EXPIRED";
+          | "PENDING_REVIEW"
+          | "ATTESTED"
+          | "CONDITIONALLY_ATTESTED"
+          | "REJECTED"
+          | "EXPIRED";
           effective_from?: string | null;
           expires_at?: string | null;
           verified_by?: string | null;
@@ -5413,11 +5602,11 @@ project_crew_assignments: {
           scope_domains?: string[];
           findings_summary?: Record<string, unknown>;
           attestation_status?:
-            | "PENDING_REVIEW"
-            | "ATTESTED"
-            | "CONDITIONALLY_ATTESTED"
-            | "REJECTED"
-            | "EXPIRED";
+          | "PENDING_REVIEW"
+          | "ATTESTED"
+          | "CONDITIONALLY_ATTESTED"
+          | "REJECTED"
+          | "EXPIRED";
           effective_from?: string | null;
           expires_at?: string | null;
           verified_by?: string | null;
@@ -5436,22 +5625,22 @@ project_crew_assignments: {
           appellant_role: "worker" | "contractor" | "customer";
           tribunal_member_name: string;
           tribunal_member_role:
-            | "independent_ombudsperson"
-            | "legal_counsel"
-            | "worker_advocate"
-            | "district_lead";
+          | "independent_ombudsperson"
+          | "legal_counsel"
+          | "worker_advocate"
+          | "district_lead";
           grounds_of_appeal: string;
           prior_resolution_summary: string;
           worker_relief_sought: number;
           appeal_status:
-            | "filed"
-            | "under_tribunal_review"
-            | "hearing_scheduled"
-            | "evidence_requested"
-            | "upheld_worker"
-            | "upheld_partial"
-            | "denied"
-            | "settled";
+          | "filed"
+          | "under_tribunal_review"
+          | "hearing_scheduled"
+          | "evidence_requested"
+          | "upheld_worker"
+          | "upheld_partial"
+          | "denied"
+          | "settled";
           final_determination: string | null;
           relief_awarded_amount: number;
           non_retaliation_certified: boolean;
@@ -5468,22 +5657,22 @@ project_crew_assignments: {
           appellant_role: "worker" | "contractor" | "customer";
           tribunal_member_name: string;
           tribunal_member_role:
-            | "independent_ombudsperson"
-            | "legal_counsel"
-            | "worker_advocate"
-            | "district_lead";
+          | "independent_ombudsperson"
+          | "legal_counsel"
+          | "worker_advocate"
+          | "district_lead";
           grounds_of_appeal: string;
           prior_resolution_summary: string;
           worker_relief_sought: number;
           appeal_status?:
-            | "filed"
-            | "under_tribunal_review"
-            | "hearing_scheduled"
-            | "evidence_requested"
-            | "upheld_worker"
-            | "upheld_partial"
-            | "denied"
-            | "settled";
+          | "filed"
+          | "under_tribunal_review"
+          | "hearing_scheduled"
+          | "evidence_requested"
+          | "upheld_worker"
+          | "upheld_partial"
+          | "denied"
+          | "settled";
           final_determination?: string | null;
           relief_awarded_amount?: number;
           non_retaliation_certified?: boolean;
@@ -5500,22 +5689,22 @@ project_crew_assignments: {
           appellant_role?: "worker" | "contractor" | "customer";
           tribunal_member_name?: string;
           tribunal_member_role?:
-            | "independent_ombudsperson"
-            | "legal_counsel"
-            | "worker_advocate"
-            | "district_lead";
+          | "independent_ombudsperson"
+          | "legal_counsel"
+          | "worker_advocate"
+          | "district_lead";
           grounds_of_appeal?: string;
           prior_resolution_summary?: string;
           worker_relief_sought?: number;
           appeal_status?:
-            | "filed"
-            | "under_tribunal_review"
-            | "hearing_scheduled"
-            | "evidence_requested"
-            | "upheld_worker"
-            | "upheld_partial"
-            | "denied"
-            | "settled";
+          | "filed"
+          | "under_tribunal_review"
+          | "hearing_scheduled"
+          | "evidence_requested"
+          | "upheld_worker"
+          | "upheld_partial"
+          | "denied"
+          | "settled";
           final_determination?: string | null;
           relief_awarded_amount?: number;
           non_retaliation_certified?: boolean;
@@ -5532,14 +5721,14 @@ project_crew_assignments: {
           id: string;
           drill_code: string;
           environment_classification:
-            | "LOCAL_SANDBOX"
-            | "STAGING_SIMULATION"
-            | "PRODUCTION_FAILOVER";
+          | "LOCAL_SANDBOX"
+          | "STAGING_SIMULATION"
+          | "PRODUCTION_FAILOVER";
           drill_type:
-            | "PITR_RESTORE"
-            | "DATABASE_FAILOVER"
-            | "CROSS_REGION_STORAGE"
-            | "FULL_SYSTEM_RECOVERY";
+          | "PITR_RESTORE"
+          | "DATABASE_FAILOVER"
+          | "CROSS_REGION_STORAGE"
+          | "FULL_SYSTEM_RECOVERY";
           authorized_by: string;
           authorization_reference: string;
           primary_region: string;
@@ -5559,14 +5748,14 @@ project_crew_assignments: {
           id?: string;
           drill_code: string;
           environment_classification:
-            | "LOCAL_SANDBOX"
-            | "STAGING_SIMULATION"
-            | "PRODUCTION_FAILOVER";
+          | "LOCAL_SANDBOX"
+          | "STAGING_SIMULATION"
+          | "PRODUCTION_FAILOVER";
           drill_type:
-            | "PITR_RESTORE"
-            | "DATABASE_FAILOVER"
-            | "CROSS_REGION_STORAGE"
-            | "FULL_SYSTEM_RECOVERY";
+          | "PITR_RESTORE"
+          | "DATABASE_FAILOVER"
+          | "CROSS_REGION_STORAGE"
+          | "FULL_SYSTEM_RECOVERY";
           authorized_by: string;
           authorization_reference: string;
           primary_region: string;
@@ -5586,14 +5775,14 @@ project_crew_assignments: {
           id?: string;
           drill_code?: string;
           environment_classification?:
-            | "LOCAL_SANDBOX"
-            | "STAGING_SIMULATION"
-            | "PRODUCTION_FAILOVER";
+          | "LOCAL_SANDBOX"
+          | "STAGING_SIMULATION"
+          | "PRODUCTION_FAILOVER";
           drill_type?:
-            | "PITR_RESTORE"
-            | "DATABASE_FAILOVER"
-            | "CROSS_REGION_STORAGE"
-            | "FULL_SYSTEM_RECOVERY";
+          | "PITR_RESTORE"
+          | "DATABASE_FAILOVER"
+          | "CROSS_REGION_STORAGE"
+          | "FULL_SYSTEM_RECOVERY";
           authorized_by?: string;
           authorization_reference?: string;
           primary_region?: string;
@@ -6337,6 +6526,7 @@ export type RegionalDualApproval = Database["public"]["Tables"]["regional_dual_a
 export type ReviewModerationAppeal = Database["public"]["Tables"]["review_moderation_appeals"]["Row"];
 export type OperationalIncidentLifecycle = Database["public"]["Tables"]["operational_incidents_lifecycle"]["Row"];
 export type FinancialReconciliationException = Database["public"]["Tables"]["financial_reconciliation_exceptions"]["Row"];
+export type FinancialAuditEvent = Database["public"]["Tables"]["financial_audit_events"]["Row"];
 export type RegionalOperationalScorecard = Database["public"]["Tables"]["regional_operational_scorecards"]["Row"];
 export type WorkerConsentAuditEvent = Database["public"]["Tables"]["worker_consent_audit_events"]["Row"];
 export type RegionalNetworkLiquiditySnapshot = Database["public"]["Tables"]["regional_network_liquidity_snapshots"]["Row"];

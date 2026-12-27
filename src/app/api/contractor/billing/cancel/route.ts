@@ -21,7 +21,7 @@ export async function POST() {
       throw new AuthorizationError("Only the organization owner can cancel the subscription.");
     }
 
-    const updated = await cancelContractorSubscription(access.organization.id);
+    const updated = await cancelContractorSubscription(access.organization.id, user.id);
 
     return createSuccessResponse(updated, {
       message:

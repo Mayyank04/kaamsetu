@@ -33,17 +33,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { order, breakdown } = await createSubscriptionOrder({
+    const idempotencyKey =
+      parsed.data.idempotencyKey ||
+      request.headers.get("idempotency-key")?.trim() ||
+      request.headers.get("x-idempotency-key")?.trim() ||
+      undefined;
+
+    const { order, breakdown, idempotentReplay } = await createSubscriptionOrder({
       organizationId: access.organization.id,
       tier: parsed.data.tier,
       cycle: parsed.data.cycle,
+      gateway: parsed.data.gateway,
+      idempotencyKey,
+      contractorStateCode: parsed.data.contractorStateCode,
       customerConsentAgreed: true,
+      actorUserId: user.id,
     });
 
     return createSuccessResponse(
-      { order, breakdown },
-      { message: "Subscription billing order generated successfully." },
-      201
+      { order, breakdown, idempotentReplay: Boolean(idempotentReplay) },
+      {
+        message: idempotentReplay
+          ? "Existing subscription billing order returned for idempotency key."
+          : "Subscription billing order generated successfully.",
+      },
+      idempotentReplay ? 200 : 201
     );
   } catch (error) {
     return handleApiError(error);

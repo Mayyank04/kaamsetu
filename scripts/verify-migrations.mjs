@@ -170,6 +170,9 @@ export function runStaticMigrationAndDriftAudit() {
     "user_mfa_recovery_codes",
     "email_change_requests",
     "revoke_user_sessions",
+    "financial_audit_events",
+    "total_amount_paise",
+    "worker_commission_paise",
   ];
   const missingTypeTokens = requiredTypeTokens.filter((tok) => !typesSrc.includes(tok));
   if (missingTypeTokens.length > 0) {
@@ -1212,6 +1215,180 @@ export function runLivePostgresVerification() {
       }
 
       return "Vendor DB role check, anti-spoofing trigger, private-owner read, cross-vendor enquiry RLS, zero-commission & atomic RPC verified";
+    });
+
+    // T17: Phase 17 Minor-Unit Paise Checks, Order State Machine, Duplicate Charge/Idempotency, Immutable Audit & Zero-Commission Payouts
+    runTest("T17: Phase 17 integer paise invariants, order state guard, idempotency, immutable audit & zero-commission payouts", () => {
+      // Seed contractor owner & org for T17
+      const seed = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+          ('66666666-6666-6666-6666-666666660001', 'c17a@phone.kaamsetu.internal', '{"full_name":"Contractor 17A","role":"contractor","phone":"+919864660001"}'),
+          ('66666666-6666-6666-6666-666666660002', 'c17b@phone.kaamsetu.internal', '{"full_name":"Contractor 17B","role":"contractor","phone":"+919864660002"}')
+        ON CONFLICT DO NOTHING;
+
+        UPDATE public.profiles SET role = 'contractor' WHERE id IN ('66666666-6666-6666-6666-666666660001','66666666-6666-6666-6666-666666660002');
+
+        INSERT INTO public.contractor_organizations (id, owner_id, company_name, operating_city, subscription_tier, max_roster_workers)
+        VALUES
+          ('ffffffff-ffff-ffff-ffff-ffffffff0001', '66666666-6666-6666-6666-666666660001', 'Assam Power Builders', 'Guwahati', 'starter', 5),
+          ('ffffffff-ffff-ffff-ffff-ffffffff0002', '66666666-6666-6666-6666-666666660002', 'Shillong Stone Works', 'Shillong', 'starter', 5)
+        ON CONFLICT DO NOTHING;
+      `);
+      if (seed.status !== 0) throw new Error("T17 seed failed: " + seed.stderr);
+
+      // 1. Mismatched integer paise sum MUST be rejected by CHECK constraint
+      const badPaiseSum = psql(`
+        INSERT INTO public.subscription_orders (
+          organization_id, order_reference, plan_tier, billing_cycle,
+          base_amount, gst_amount, total_amount,
+          base_amount_paise, gst_amount_paise, cgst_paise, sgst_paise, igst_paise, total_amount_paise,
+          currency, payment_gateway, is_test_mode, transaction_mode, status
+        ) VALUES (
+          'ffffffff-ffff-ffff-ffff-ffffffff0001', 'ORD-T17-BADSUM', 'pro', 'monthly',
+          999.00, 179.82, 1178.82,
+          99900, 17982, 8991, 8991, 0, 99999,
+          'INR', 'sandbox', true, 'sandbox', 'created'
+        );
+      `);
+      if (badPaiseSum.status === 0) {
+        throw new Error("subscription_orders paise sum CHECK failed to reject corrupted total_amount_paise!");
+      }
+
+      // 2. Non-INR currency and test/live inconsistency MUST be rejected
+      const badCurrency = psql(`
+        INSERT INTO public.subscription_orders (
+          organization_id, order_reference, plan_tier, billing_cycle,
+          base_amount, gst_amount, total_amount,
+          base_amount_paise, gst_amount_paise, cgst_paise, sgst_paise, igst_paise, total_amount_paise,
+          currency, payment_gateway, is_test_mode, transaction_mode, status
+        ) VALUES (
+          'ffffffff-ffff-ffff-ffff-ffffffff0001', 'ORD-T17-USD', 'pro', 'monthly',
+          999.00, 179.82, 1178.82,
+          99900, 17982, 8991, 8991, 0, 117882,
+          'USD', 'sandbox', true, 'sandbox', 'created'
+        );
+      `);
+      if (badCurrency.status === 0) {
+        throw new Error("subscription_orders currency CHECK failed to block USD!");
+      }
+
+      // 3. Valid exact-paise order succeeds; duplicate (org_id, idempotency_key) is blocked
+      const validOrder = psql(`
+        INSERT INTO public.subscription_orders (
+          organization_id, order_reference, plan_tier, billing_cycle,
+          base_amount, gst_amount, total_amount,
+          base_amount_paise, gst_amount_paise, cgst_paise, sgst_paise, igst_paise, total_amount_paise,
+          currency, payment_gateway, gateway_order_id, is_test_mode, transaction_mode, idempotency_key, status
+        ) VALUES (
+          'ffffffff-ffff-ffff-ffff-ffffffff0001', 'ORD-T17-001', 'pro', 'monthly',
+          999.00, 179.82, 1178.82,
+          99900, 17982, 8991, 8991, 0, 117882,
+          'INR', 'sandbox', 'sandbox_ord_t17_1', true, 'sandbox', 'idem-t17-key-1', 'created'
+        );
+      `);
+      if (validOrder.status !== 0) throw new Error("Valid T17 order failed: " + validOrder.stderr);
+
+      const dupIdem = psql(`
+        INSERT INTO public.subscription_orders (
+          organization_id, order_reference, plan_tier, billing_cycle,
+          base_amount, gst_amount, total_amount,
+          base_amount_paise, gst_amount_paise, cgst_paise, sgst_paise, igst_paise, total_amount_paise,
+          currency, payment_gateway, gateway_order_id, is_test_mode, transaction_mode, idempotency_key, status
+        ) VALUES (
+          'ffffffff-ffff-ffff-ffff-ffffffff0001', 'ORD-T17-001-DUP', 'pro', 'monthly',
+          999.00, 179.82, 1178.82,
+          99900, 17982, 8991, 8991, 0, 117882,
+          'INR', 'sandbox', 'sandbox_ord_t17_dup', true, 'sandbox', 'idem-t17-key-1', 'created'
+        );
+      `);
+      if (dupIdem.status === 0) {
+        throw new Error("Unique idempotency index failed to block duplicate order submission!");
+      }
+
+      // 4. Order state machine: created -> captured -> partially_refunded -> refunded; refunded -> captured MUST FAIL
+      const transitions = psql(`
+        UPDATE public.subscription_orders SET status = 'captured', gateway_payment_id = 'pay_t17_unique_1' WHERE order_reference = 'ORD-T17-001';
+        UPDATE public.subscription_orders SET status = 'partially_refunded', refunded_amount_paise = 50000 WHERE order_reference = 'ORD-T17-001';
+        UPDATE public.subscription_orders SET status = 'refunded', refunded_amount_paise = 117882 WHERE order_reference = 'ORD-T17-001';
+      `);
+      if (transitions.status !== 0) throw new Error("Valid order lifecycle transitions failed: " + transitions.stderr);
+
+      const illegalReactivate = psql(`
+        UPDATE public.subscription_orders SET status = 'captured' WHERE order_reference = 'ORD-T17-001';
+      `);
+      if (illegalReactivate.status === 0) {
+        throw new Error("Order state-machine trigger failed to block refunded -> captured transition!");
+      }
+
+      // 5. Reusing gateway_payment_id across a second order MUST FAIL
+      const dupPayId = psql(`
+        INSERT INTO public.subscription_orders (
+          organization_id, order_reference, plan_tier, billing_cycle,
+          base_amount, gst_amount, total_amount,
+          base_amount_paise, gst_amount_paise, cgst_paise, sgst_paise, igst_paise, total_amount_paise,
+          currency, payment_gateway, gateway_order_id, gateway_payment_id, is_test_mode, transaction_mode, status
+        ) VALUES (
+          'ffffffff-ffff-ffff-ffff-ffffffff0002', 'ORD-T17-REUSE-PAY', 'pro', 'monthly',
+          999.00, 179.82, 1178.82,
+          99900, 17982, 8991, 8991, 0, 117882,
+          'INR', 'sandbox', 'sandbox_ord_t17_2', 'pay_t17_unique_1', true, 'sandbox', 'captured'
+        );
+      `);
+      if (dupPayId.status === 0) {
+        throw new Error("Unique gateway_payment_id index failed to block duplicate charge replay!");
+      }
+
+      // 6. Immutable append-only financial_audit_events blocks UPDATE, DELETE, non-zero worker commission & cross-org reads
+      const auditIns = psql(`
+        INSERT INTO public.financial_audit_events (
+          id, organization_id, actor_user_id, actor_role, event_type, order_reference, amount_paise, worker_commission_paise, is_test_mode, summary
+        ) VALUES (
+          '17171717-1717-1717-1717-171717170001', 'ffffffff-ffff-ffff-ffff-ffffffff0001', '66666666-6666-6666-6666-666666660001', 'contractor', 'payment_captured', 'ORD-T17-001', 117882, 0, true, 'Sandbox capture verified'
+        );
+      `);
+      if (auditIns.status !== 0) throw new Error("financial_audit_events insert failed: " + auditIns.stderr);
+
+      const auditTamper = psql(`UPDATE public.financial_audit_events SET summary = 'tampered' WHERE id = '17171717-1717-1717-1717-171717170001';`);
+      const auditDelete = psql(`DELETE FROM public.financial_audit_events WHERE id = '17171717-1717-1717-1717-171717170001';`);
+      const auditBadComm = psql(`
+        INSERT INTO public.financial_audit_events (actor_role, event_type, amount_paise, worker_commission_paise, is_test_mode, summary)
+        VALUES ('system', 'worker_payout_recorded', 100000, 500, true, 'Illegal commission');
+      `);
+      if (auditTamper.status === 0 || auditDelete.status === 0 || auditBadComm.status === 0) {
+        throw new Error("financial_audit_events immutability or zero-commission CHECK failed!");
+      }
+
+      const orgBSeesOrgAAudit = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '66666666-6666-6666-6666-666666660002';
+        SELECT count(*) FROM public.financial_audit_events WHERE id = '17171717-1717-1717-1717-171717170001';
+        COMMIT;
+      `);
+      const orgASeesOwnAudit = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '66666666-6666-6666-6666-666666660001';
+        SELECT count(*) FROM public.financial_audit_events WHERE id = '17171717-1717-1717-1717-171717170001';
+        COMMIT;
+      `);
+      if (orgBSeesOrgAAudit.stdout.trim() !== "0" || orgASeesOwnAudit.stdout.trim() !== "1") {
+        throw new Error(`financial_audit_events RLS isolation failed: orgA=${orgASeesOwnAudit.stdout.trim()}, orgB=${orgBSeesOrgAAudit.stdout.trim()}`);
+      }
+
+      // 7. worker_payout_confirmations blocks non-zero platform_commission_amount
+      const badPayoutComm = psql(`
+        INSERT INTO public.worker_payout_confirmations (
+          worker_profile_id, contractor_organization_id, contractor_declared_amount, worker_agreed_amount, actual_payout_amount, platform_commission_amount, payout_method, payout_reference
+        ) VALUES (
+          '55555555-5555-5555-5555-555555550001', 'ffffffff-ffff-ffff-ffff-ffffffff0001', 1500, 1500, 1500, 15.00, 'upi', 'UTR-T17-BADCOMM'
+        );
+      `);
+      if (badPayoutComm.status === 0) {
+        throw new Error("worker_payout_confirmations zero-commission guard failed to block 15.00 commission!");
+      }
+
+      return "Paise checks, INR lock, idempotency, gateway_payment_id uniqueness, order state machine, immutable audit RLS & zero-commission payouts verified";
     });
   });
 

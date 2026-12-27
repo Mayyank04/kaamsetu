@@ -126,6 +126,14 @@ export const updateOpportunitySchema = z.object({
 export const createBillingOrderSchema = z.object({
   tier: z.enum(["pro", "business"]),
   cycle: z.enum(["monthly", "annual"]).optional().default("monthly"),
+  gateway: z.enum(["sandbox", "razorpay", "stripe", "manual_invoice"]).optional(),
+  idempotencyKey: z.string().trim().min(6).max(128).optional().nullable(),
+  contractorStateCode: z
+    .string()
+    .trim()
+    .regex(/^[0-3][0-9]$/, "State code must be a valid 2-digit Indian GST state code (e.g. 18 for Assam)")
+    .optional()
+    .nullable(),
   customerConsentAgreed: z.literal(true, {
     errorMap: () => ({
       message: "Explicit customer agreement to subscription billing and renewal terms is required.",
@@ -138,6 +146,51 @@ export const verifyBillingPaymentSchema = z.object({
   gatewayOrderId: z.string().trim().min(3).max(128),
   gatewayPaymentId: z.string().trim().min(3).max(128),
   gatewaySignature: z.string().trim().min(8).max(256).optional(),
+  amountPaise: z.number().int().positive().max(1_000_000_000).optional(),
+  currency: z.string().trim().min(3).max(8).optional(),
   sandboxSimulateCapture: z.boolean().optional(),
   sandboxSimulateFailure: z.boolean().optional(),
+});
+
+export const refundBillingOrderSchema = z.object({
+  orderReference: z.string().trim().min(3).max(80),
+  refundAmountPaise: z.number().int().positive().max(1_000_000_000).optional(),
+  reason: z.string().trim().min(3, "Provide a brief reason for the refund").max(500),
+});
+
+export const FINANCIAL_EXCEPTION_TYPES = [
+  "refund",
+  "chargeback",
+  "duplicate_webhook_attempt",
+  "disputed_tax",
+  "unreconciled_gateway_difference",
+  "gateway_fee_mismatch",
+  "amount_mismatch",
+  "currency_mismatch",
+  "orphaned_gateway_payment",
+  "worker_commission_violation",
+] as const;
+
+export const FINANCIAL_EXCEPTION_STATUSES = [
+  "open",
+  "investigating",
+  "resolved_credited",
+  "resolved_adjusted",
+  "written_off",
+] as const;
+
+export const createBillingExceptionSchema = z.object({
+  ledgerEntryId: z.string().uuid().optional().nullable(),
+  invoiceNumber: z.string().trim().max(80).optional().nullable(),
+  orderReference: z.string().trim().max(80).optional().nullable(),
+  exceptionType: z.enum(FINANCIAL_EXCEPTION_TYPES),
+  amount: z.number().nonnegative().max(100_000_000),
+  isTestMode: z.boolean().optional(),
+  resolutionNotes: z.string().trim().max(1000).optional(),
+});
+
+export const resolveBillingExceptionSchema = z.object({
+  exceptionId: z.string().trim().min(3).max(128),
+  status: z.enum(FINANCIAL_EXCEPTION_STATUSES),
+  resolutionNotes: z.string().trim().min(3, "Resolution notes are required").max(1000),
 });

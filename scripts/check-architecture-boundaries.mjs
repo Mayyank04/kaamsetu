@@ -34,6 +34,7 @@ const SERVER_ONLY_PREFIXES = [
   "src/lib/gemini/client.ts",
   "src/lib/gemini/onboarding-extractor.ts",
   "src/lib/voice/tts-provider.ts",
+  "src/lib/billing/payment-service.ts",
 ];
 
 function walkTsFiles(dir) {
