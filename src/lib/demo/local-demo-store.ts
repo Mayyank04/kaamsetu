@@ -20,6 +20,29 @@ import {
   Institution,
 } from "@/types/database.types";
 import { VendorProfile } from "@/types/vendor";
+import {
+  DashboardPortfolioItem,
+  DashboardReview,
+  DashboardSkill,
+  DashboardWorkRecord,
+} from "@/types/dashboard";
+import { CanonicalCredentialPayload } from "@/lib/crypto/credential-signer";
+
+export interface DemoCredentialRecord {
+  registry_id: string;
+  worker_profile_id: string;
+  payload: CanonicalCredentialPayload;
+  canonical_payload_hash: string;
+  signature: string;
+  algorithm: "HMAC-SHA256" | "Ed25519";
+  key_version: string;
+  issued_at: string;
+  expires_at: string | null;
+  status: "active" | "suspended" | "revoked";
+  status_reason: string | null;
+  is_demo: boolean;
+  updated_at: string;
+}
 
 export interface DemoOnboardingDraftRecord {
   user_id: string;
@@ -126,8 +149,14 @@ export interface DemoWorkerProfileRecord {
   district: string | null;
   locality: string | null;
   pincode: string;
+  service_radius_km?: number;
+  avatar_url?: string | null;
   languages: string[];
   skills: string[];
+  skill_records?: DashboardSkill[];
+  portfolio_items?: DashboardPortfolioItem[];
+  work_records?: DashboardWorkRecord[];
+  reviews?: DashboardReview[];
   equipment_handled: string[];
   kaamscore: number;
   kaamscore_level: number;
@@ -156,6 +185,7 @@ interface PersistedDemoData {
   customerPreferences: Record<string, DemoCustomerPreferenceRecord>;
   onboardingDrafts: Record<string, DemoOnboardingDraftRecord>;
   bookings: Record<string, Booking>;
+  credentials: Record<string, DemoCredentialRecord>;
   consumedProofJtis: Record<string, number>;
   sessions: Record<string, DemoSessionRecord>;
   emailChangeRequests: Record<string, DemoEmailChangeRecord>;
@@ -209,6 +239,7 @@ function createEmptyStore(): PersistedDemoData {
     customerPreferences: {},
     onboardingDrafts: {},
     bookings: {},
+    credentials: {},
     consumedProofJtis: {},
     sessions: {},
     emailChangeRequests: {},
@@ -231,6 +262,7 @@ function getMemoryContainer(): PersistedDemoData {
           customerPreferences: parsed.customerPreferences || {},
           onboardingDrafts: parsed.onboardingDrafts || {},
           bookings: parsed.bookings || {},
+          credentials: parsed.credentials || {},
           consumedProofJtis: parsed.consumedProofJtis || {},
           sessions: parsed.sessions || {},
           emailChangeRequests: parsed.emailChangeRequests || {},
@@ -310,22 +342,216 @@ export const localDemoStore = {
 
   saveWorkerProfile(profile: DemoWorkerProfileRecord): DemoWorkerProfileRecord {
     const store = getMemoryContainer();
-    // Enforce one worker profile per user_id: preserve original id/registry_id/slug on updates
+    // Enforce one worker profile per user_id: preserve original id/registry_id/slug and collections on updates
     const existing = Object.values(store.workerProfiles).find(
       (wp) => wp.user_id === profile.user_id
     );
     const merged: DemoWorkerProfileRecord = existing
       ? {
+          ...existing,
           ...profile,
           id: existing.id,
           registry_id: existing.registry_id,
           slug: existing.slug,
           created_at: existing.created_at,
+          service_radius_km:
+            profile.service_radius_km ?? existing.service_radius_km ?? 25,
+          avatar_url:
+            profile.avatar_url !== undefined
+              ? profile.avatar_url
+              : existing.avatar_url ?? null,
+          skill_records:
+            profile.skill_records !== undefined
+              ? profile.skill_records
+              : existing.skill_records,
+          portfolio_items:
+            profile.portfolio_items !== undefined
+              ? profile.portfolio_items
+              : existing.portfolio_items,
+          work_records:
+            profile.work_records !== undefined
+              ? profile.work_records
+              : existing.work_records,
+          reviews:
+            profile.reviews !== undefined ? profile.reviews : existing.reviews,
         }
-      : profile;
+      : {
+          ...profile,
+          service_radius_km: profile.service_radius_km ?? 25,
+          avatar_url: profile.avatar_url ?? null,
+        };
     store.workerProfiles[merged.id] = merged;
     flushToDisk(store);
     return merged;
+  },
+
+  addWorkerSkill(
+    workerProfileId: string,
+    skill: DashboardSkill
+  ): DashboardSkill | null {
+    const store = getMemoryContainer();
+    const wp = store.workerProfiles[workerProfileId];
+    if (!wp) return null;
+    const baseRecords: DashboardSkill[] =
+      wp.skill_records ??
+      wp.skills.map((name, idx) => ({
+        id: `sk-${wp.id}-${idx}`,
+        name,
+        category: wp.category,
+        isPrimary: idx < 2,
+        verificationType: "self_declared",
+        yearsPracticed: Math.max(1, wp.years_experience || 1),
+      }));
+    const existingIdx = baseRecords.findIndex(
+      (s) => s.name.toLowerCase() === skill.name.toLowerCase()
+    );
+    const saved: DashboardSkill = {
+      ...skill,
+      verificationType: "self_declared",
+    };
+    if (existingIdx >= 0) {
+      baseRecords[existingIdx] = { ...baseRecords[existingIdx], ...saved };
+    } else {
+      baseRecords.push(saved);
+    }
+    wp.skill_records = baseRecords;
+    wp.skills = baseRecords.map((s) => s.name);
+    wp.updated_at = new Date().toISOString();
+    store.workerProfiles[wp.id] = wp;
+    flushToDisk(store);
+    return existingIdx >= 0 ? baseRecords[existingIdx] : saved;
+  },
+
+  removeWorkerSkill(
+    workerProfileId: string,
+    skillId: string
+  ): boolean {
+    const store = getMemoryContainer();
+    const wp = store.workerProfiles[workerProfileId];
+    if (!wp) return false;
+    const baseRecords: DashboardSkill[] =
+      wp.skill_records ??
+      wp.skills.map((name, idx) => ({
+        id: `sk-${wp.id}-${idx}`,
+        name,
+        category: wp.category,
+        isPrimary: idx < 2,
+        verificationType: "self_declared",
+        yearsPracticed: Math.max(1, wp.years_experience || 1),
+      }));
+    const next = baseRecords.filter((s) => s.id !== skillId);
+    if (next.length === baseRecords.length) return false;
+    wp.skill_records = next;
+    wp.skills = next.map((s) => s.name);
+    wp.updated_at = new Date().toISOString();
+    store.workerProfiles[wp.id] = wp;
+    flushToDisk(store);
+    return true;
+  },
+
+  findWorkerSkillOwner(skillId: string): { workerProfile: DemoWorkerProfileRecord; skill: DashboardSkill } | null {
+    const store = getMemoryContainer();
+    for (const wp of Object.values(store.workerProfiles)) {
+      const records: DashboardSkill[] =
+        wp.skill_records ??
+        wp.skills.map((name, idx) => ({
+          id: `sk-${wp.id}-${idx}`,
+          name,
+          category: wp.category,
+          isPrimary: idx < 2,
+          verificationType: "self_declared",
+          yearsPracticed: Math.max(1, wp.years_experience || 1),
+        }));
+      const match = records.find((s) => s.id === skillId);
+      if (match) return { workerProfile: wp, skill: match };
+    }
+    return null;
+  },
+
+  addWorkerPortfolioItem(
+    workerProfileId: string,
+    item: DashboardPortfolioItem
+  ): DashboardPortfolioItem | null {
+    const store = getMemoryContainer();
+    const wp = store.workerProfiles[workerProfileId];
+    if (!wp) return null;
+    const items = wp.portfolio_items ? [...wp.portfolio_items] : [];
+    items.unshift(item);
+    wp.portfolio_items = items;
+    wp.updated_at = new Date().toISOString();
+    store.workerProfiles[wp.id] = wp;
+    flushToDisk(store);
+    return item;
+  },
+
+  findPortfolioItemOwner(portfolioId: string): { workerProfile: DemoWorkerProfileRecord; item: DashboardPortfolioItem } | null {
+    const store = getMemoryContainer();
+    for (const wp of Object.values(store.workerProfiles)) {
+      const match = (wp.portfolio_items || []).find((p) => p.id === portfolioId);
+      if (match) return { workerProfile: wp, item: match };
+    }
+    return null;
+  },
+
+  deleteWorkerPortfolioItem(portfolioId: string): boolean {
+    const store = getMemoryContainer();
+    for (const wp of Object.values(store.workerProfiles)) {
+      const items = wp.portfolio_items || [];
+      const next = items.filter((p) => p.id !== portfolioId);
+      if (next.length !== items.length) {
+        wp.portfolio_items = next;
+        wp.updated_at = new Date().toISOString();
+        store.workerProfiles[wp.id] = wp;
+        flushToDisk(store);
+        return true;
+      }
+    }
+    return false;
+  },
+
+  saveCredential(record: DemoCredentialRecord): DemoCredentialRecord {
+    const store = getMemoryContainer();
+    store.credentials[record.registry_id.toUpperCase()] = record;
+    flushToDisk(store);
+    return record;
+  },
+
+  findCredentialByRegistryId(registryId: string): DemoCredentialRecord | null {
+    const store = getMemoryContainer();
+    return store.credentials[registryId.toUpperCase()] || null;
+  },
+
+  findCredentialByWorkerProfileId(workerProfileId: string): DemoCredentialRecord | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.credentials).find(
+        (c) => c.worker_profile_id === workerProfileId
+      ) || null
+    );
+  },
+
+  updateCredentialStatus(
+    registryId: string,
+    status: "active" | "suspended" | "revoked",
+    reason: string | null = null
+  ): DemoCredentialRecord | null {
+    const store = getMemoryContainer();
+    const key = registryId.toUpperCase();
+    const existing = store.credentials[key];
+    if (!existing) return null;
+    const updated: DemoCredentialRecord = {
+      ...existing,
+      status,
+      status_reason: reason,
+      payload: {
+        ...existing.payload,
+        status,
+      },
+      updated_at: new Date().toISOString(),
+    };
+    store.credentials[key] = updated;
+    flushToDisk(store);
+    return updated;
   },
 
   markAccountOnboardingCompleted(

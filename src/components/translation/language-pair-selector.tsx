@@ -82,42 +82,42 @@ export function LanguagePairSelector({
               setIsSourceOpen(!isSourceOpen);
               setIsTargetOpen(false);
             }}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-forest/5 border border-forest/20 hover:border-forest text-charcoal font-medium transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xs bg-surface-subtle border border-border hover:border-border-strong text-foreground font-medium transition-colors"
             aria-label="Select source language"
           >
-            <Globe className="w-3.5 h-3.5 text-forest/70" />
-            <span className="font-semibold text-forest">{selectedSourceCap.name}</span>
+            <Globe className="w-3.5 h-3.5 text-brand-ink" />
+            <span className="font-semibold text-brand-ink">{selectedSourceCap.name}</span>
             {selectedSourceCap.nativeName && (
-              <span className="text-charcoal-muted text-[11px]">({selectedSourceCap.nativeName})</span>
+              <span className="text-muted-foreground text-[11px]">({selectedSourceCap.nativeName})</span>
             )}
-            <ChevronDown className="w-3 h-3 text-charcoal-muted ml-0.5" />
+            <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
           </button>
         ) : (
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-forest/5 border border-forest/15 text-charcoal font-medium">
-            <Globe className="w-3.5 h-3.5 text-forest/70" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xs bg-surface-subtle border border-border text-foreground font-medium">
+            <Globe className="w-3.5 h-3.5 text-brand-ink" />
             <span>{selectedSourceCap.name}</span>
             {selectedSourceCap.nativeName && (
-              <span className="text-charcoal-muted">({selectedSourceCap.nativeName})</span>
+              <span className="text-muted-foreground">({selectedSourceCap.nativeName})</span>
             )}
           </div>
         )}
 
         {isSourceOpen && onSourceChange && (
-          <div className="absolute left-0 top-full mt-1.5 z-50 w-64 max-h-72 overflow-hidden rounded-md bg-card border border-forest/20 shadow-sovereign-lg flex flex-col">
-            <div className="p-2 border-b border-forest/10 bg-ivory/50">
+          <div className="absolute left-0 top-full mt-1.5 z-50 w-64 max-h-72 overflow-hidden rounded-md bg-card border border-border-strong shadow-sovereign-lg flex flex-col">
+            <div className="p-2 border-b border-divider bg-surface-elevated">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-charcoal-muted" />
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Search source language..."
                   value={sourceSearchQuery}
                   onChange={(e) => setSourceSearchQuery(e.target.value)}
-                  className="w-full pl-8 pr-2.5 py-1 text-xs rounded border border-forest/15 bg-card focus:outline-hidden focus:ring-1 focus:ring-forest text-charcoal"
+                  className="w-full pl-8 pr-2.5 py-1 text-xs rounded-xs border border-border bg-card focus:outline-hidden focus:ring-1 focus:ring-ring text-foreground"
                   autoFocus
                 />
               </div>
             </div>
-            <div className="overflow-y-auto p-1 divide-y divide-forest/5 flex-1">
+            <div className="overflow-y-auto p-1 divide-y divide-divider flex-1">
               {allowAutoSource && (
                 <button
                   type="button"
@@ -125,12 +125,12 @@ export function LanguagePairSelector({
                     onSourceChange("auto");
                     setIsSourceOpen(false);
                   }}
-                  className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between hover:bg-forest/5 rounded ${
-                    sourceLanguage === "auto" ? "bg-forest/10 font-bold text-forest" : "text-charcoal"
+                  className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between hover:bg-surface-subtle rounded-xs ${
+                    sourceLanguage === "auto" ? "bg-surface-subtle font-bold text-brand-ink" : "text-foreground"
                   }`}
                 >
                   <span>Auto Detect</span>
-                  {sourceLanguage === "auto" && <Check className="w-3.5 h-3.5 text-forest" />}
+                  {sourceLanguage === "auto" && <Check className="w-3.5 h-3.5 text-brand-ink" />}
                 </button>
               )}
               {filteredSources.map((cap) => (
@@ -141,15 +141,15 @@ export function LanguagePairSelector({
                     onSourceChange(cap.code);
                     setIsSourceOpen(false);
                   }}
-                  className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between hover:bg-forest/5 rounded ${
-                    sourceLanguage === cap.code ? "bg-forest/10 font-bold text-forest" : "text-charcoal"
+                  className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between hover:bg-surface-subtle rounded-xs ${
+                    sourceLanguage === cap.code ? "bg-surface-subtle font-bold text-brand-ink" : "text-foreground"
                   }`}
                 >
                   <div>
                     <span className="font-medium">{cap.name}</span>
-                    <span className="text-charcoal-muted ml-1 text-[11px]">({cap.nativeName})</span>
+                    <span className="text-muted-foreground ml-1 text-[11px]">({cap.nativeName})</span>
                   </div>
-                  {sourceLanguage === cap.code && <Check className="w-3.5 h-3.5 text-forest" />}
+                  {sourceLanguage === cap.code && <Check className="w-3.5 h-3.5 text-brand-ink" />}
                 </button>
               ))}
             </div>
@@ -162,14 +162,14 @@ export function LanguagePairSelector({
         <button
           type="button"
           onClick={handleSwapClick}
-          className="p-1.5 rounded-full border border-forest/20 hover:border-forest text-forest hover:bg-forest/5 transition-colors"
+          className="p-1.5 rounded-full border border-border hover:border-border-strong text-brand-ink hover:bg-surface-subtle transition-colors"
           title="Swap languages"
           aria-label="Swap source and target languages"
         >
           <ArrowRightLeft className="w-3.5 h-3.5" />
         </button>
       ) : (
-        <ArrowRight className="w-3.5 h-3.5 text-forest/40" />
+        <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
       )}
 
       {/* Target Selector Dropdown */}
@@ -180,32 +180,32 @@ export function LanguagePairSelector({
             setIsTargetOpen(!isTargetOpen);
             setIsSourceOpen(false);
           }}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-card border border-forest/20 hover:border-forest text-forest font-semibold shadow-2xs transition-colors"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xs bg-surface-elevated border border-border hover:border-border-strong text-brand-ink font-semibold transition-colors"
           aria-expanded={isTargetOpen}
           aria-label="Select target translation language"
         >
           <span>{selectedTargetCap.name}</span>
-          <span className="text-forest/70">({selectedTargetCap.nativeName})</span>
-          <ChevronDown className="w-3 h-3 text-forest/70 ml-0.5" />
+          <span className="text-muted-foreground">({selectedTargetCap.nativeName})</span>
+          <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
         </button>
 
         {isTargetOpen && (
-          <div className="absolute right-0 top-full mt-1.5 z-50 w-64 max-h-72 overflow-hidden rounded-md bg-card border border-forest/20 shadow-sovereign-lg flex flex-col">
-            <div className="p-2 border-b border-forest/10 bg-ivory/50">
+          <div className="absolute right-0 top-full mt-1.5 z-50 w-64 max-h-72 overflow-hidden rounded-md bg-card border border-border-strong shadow-sovereign-lg flex flex-col">
+            <div className="p-2 border-b border-divider bg-surface-elevated">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-charcoal-muted" />
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Search target language..."
                   value={targetSearchQuery}
                   onChange={(e) => setTargetSearchQuery(e.target.value)}
-                  className="w-full pl-8 pr-2.5 py-1 text-xs rounded border border-forest/15 bg-card focus:outline-hidden focus:ring-1 focus:ring-forest text-charcoal"
+                  className="w-full pl-8 pr-2.5 py-1 text-xs rounded-xs border border-border bg-card focus:outline-hidden focus:ring-1 focus:ring-ring text-foreground"
                   autoFocus
                 />
               </div>
             </div>
 
-            <div className="overflow-y-auto p-1 divide-y divide-forest/5 flex-1">
+            <div className="overflow-y-auto p-1 divide-y divide-divider flex-1">
               {filteredTargets.map((cap) => {
                 const isSelected = cap.code === targetLanguage;
                 return (
@@ -216,15 +216,15 @@ export function LanguagePairSelector({
                       onTargetChange(cap.code);
                       setIsTargetOpen(false);
                     }}
-                    className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between hover:bg-forest/5 rounded ${
-                      isSelected ? "bg-forest/10 font-bold text-forest" : "text-charcoal"
+                    className={`w-full text-left px-2.5 py-1.5 text-xs flex items-center justify-between hover:bg-surface-subtle rounded-xs ${
+                      isSelected ? "bg-surface-subtle font-bold text-brand-ink" : "text-foreground"
                     }`}
                   >
                     <div>
                       <span className="font-medium">{cap.name}</span>
-                      <span className="text-charcoal-muted ml-1 text-[11px]">({cap.nativeName})</span>
+                      <span className="text-muted-foreground ml-1 text-[11px]">({cap.nativeName})</span>
                     </div>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-forest" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-brand-ink" />}
                   </button>
                 );
               })}

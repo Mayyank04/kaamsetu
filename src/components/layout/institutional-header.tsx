@@ -393,7 +393,7 @@ export function InstitutionalHeader() {
                 asChild
                 className="h-11 text-xs text-brand-ink font-bold px-3.5 py-0"
               >
-                <Link href="/login">Sign In</Link>
+                <Link href="/login" prefetch={false}>Sign In</Link>
               </Button>
             </div>
           )}
@@ -578,7 +578,7 @@ export function InstitutionalHeader() {
               ) : (
                 <div className="flex flex-col gap-2">
                   <Button variant="outline" className="w-full min-h-[44px] justify-center text-sm font-semibold" asChild>
-                    <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
+                    <Link href="/login" prefetch={false} onClick={() => setMobileMenuOpen(false)}>
                       Sign In
                     </Link>
                   </Button>

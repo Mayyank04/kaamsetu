@@ -26,16 +26,20 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
     setIsBookingOpen(true);
   };
 
-  const profileUrl =
-    typeof window !== "undefined"
-      ? window.location.href
-      : `${getCanonicalAppUrl()}/profile/${data.profile.slug}`;
+  const verificationUrl =
+    data.credential?.verificationUrl ||
+    `${
+      typeof window !== "undefined"
+        ? window.location.origin
+        : getCanonicalAppUrl()
+    }/verify/${encodeURIComponent(data.profile.registryId)}`;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-in fade-in duration-500">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       {/* 1. Hero Identity & Trust Card */}
       <ProfileHero
         profile={data.profile}
+        credential={data.credential}
         onRequestBooking={() => handleOpenBooking()}
         onOpenQR={() => setIsQROpen(true)}
       />
@@ -57,7 +61,7 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
       {/* 4. Portfolio Projects Gallery */}
       <ProfilePortfolio portfolio={data.portfolio} />
 
-      {/* 5. Immutable Work History */}
+      {/* 5. Work History */}
       <WorkHistoryView workRecords={data.workRecords} />
 
       {/* 6. Customer & Contractor Reviews */}
@@ -78,7 +82,7 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
         onClose={() => setIsQROpen(false)}
         registryId={data.profile.registryId}
         fullName={data.profile.fullName}
-        profileUrl={profileUrl}
+        verificationUrl={verificationUrl}
       />
     </div>
   );

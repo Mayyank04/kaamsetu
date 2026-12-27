@@ -1,15 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  Clock,
-  MapPin,
-  Compass,
-  CheckCircle2,
-  AlertCircle,
-  Shield,
-  Save,
-} from "lucide-react";
+import { Clock, Compass, CheckCircle2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { AvailabilityState } from "@/types/database.types";
@@ -19,7 +11,10 @@ interface AvailabilitySettingsProps {
   serviceRadiusKm: number;
   city: string;
   state: string;
-  onUpdateAvailability: (status: AvailabilityState, radiusKm: number) => Promise<void>;
+  onUpdateAvailability: (
+    status: AvailabilityState,
+    radiusKm: number
+  ) => Promise<void>;
 }
 
 export function AvailabilitySettings({
@@ -33,6 +28,14 @@ export function AvailabilitySettings({
   const [radius, setRadius] = React.useState<number>(serviceRadiusKm || 25);
   const [isSaving, setIsSaving] = React.useState(false);
   const [savedSuccess, setSavedSuccess] = React.useState(false);
+
+  React.useEffect(() => {
+    setStatus(currentStatus);
+  }, [currentStatus]);
+
+  React.useEffect(() => {
+    setRadius(serviceRadiusKm || 25);
+  }, [serviceRadiusKm]);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -49,45 +52,41 @@ export function AvailabilitySettings({
     value: AvailabilityState;
     label: string;
     description: string;
-    badgeBg: string;
     dotColor: string;
   }[] = [
     {
       value: "available",
-      label: "Available for Direct Bookings",
-      description: "You are actively accepting new project inquiries and site visits.",
-      badgeBg: "border-emerald-500/30 bg-emerald-500/10",
-      dotColor: "bg-emerald-500",
+      label: "Available for Bookings",
+      description: "Actively accepting new client inquiries and site visits.",
+      dotColor: "bg-status-success",
     },
     {
       value: "on_site",
       label: "Currently On-Site",
-      description: "Working on an active contract. Accepting advance bookings only.",
-      badgeBg: "border-sand/40 bg-sand/20",
-      dotColor: "bg-amber-500",
+      description: "Working on an active job; accepting advance requests only.",
+      dotColor: "bg-status-warning",
     },
     {
       value: "unavailable",
-      label: "Temporarily Unavailable / On Leave",
-      description: "Your profile remains visible, but immediate hiring requests are paused.",
-      badgeBg: "border-charcoal/20 bg-charcoal/5",
-      dotColor: "bg-charcoal/50",
+      label: "Temporarily Unavailable",
+      description: "Immediate booking inquiries are paused until you return.",
+      dotColor: "bg-muted-foreground",
     },
   ];
 
   return (
-    <div className="rounded-md bg-card border border-forest/15 shadow-sovereign-sm p-6 sm:p-8 space-y-6">
+    <div className="rounded-md bg-card border border-border shadow-sovereign-sm p-5 sm:p-7 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-forest/10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-divider">
         <div>
           <div className="flex items-center gap-2">
-            <Clock className="w-5 h-5 text-forest" />
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-forest">
-              Availability & Work Radius
+            <Clock className="w-5 h-5 text-brand-ink" aria-hidden="true" />
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
+              Availability &amp; Service Area
             </h2>
           </div>
-          <p className="text-xs text-charcoal-muted mt-0.5">
-            Configure your real-time dispatch readiness and geographical service boundaries.
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Set when customers can book you and how far from {city} you travel for work.
           </p>
         </div>
 
@@ -95,16 +94,16 @@ export function AvailabilitySettings({
           size="sm"
           onClick={handleSave}
           disabled={isSaving}
-          className="bg-forest hover:bg-forest-600 text-ivory text-xs h-9 px-5 self-start sm:self-auto font-semibold shadow-sovereign-xs"
+          className="min-h-[44px] text-xs px-5 self-start sm:self-auto font-semibold"
         >
           {savedSuccess ? (
             <>
-              <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-sand" />
+              <CheckCircle2 className="w-4 h-4 mr-1.5" aria-hidden="true" />
               Preferences Saved
             </>
           ) : (
             <>
-              <Save className="w-3.5 h-3.5 mr-1.5" />
+              <Save className="w-4 h-4 mr-1.5" aria-hidden="true" />
               {isSaving ? "Saving..." : "Save Availability"}
             </>
           )}
@@ -116,53 +115,55 @@ export function AvailabilitySettings({
         {statusOptions.map((opt) => {
           const isSelected = status === opt.value;
           return (
-            <div
+            <button
               key={opt.value}
+              type="button"
               onClick={() => setStatus(opt.value)}
-              className={`p-4 rounded-md border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${
+              aria-pressed={isSelected}
+              className={`text-left p-4 rounded-md border transition-colors flex flex-col justify-between space-y-3 min-h-[120px] ${
                 isSelected
-                  ? "border-forest bg-forest/5 shadow-sovereign-xs"
-                  : "border-forest/10 hover:border-forest/30 bg-card"
+                  ? "border-brand-ink bg-surface-subtle shadow-sovereign-xs"
+                  : "border-border hover:border-border-strong bg-surface-elevated"
               }`}
             >
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <div className={`w-2.5 h-2.5 rounded-full ${opt.dotColor}`} />
-                  <span className="font-bold text-xs sm:text-sm text-forest">
+                  <span className={`w-2.5 h-2.5 rounded-full ${opt.dotColor}`} />
+                  <span className="font-bold text-xs sm:text-sm text-brand-ink">
                     {opt.label}
                   </span>
                 </div>
-                <p className="text-xs text-charcoal-muted leading-relaxed">
+                <p className="text-xs text-muted-foreground leading-relaxed">
                   {opt.description}
                 </p>
               </div>
 
-              <div className="pt-2">
+              <div className="pt-1">
                 <span
-                  className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded border ${
+                  className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-xs border ${
                     isSelected
-                      ? "bg-forest text-ivory border-forest"
-                      : "bg-forest/5 text-forest/70 border-forest/15"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-muted-foreground border-border"
                   }`}
                 >
                   {isSelected ? "ACTIVE STATE" : "SELECT"}
                 </span>
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
 
       {/* Service Radius Slider */}
-      <div className="p-5 rounded-md bg-forest/5 border border-forest/15 space-y-4">
+      <div className="p-4 sm:p-5 rounded-md bg-surface-elevated border border-border space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Compass className="w-4 h-4 text-forest" />
-            <span className="text-xs font-bold text-forest uppercase tracking-wider">
+            <Compass className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+            <span className="text-xs font-bold text-brand-ink uppercase tracking-wider">
               Operating Service Radius
             </span>
           </div>
-          <span className="font-mono text-sm font-bold text-forest bg-card px-3 py-1 rounded-lg border border-forest/15 self-start sm:self-auto">
+          <span className="font-mono text-xs sm:text-sm font-bold text-brand-ink bg-card px-3 py-1 rounded-sm border border-border self-start sm:self-auto tabular-nums">
             {radius} km from {city}, {state}
           </span>
         </div>
@@ -173,13 +174,14 @@ export function AvailabilitySettings({
           max={100}
           step={5}
           onValueChange={(vals: number[]) => setRadius(vals[0])}
+          aria-label="Service radius in kilometers"
           className="py-2"
         />
 
-        <div className="flex items-center justify-between text-[11px] text-charcoal-muted font-mono">
-          <span>5 km (Local District)</span>
-          <span>50 km (Metro & Suburbs)</span>
-          <span>100 km (Inter-District / Industrial Corridor)</span>
+        <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+          <span>5 km (Local)</span>
+          <span>50 km (Metro)</span>
+          <span>100 km (Regional)</span>
         </div>
       </div>
     </div>

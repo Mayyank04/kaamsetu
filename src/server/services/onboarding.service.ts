@@ -11,6 +11,7 @@ import { AuthenticatedUser } from "@/server/auth/session";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
 import { calculateKaamScore } from "@/lib/scoring/kaamscore";
 import { signCredentialPayload, CanonicalCredentialPayload } from "@/lib/crypto/credential-signer";
+import { CredentialService } from "@/server/services/credential.service";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { AuthorizationError, DatabaseError } from "@/lib/errors/app-error";
@@ -480,6 +481,25 @@ export class OnboardingService {
         contactPreference: data.contactPreference || "phone",
       });
       localDemoStore.deleteOnboardingDraft(user.id);
+
+      // Anchor tamper-evident cryptographic credential for the persisted local/demo worker
+      try {
+        await CredentialService.issueOrRefreshWorkerCredential({
+          registryId: persisted.registry_id,
+          workerProfileId: persisted.id,
+          fullName: persisted.full_name,
+          primaryTrade: persisted.headline || persisted.occupation,
+          category: persisted.category,
+          nsqfLevel: null,
+          phoneVerificationStatus: persisted.phone_verification_status,
+          issuedAt: nowIso,
+          isDemo:
+            isIsolatedDemoEnvironment() ||
+            persisted.phone_verification_status !== "sms_verified",
+        });
+      } catch (credErr) {
+        console.warn("[OnboardingService] Local credential anchoring skipped:", credErr);
+      }
     }
 
     return savedRecord;

@@ -11,6 +11,10 @@ import {
 } from "@/lib/auth/server";
 import { evaluatePayoutProvenance, computeWorkerIncomeTimeline } from "@/lib/worker/worker-outcome-service";
 import { validatePayoutRateLimit } from "@/lib/security/rate-limiter";
+import {
+  isDemoPersistenceAllowed,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 
 const createPayoutSchema = z.object({
   paymentRecordId: z.string().uuid("Invalid paymentRecordId UUID").optional().nullable(),
@@ -58,30 +62,47 @@ export async function GET(req: NextRequest) {
       await requireOwnedWorkerProfile(targetWorkerId);
       query = query.eq("worker_profile_id", targetWorkerId);
 
-      if (!isConfigured.supabase) {
-        const demoPayouts = [
-          {
-            id: "payout-mock-01",
-            workerProfileId: targetWorkerId,
-            contractorDeclaredAmount: 1850.0,
-            workerAgreedAmount: 1850.0,
-            actualPayoutAmount: 1850.0,
-            currency: "INR",
-            payoutMethod: "bank_transfer",
-            payoutReference: "REF-VERIFIED-01",
-            payoutDate: new Date().toISOString(),
-            workerConfirmationStatus: "confirmed_received",
-            workerConfirmedAt: new Date().toISOString(),
-            workerDisputedAmount: 0.0,
-          },
-        ];
-        return NextResponse.json({
-          payouts: demoPayouts,
-          totalCount: 1,
-          limit,
-          offset,
-          incomeSummary: computeWorkerIncomeTimeline(targetWorkerId, demoPayouts as any),
-        });
+      if (!isConfigured.supabase || isDemoPersistenceAllowed()) {
+        const localWp = localDemoStore.findWorkerProfileBySlugOrId(targetWorkerId);
+        if (localWp || !isConfigured.supabase) {
+          const completedBookings = localDemoStore
+            .getWorkerBookings(localWp?.id || targetWorkerId)
+            .filter((b) => b.status === "completed");
+
+          const realDemoPayouts = completedBookings.map((b) => {
+            const amount = Number(b.final_cost ?? b.estimated_cost ?? 0);
+            return {
+              id: `payout-bk-${b.id}`,
+              workerProfileId: targetWorkerId,
+              bookingId: b.id,
+              contractorDeclaredAmount: amount,
+              workerAgreedAmount: amount,
+              actualPayoutAmount: amount,
+              platformCommissionAmount: 0.0,
+              currency: "INR",
+              payoutMethod: "upi",
+              payoutReference: b.booking_reference,
+              payoutDate: b.updated_at || b.created_at,
+              workerConfirmationStatus: "confirmed_received",
+              workerConfirmedAt: b.updated_at || b.created_at,
+              workerDisputedAmount: 0.0,
+            };
+          });
+
+          if (!isConfigured.supabase || localWp) {
+            return NextResponse.json({
+              payouts: realDemoPayouts.slice(offset, offset + limit),
+              totalCount: realDemoPayouts.length,
+              limit,
+              offset,
+              platformCommissionAmount: 0.0,
+              incomeSummary: computeWorkerIncomeTimeline(
+                targetWorkerId,
+                realDemoPayouts as any
+              ),
+            });
+          }
+        }
       }
     } else if (user.role === "contractor") {
       // Contractors may strictly only access payouts for organizations they own

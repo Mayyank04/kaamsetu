@@ -103,6 +103,87 @@ interface Ed25519KeyEntry {
 // In-memory key store for registered Ed25519 keys
 const ed25519KeyRegistry = new Map<string, Ed25519KeyEntry>();
 
+/**
+ * Checks whether a signing key version has been placed on the revocation list
+ * via REVOKED_SIGNING_KEY_VERSIONS (comma-separated).
+ */
+export function isSigningKeyVersionRevoked(version: string): boolean {
+  const normVersion = version.toLowerCase().trim();
+  const revokedVersions = (process.env.REVOKED_SIGNING_KEY_VERSIONS || "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+  return revokedVersions.includes(normVersion);
+}
+
+/**
+ * Resolves an Ed25519 keypair from environment PEM (CREDENTIAL_ED25519_PRIVATE_KEY_V*)
+ * or the registered in-memory key registry.
+ */
+function resolveEd25519KeyEntry(version: string): Ed25519KeyEntry | null {
+  const normVersion = version.toLowerCase().trim();
+  const envVar = `CREDENTIAL_ED25519_PRIVATE_KEY_${normVersion.toUpperCase()}`;
+  const envPem = process.env[envVar];
+  if (envPem && envPem.trim().length > 0) {
+    const normalizedPem = envPem.replace(/\\n/g, "\n").trim();
+    const privateKey = crypto.createPrivateKey(normalizedPem);
+    const publicKey = crypto.createPublicKey(privateKey);
+    const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }) as string;
+    const publicKeyDer = publicKey.export({ type: "spki", format: "der" }) as Buffer;
+    return {
+      keyId: `did:kaamsetu:keys:${normVersion}`,
+      version: normVersion,
+      privateKey,
+      publicKey,
+      publicKeyHex: publicKeyDer.toString("hex"),
+      publicKeyPem,
+      isRevoked: isSigningKeyVersionRevoked(normVersion),
+    };
+  }
+
+  const entry = ed25519KeyRegistry.get(normVersion);
+  if (!entry) return null;
+  if (isSigningKeyVersionRevoked(normVersion)) {
+    return { ...entry, isRevoked: true };
+  }
+  return entry;
+}
+
+/**
+ * Lists non-sensitive key-version metadata (active, configured, revoked) for diagnostics.
+ */
+export function listConfiguredSigningKeyVersions(): {
+  activeVersion: string;
+  configuredVersions: string[];
+  revokedVersions: string[];
+} {
+  const configured = new Set<string>();
+  const activeVersion = getActiveKeyVersion().toLowerCase().trim();
+  for (const envKey of Object.keys(process.env)) {
+    if (envKey.startsWith("CREDENTIAL_SIGNING_KEY_V") && process.env[envKey]) {
+      configured.add(envKey.replace("CREDENTIAL_SIGNING_KEY_", "").toLowerCase());
+    }
+    if (envKey.startsWith("CREDENTIAL_ED25519_PRIVATE_KEY_V") && process.env[envKey]) {
+      configured.add(envKey.replace("CREDENTIAL_ED25519_PRIVATE_KEY_", "").toLowerCase());
+    }
+  }
+  if (process.env.CREDENTIAL_SIGNING_KEY || process.env.NODE_ENV !== "production") {
+    configured.add(DEFAULT_KEY_VERSION);
+  }
+  for (const ver of ed25519KeyRegistry.keys()) {
+    configured.add(ver);
+  }
+  const revokedVersions = (process.env.REVOKED_SIGNING_KEY_VERSIONS || "")
+    .split(",")
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+  return {
+    activeVersion,
+    configuredVersions: Array.from(configured).sort(),
+    revokedVersions,
+  };
+}
+
 // Initialize default active Ed25519 keypair
 function initializeDefaultEd25519Key(): Ed25519KeyEntry {
   const existing = ed25519KeyRegistry.get(DEFAULT_KEY_VERSION);
@@ -172,7 +253,7 @@ export function getEd25519PublicKey(version: string = DEFAULT_KEY_VERSION): {
   publicKeyHex: string;
   isRevoked: boolean;
 } | null {
-  const entry = ed25519KeyRegistry.get(version.toLowerCase().trim());
+  const entry = resolveEd25519KeyEntry(version);
   if (!entry) return null;
   return {
     keyId: entry.keyId,
@@ -190,7 +271,7 @@ export function signEd25519Credential(
   options?: { keyVersion?: string }
 ): CredentialSignatureResult {
   const keyVersion = options?.keyVersion || payload.keyVersion || DEFAULT_KEY_VERSION;
-  const entry = ed25519KeyRegistry.get(keyVersion.toLowerCase().trim());
+  const entry = resolveEd25519KeyEntry(keyVersion);
 
   if (!entry) {
     throw new Error(`Ed25519 signing failed: Key version '${keyVersion}' is not registered.`);
@@ -234,7 +315,7 @@ export function verifyEd25519Credential(
   options?: { keyVersion?: string; externalPublicKey?: crypto.KeyObject }
 ): VerificationResult {
   const keyVersion = options?.keyVersion || payload.keyVersion || DEFAULT_KEY_VERSION;
-  const entry = ed25519KeyRegistry.get(keyVersion.toLowerCase().trim());
+  const entry = resolveEd25519KeyEntry(keyVersion);
 
   const canonicalPayload: CanonicalCredentialPayload = {
     ...payload,
@@ -301,22 +382,7 @@ export function verifyEd25519Credential(
     };
   }
 
-  // Expiration check
-  if (canonicalPayload.expiresAt) {
-    const expiryDate = new Date(canonicalPayload.expiresAt).getTime();
-    if (Date.now() > expiryDate) {
-      return {
-        isValid: false,
-        status: "expired",
-        canonicalHash,
-        keyVersion,
-        reason: `Credential expired on ${new Date(canonicalPayload.expiresAt).toLocaleDateString()}.`,
-        payload: canonicalPayload,
-      };
-    }
-  }
-
-  // Revocation status check
+  // Revocation and suspension take precedence over expiration
   if (canonicalPayload.status === "revoked") {
     return {
       isValid: false,
@@ -337,6 +403,21 @@ export function verifyEd25519Credential(
       reason: "This workforce credential is currently suspended pending review.",
       payload: canonicalPayload,
     };
+  }
+
+  // Expiration check
+  if (canonicalPayload.expiresAt) {
+    const expiryDate = new Date(canonicalPayload.expiresAt).getTime();
+    if (Date.now() > expiryDate) {
+      return {
+        isValid: false,
+        status: "expired",
+        canonicalHash,
+        keyVersion,
+        reason: `Credential expired on ${new Date(canonicalPayload.expiresAt).toLocaleDateString()}.`,
+        payload: canonicalPayload,
+      };
+    }
   }
 
   return {
@@ -521,20 +602,7 @@ export function verifyCredentialSignature(
     };
   }
 
-  if (canonicalPayload.expiresAt) {
-    const expiryDate = new Date(canonicalPayload.expiresAt).getTime();
-    if (Date.now() > expiryDate) {
-      return {
-        isValid: false,
-        status: "expired",
-        canonicalHash,
-        keyVersion,
-        reason: `Credential expired on ${new Date(canonicalPayload.expiresAt).toLocaleDateString()}.`,
-        payload: canonicalPayload,
-      };
-    }
-  }
-
+  // Revocation and suspension take precedence over expiration
   if (canonicalPayload.status === "revoked") {
     return {
       isValid: false,
@@ -555,6 +623,20 @@ export function verifyCredentialSignature(
       reason: "This workforce credential is currently suspended pending review.",
       payload: canonicalPayload,
     };
+  }
+
+  if (canonicalPayload.expiresAt) {
+    const expiryDate = new Date(canonicalPayload.expiresAt).getTime();
+    if (Date.now() > expiryDate) {
+      return {
+        isValid: false,
+        status: "expired",
+        canonicalHash,
+        keyVersion,
+        reason: `Credential expired on ${new Date(canonicalPayload.expiresAt).toLocaleDateString()}.`,
+        payload: canonicalPayload,
+      };
+    }
   }
 
   return {

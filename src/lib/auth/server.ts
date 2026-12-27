@@ -737,15 +737,24 @@ export async function requireOwnedWorkerProfile(workerProfileId: string): Promis
     throw new AuthError("Forbidden: Worker profile scope is required.", 403);
   }
 
-  // In non-production demo mode, strictly match against caller's own workerProfileId (never allow null bypass)
-  if (user.isDemo && process.env.NODE_ENV !== "production") {
-    if (!user.workerProfileId || user.workerProfileId !== workerProfileId) {
-      throw new AuthError("Forbidden: You do not own this worker profile.", 403);
+  // In isolated local/demo mode (never strict live production), verify ownership strictly against localDemoStore or caller session
+  if (isDemoPersistenceAllowed()) {
+    const localWp = localDemoStore.findWorkerProfileBySlugOrId(workerProfileId);
+    if (localWp) {
+      if (localWp.user_id !== user.id && user.role !== "admin") {
+        throw new AuthError("Forbidden: You do not own this worker profile.", 403);
+      }
+      return user;
     }
-    return user;
+    if (user.isDemo) {
+      if (!user.workerProfileId || user.workerProfileId !== workerProfileId) {
+        throw new AuthError("Forbidden: You do not own this worker profile.", 403);
+      }
+      return user;
+    }
   }
 
-  // In production, verify ownership directly in the database
+  // In strict live production, verify ownership directly in the database
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("worker_profiles")

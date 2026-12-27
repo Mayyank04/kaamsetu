@@ -216,43 +216,64 @@ export function ProfileServices({
       ];
     }
 
-    // 8. Default: Electrical & Solar Specialist or General Trade
+    // 8. Electrical & Solar Specialist
+    if (occ.includes("electr") || occ.includes("solar") || occ.includes("wire") || occ.includes("inverter")) {
+      return [
+        {
+          title: "Commercial Rooftop Solar Grid Synchronization",
+          description: "Complete 3-phase grid tie-in, DC/AC cabling, inverter parameter setup, and inspection readiness.",
+          indicativeRate: maxRateStr,
+        },
+        {
+          title: "Industrial Distribution Panel & Busbar Assembly",
+          description: "Busbar chamber installation, MCCB/MCB sizing, ferrule labeling, phase balancing, and load testing.",
+          indicativeRate: minRateStr,
+        },
+        {
+          title: "Earthing Pit Testing & Safety Inspection",
+          description: "Earthing electrode resistance testing, circuit continuity checks, and load protection verification.",
+          indicativeRate: "₹1,800 / test",
+        },
+        {
+          title: "Fault Tracing & Emergency Wiring Repair",
+          description: "Rapid diagnosis of ground faults, breaker tripping, and phase loss in residential or commercial sites.",
+          indicativeRate: "₹1,500 / visit",
+        },
+      ];
+    }
+
+    // 9. Honest General Trade Services derived from worker's actual skills & occupation
+    const skillServices = (skills || []).slice(0, 4).map((skillName) => ({
+      title: skillName,
+      description: `Direct ${occupation || "skilled craft"} service for ${skillName} with transparent zero-commission pricing.`,
+      indicativeRate: minRateStr,
+    }));
+
+    if (skillServices.length > 0) {
+      return skillServices;
+    }
+
     return [
       {
-        title: "Commercial Rooftop Solar Grid Synchronization",
-        description: "Complete 3-phase grid tie-in, DC/AC cabling, inverter parameter setup, and DISCOM net-metering inspection readiness.",
-        indicativeRate: maxRateStr,
-      },
-      {
-        title: "Industrial Distribution Panel & Busbar Assembly",
-        description: "Busbar chamber installation, MCCB/MCB sizing, ferrule labeling, phase balancing, and thermal imaging verification.",
+        title: occupation || "Direct Craft Service Consultation",
+        description: "On-site evaluation, transparent estimate, and direct skilled execution with zero middleman fees.",
         indicativeRate: minRateStr,
       },
-      {
-        title: "Substation Earthing Pit Testing & Certification",
-        description: "Chemical earthing electrode testing with calibrated Megger meters, soil resistivity reporting, and compliance certification.",
-        indicativeRate: "₹1,800 / test",
-      },
-      {
-        title: "Emergency Fault Tracing & Power Quality Audit",
-        description: "Rapid diagnosis of ground faults, nuisance tripping, capacitor bank failure, and phase loss in commercial facilities.",
-        indicativeRate: "₹1,500 / visit",
-      },
     ];
-  }, [servicesCatalog, occupation, category, minRateStr, maxRateStr]);
+  }, [servicesCatalog, occupation, category, skills, minRateStr, maxRateStr]);
 
   return (
-    <div className="rounded-md bg-card border border-forest/15 shadow-sovereign-sm p-6 sm:p-8 space-y-6">
-      <div className="pb-4 border-b border-forest/10 flex items-center justify-between">
+    <div className="rounded-md bg-card border border-border shadow-sovereign-sm p-5 sm:p-7 space-y-6">
+      <div className="pb-4 border-b border-divider flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-forest" />
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-forest">
+            <Layers className="w-5 h-5 text-brand-ink" aria-hidden="true" />
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
               {t.profile?.bookService ? "Services Offered & Transparent Rates" : "Services & Rates"}
             </h2>
           </div>
-          <p className="text-xs text-charcoal-muted mt-0.5">
-            Standard scope of work and indicative contracting rates for direct hire.
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Indicative scope of work and direct zero-commission pricing.
           </p>
         </div>
       </div>
@@ -262,27 +283,27 @@ export function ProfileServices({
         {resolvedServices.map((svc, i) => (
           <div
             key={i}
-            className="p-5 rounded-md border border-forest/15 bg-card hover:border-forest/30 shadow-sovereign-xs flex flex-col justify-between space-y-3 transition-all"
+            className="p-5 rounded-md border border-border bg-surface-elevated flex flex-col justify-between space-y-3"
           >
             <div className="space-y-1.5">
               <div className="flex items-start justify-between gap-2">
-                <h4 className="font-serif font-bold text-sm sm:text-base text-forest">
+                <h4 className="font-serif font-bold text-sm sm:text-base text-brand-ink">
                   {svc.title}
                 </h4>
-                <span className="font-mono text-xs font-bold text-forest bg-sand/30 px-2 py-0.5 rounded shrink-0">
+                <span className="font-mono text-xs font-bold text-brand-ink bg-surface-subtle border border-border px-2 py-0.5 rounded-xs shrink-0 tabular-nums">
                   {svc.indicativeRate}
                 </span>
               </div>
               <TranslatedContent
                 content={svc.description}
                 contentType="service_description"
-                textClassName="text-xs text-charcoal-muted leading-relaxed"
+                textClassName="text-xs text-muted-foreground leading-relaxed"
               />
             </div>
 
-            <div className="pt-2 border-t border-forest/10 flex items-center justify-between">
-              <span className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+            <div className="pt-2.5 border-t border-divider flex items-center justify-between gap-2">
+              <span className="text-[11px] text-status-success font-medium flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                 Zero Commission Applied
               </span>
 
@@ -290,7 +311,7 @@ export function ProfileServices({
                 size="sm"
                 variant="outline"
                 onClick={() => onRequestBooking(svc.title)}
-                className="text-xs border-forest/20 text-forest hover:bg-forest/5 h-8 font-medium"
+                className="text-xs min-h-[40px] font-medium"
               >
                 {t.profile?.bookService || "Request Service"}
               </Button>
@@ -301,36 +322,36 @@ export function ProfileServices({
 
       {/* If products catalog exists (for local vendors, food stalls, artisan shops) */}
       {productCatalog && productCatalog.length > 0 && (
-        <div className="pt-6 border-t border-forest/15 space-y-4">
+        <div className="pt-6 border-t border-divider space-y-4">
           <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-forest" />
-            <h3 className="font-serif text-lg font-bold text-forest">
-              Goods & Products Available Direct
+            <Store className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+            <h3 className="font-serif text-lg font-bold text-brand-ink">
+              Goods &amp; Products Available Direct
             </h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {productCatalog.map((prod, pIdx) => (
               <div
                 key={pIdx}
-                className="p-3.5 rounded-lg border border-forest/15 bg-forest/5 flex flex-col justify-between space-y-2"
+                className="p-3.5 rounded-sm border border-border bg-surface-elevated flex flex-col justify-between space-y-2"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-bold text-xs text-forest">{prod.name}</span>
+                    <span className="font-bold text-xs text-brand-ink">{prod.name}</span>
                     {prod.unitPrice && (
-                      <span className="font-mono text-xs font-bold text-forest bg-sand/30 px-1.5 py-0.5 rounded">
+                      <span className="font-mono text-xs font-bold text-brand-ink bg-surface-subtle border border-border px-1.5 py-0.5 rounded-xs tabular-nums">
                         ₹{prod.unitPrice}{prod.unit ? ` / ${prod.unit}` : ""}
                       </span>
                     )}
                   </div>
                   {prod.description && (
-                    <p className="text-[11px] text-charcoal-muted line-clamp-2 mt-1">
+                    <p className="text-[11px] text-muted-foreground line-clamp-2 mt-1">
                       {prod.description}
                     </p>
                   )}
                 </div>
-                <div className="text-[10px] text-emerald-700 font-medium">
-                  Direct artisan sale • 0% commission
+                <div className="text-[10px] text-status-success font-medium">
+                  Direct artisan sale · 0% commission
                 </div>
               </div>
             ))}

@@ -8,9 +8,7 @@ import {
   Plus,
   Trash2,
   Calendar,
-  Layers,
   Quote,
-  CheckCircle2,
   AlertCircle,
   X,
 } from "lucide-react";
@@ -44,9 +42,8 @@ export function PortfolioManager({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
 
-  // Form State
   const [title, setTitle] = React.useState("");
-  const [category, setCategory] = React.useState("Commercial Solar");
+  const [category, setCategory] = React.useState("Craft Project");
   const [projectDate, setProjectDate] = React.useState(
     new Date().toISOString().split("T")[0]
   );
@@ -56,7 +53,9 @@ export function PortfolioManager({
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -66,6 +65,7 @@ export function PortfolioManager({
     const formData = new FormData();
     formData.append("file", file);
     formData.append("workerProfileId", workerProfileId);
+    formData.append("kind", "portfolio");
 
     try {
       const res = await fetch("/api/worker/portfolio/upload", {
@@ -75,128 +75,151 @@ export function PortfolioManager({
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || "Failed to upload image");
+        throw new Error(
+          json.error?.message || json.message || "Failed to upload image."
+        );
       }
 
       setImageUrl(json.data.publicUrl);
-    } catch (err: any) {
-      console.error("Upload error:", err);
-      setUploadError(err.message || "Error uploading image to Supabase Storage");
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error ? err.message : "Error uploading image."
+      );
     } finally {
       setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !imageUrl) return;
+    if (!title.trim() || !imageUrl) return;
 
     setIsSubmitting(true);
+    setUploadError(null);
     try {
       await onAddPortfolioItem({
-        title,
-        category,
+        title: title.trim(),
+        category: category.trim() || "Craft Project",
         projectDate,
-        description,
-        clientTestimony,
+        description: description.trim(),
+        clientTestimony: clientTestimony.trim(),
         imageUrl,
       });
 
-      // Reset
       setTitle("");
       setDescription("");
       setClientTestimony("");
       setImageUrl("");
       setShowAddModal(false);
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error ? err.message : "Could not save portfolio project."
+      );
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="rounded-md bg-card border border-forest/15 shadow-sovereign-sm p-6 sm:p-8 space-y-6">
+    <div className="rounded-md bg-card border border-border shadow-sovereign-sm p-5 sm:p-7 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-forest/10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-divider">
         <div>
           <div className="flex items-center gap-2">
-            <Briefcase className="w-5 h-5 text-forest" />
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-forest">
+            <Briefcase className="w-5 h-5 text-brand-ink" aria-hidden="true" />
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
               Craft Project Portfolio
             </h2>
           </div>
-          <p className="text-xs text-charcoal-muted mt-0.5">
-            Photographic proof of your completed projects anchored directly to Supabase Storage.
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Upload work-sample photographs (JPG, PNG, or WEBP up to 5MB) to show customers real craftsmanship.
           </p>
         </div>
 
         <Button
           size="sm"
           onClick={() => setShowAddModal(true)}
-          className="bg-forest hover:bg-forest-600 text-ivory text-xs h-9 px-4 self-start sm:self-auto shadow-sovereign-xs"
+          className="min-h-[44px] text-xs px-4 self-start sm:self-auto"
         >
-          <Plus className="w-3.5 h-3.5 mr-1.5" />
+          <Plus className="w-4 h-4 mr-1.5" aria-hidden="true" />
           Add Project to Portfolio
         </Button>
       </div>
 
       {/* Add Project Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-card w-full max-w-xl rounded-md border border-forest/20 shadow-sovereign-md p-4 sm:p-6 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-200 my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-forest/10">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-portfolio-title"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="bg-card w-full max-w-xl rounded-md border border-border-strong shadow-sovereign-lg p-5 sm:p-6 space-y-4 my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-divider">
               <div className="flex items-center gap-2">
-                <Briefcase className="w-4 h-4 text-forest" />
-                <h3 className="font-serif text-lg font-bold text-forest">
+                <Briefcase className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+                <h3
+                  id="add-portfolio-title"
+                  className="font-serif text-lg font-bold text-brand-ink"
+                >
                   Add Completed Craft Project
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowAddModal(false)}
-                className="text-charcoal-muted hover:text-forest p-1 rounded-lg"
+                aria-label="Close add project dialog"
+                className="text-muted-foreground hover:text-brand-ink p-2 rounded-sm min-w-[44px] min-h-[44px] flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Image Upload Area to Supabase Storage */}
+              {/* Image Upload Area */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-forest uppercase tracking-wider block">
-                  Project Image (Supabase Storage) *
+                <label className="text-xs font-bold text-brand-ink uppercase tracking-wider block">
+                  Project Photograph *
                 </label>
 
                 {imageUrl ? (
-                  <div className="relative h-44 w-full rounded-md overflow-hidden border border-forest/20 bg-forest/5">
+                  <div className="relative h-44 w-full rounded-sm overflow-hidden border border-border bg-surface-subtle">
                     <Image
                       src={imageUrl}
-                      alt="Uploaded preview"
+                      alt="Uploaded work sample preview"
                       fill
+                      unoptimized={imageUrl.startsWith("data:")}
                       className="object-cover"
                     />
                     <button
                       type="button"
                       onClick={() => setImageUrl("")}
-                      className="absolute top-2 right-2 bg-black/70 text-white rounded-full p-1.5 hover:bg-black transition-colors"
-                      title="Replace image"
+                      className="absolute top-2 right-2 bg-black/75 text-white rounded-sm p-2 min-w-[36px] min-h-[36px] flex items-center justify-center hover:bg-black"
+                      aria-label="Replace uploaded image"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 ) : (
-                  <div
+                  <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="h-36 w-full rounded-md border-2 border-dashed border-forest/25 hover:border-forest/50 bg-forest/5 flex flex-col items-center justify-center cursor-pointer transition-colors p-4 text-center"
+                    className="h-36 w-full rounded-sm border-2 border-dashed border-border-strong hover:border-brand-ink bg-surface-elevated flex flex-col items-center justify-center cursor-pointer transition-colors p-4 text-center"
                   >
-                    <Upload className="w-7 h-7 text-forest/60 mb-2" />
-                    <span className="text-xs font-semibold text-forest">
+                    <Upload
+                      className="w-6 h-6 text-brand-ink mb-2"
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-semibold text-brand-ink">
                       {uploadingImage
-                        ? "Uploading to Supabase Storage..."
-                        : "Click to upload craft photo from device"}
+                        ? "Validating & uploading photo..."
+                        : "Select a craft photo from your device"}
                     </span>
-                    <span className="text-[11px] text-charcoal-muted mt-1">
-                      JPG, PNG, or WEBP up to 5MB
+                    <span className="text-[11px] text-muted-foreground mt-1">
+                      JPG, PNG, or WEBP up to 5MB (content-header checked)
                     </span>
-                  </div>
+                  </button>
                 )}
 
                 <input
@@ -205,99 +228,117 @@ export function PortfolioManager({
                   accept="image/jpeg,image/png,image/webp"
                   onChange={handleImageFileChange}
                   className="hidden"
+                  aria-label="Upload project image"
                 />
 
                 {uploadError && (
-                  <p className="text-xs text-terracotta flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    {uploadError}
+                  <p
+                    role="alert"
+                    className="text-xs text-destructive flex items-center gap-1.5 pt-1"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{uploadError}</span>
                   </p>
                 )}
               </div>
 
-              {/* Title & Category */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-forest block">
+                  <label
+                    htmlFor="portfolio-title"
+                    className="text-xs font-semibold text-brand-ink block"
+                  >
                     Project Title *
                   </label>
                   <Input
-                    placeholder="e.g. 50kW Hospital Solar Array"
+                    id="portfolio-title"
+                    placeholder="e.g. Residential 3-Phase Rewiring"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     required
-                    className="text-xs h-10 border-forest/20"
+                    minLength={3}
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-forest block">
+                  <label
+                    htmlFor="portfolio-category"
+                    className="text-xs font-semibold text-brand-ink block"
+                  >
                     Trade Category
                   </label>
                   <Input
-                    placeholder="e.g. Commercial Solar / Heavy Electrical"
+                    id="portfolio-category"
+                    placeholder="e.g. Electrical / Carpentry"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="text-xs h-10 border-forest/20"
                   />
                 </div>
               </div>
 
-              {/* Date */}
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-forest block">
+                <label
+                  htmlFor="portfolio-date"
+                  className="text-xs font-semibold text-brand-ink block"
+                >
                   Completion Date
                 </label>
                 <Input
+                  id="portfolio-date"
                   type="date"
                   value={projectDate}
                   onChange={(e) => setProjectDate(e.target.value)}
-                  className="text-xs h-10 border-forest/20"
                 />
               </div>
 
-              {/* Technical Description */}
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-forest block">
-                  Technical Execution Summary
+                <label
+                  htmlFor="portfolio-desc"
+                  className="text-xs font-semibold text-brand-ink block"
+                >
+                  Work Execution Summary
                 </label>
                 <Textarea
-                  placeholder="Describe the tools used, technical challenges overcome, or safety standards met..."
+                  id="portfolio-desc"
+                  placeholder="Describe tools used, materials fitted, or safety checks completed..."
                   value={description}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDescription(e.target.value)}
-                  className="text-xs min-h-[70px] border-forest/20 resize-none"
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                    setDescription(e.target.value)
+                  }
+                  className="min-h-[76px]"
                 />
               </div>
 
-              {/* Client Quote */}
               <div className="space-y-1">
-                <label className="text-xs font-semibold text-forest block">
-                  Client or Contractor Endorsement (Optional)
+                <label
+                  htmlFor="portfolio-quote"
+                  className="text-xs font-semibold text-brand-ink block"
+                >
+                  Client Note (Optional)
                 </label>
                 <Input
-                  placeholder="e.g. 'Rameshwar completed the wiring ahead of deadline with zero faults.'"
+                  id="portfolio-quote"
+                  placeholder="Optional feedback shared by the client"
                   value={clientTestimony}
                   onChange={(e) => setClientTestimony(e.target.value)}
-                  className="text-xs h-10 border-forest/20"
                 />
               </div>
 
-              {/* Actions */}
-              <div className="flex justify-end gap-2 pt-2 border-t border-forest/10">
+              <div className="flex justify-end gap-2.5 pt-2 border-t border-divider">
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => setShowAddModal(false)}
-                  className="text-xs h-9 border-forest/20 text-forest"
+                  className="min-h-[44px] text-xs"
                 >
                   Cancel
                 </Button>
                 <Button
                   type="submit"
-                  disabled={isSubmitting || !title || !imageUrl}
-                  className="bg-forest hover:bg-forest-600 text-ivory text-xs h-9 px-5 shadow-sovereign-xs font-semibold"
+                  disabled={isSubmitting || !title.trim() || !imageUrl}
+                  className="min-h-[44px] text-xs px-5 font-semibold"
                 >
-                  {isSubmitting ? "Anchoring..." : "Save to Portfolio"}
+                  {isSubmitting ? "Saving..." : "Save to Portfolio"}
                 </Button>
               </div>
             </form>
@@ -305,71 +346,90 @@ export function PortfolioManager({
         </div>
       )}
 
-      {/* Projects Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {portfolio.map((item) => (
-          <div
-            key={item.id}
-            className="group rounded-md overflow-hidden border border-forest/15 bg-card hover:border-forest/35 shadow-sovereign-xs hover:shadow-sovereign-sm transition-all flex flex-col justify-between"
-          >
-            {/* Image */}
-            <div className="relative h-44 w-full bg-forest-900 overflow-hidden">
-              <Image
-                src={item.imageUrl}
-                alt={item.title}
-                fill
-                className="object-cover group-hover:scale-105 transition-transform duration-500"
-                sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-              />
-              <div className="absolute top-2.5 left-2.5 bg-forest-950 text-sand px-2.5 py-0.5 rounded text-[10px] font-mono border border-sand/30">
-                {item.category || "Craft Project"}
+      {/* Projects Grid or Honest Empty State */}
+      {portfolio.length === 0 ? (
+        <div className="p-8 rounded-md bg-surface-elevated border border-border text-center space-y-2.5">
+          <Briefcase
+            className="w-7 h-7 text-muted-foreground mx-auto"
+            aria-hidden="true"
+          />
+          <h3 className="font-semibold text-sm text-brand-ink">
+            No portfolio photos uploaded yet
+          </h3>
+          <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+            Upload photos of your real completed jobs so customers can see the quality of your workmanship before booking.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {portfolio.map((item) => (
+            <div
+              key={item.id}
+              className="group rounded-md overflow-hidden border border-border bg-surface-elevated shadow-sovereign-xs flex flex-col justify-between"
+            >
+              <div className="relative h-44 w-full bg-forest overflow-hidden">
+                <Image
+                  src={item.imageUrl}
+                  alt={item.title}
+                  fill
+                  unoptimized={item.imageUrl.startsWith("data:")}
+                  className="object-cover"
+                  sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                />
+                <div className="absolute top-2.5 left-2.5 bg-forest/90 text-sand px-2.5 py-0.5 rounded-xs text-[10px] font-mono border border-sand/30">
+                  {item.category || "Craft Project"}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onDeletePortfolioItem(item.id)}
+                  className="absolute top-2 right-2 bg-destructive text-white p-2 rounded-sm min-w-[36px] min-h-[36px] flex items-center justify-center shadow-xs hover:opacity-90"
+                  aria-label={`Delete ${item.title}`}
+                  title="Delete portfolio project"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
 
-              <button
-                onClick={() => onDeletePortfolioItem(item.id)}
-                className="absolute top-2.5 right-2.5 bg-terracotta/90 hover:bg-terracotta text-white p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity shadow-xs"
-                title="Delete portfolio project"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                <div>
+                  <h4 className="font-serif font-bold text-sm text-brand-ink line-clamp-1">
+                    {item.title}
+                  </h4>
 
-            {/* Content */}
-            <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
-              <div>
-                <h4 className="font-serif font-bold text-sm text-forest line-clamp-1">
-                  {item.title}
-                </h4>
+                  {item.projectDate && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono mt-0.5">
+                      <Calendar className="w-3 h-3" aria-hidden="true" />
+                      <span>
+                        {new Date(item.projectDate).toLocaleDateString("en-IN", {
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    </div>
+                  )}
 
-                {item.projectDate && (
-                  <div className="flex items-center gap-1.5 text-[11px] text-charcoal-muted font-mono mt-0.5">
-                    <Calendar className="w-3 h-3 text-forest/70" />
-                    <span>
-                      {new Date(item.projectDate).toLocaleDateString("en-IN", {
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </span>
+                  {item.description && (
+                    <p className="text-xs text-muted-foreground mt-2 line-clamp-2 leading-relaxed">
+                      {item.description}
+                    </p>
+                  )}
+                </div>
+
+                {item.clientTestimony && (
+                  <div className="mt-3 p-2.5 rounded-sm bg-surface-subtle border border-border flex items-start gap-2 text-[11px] text-foreground italic">
+                    <Quote
+                      className="w-3.5 h-3.5 text-brand-ink shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="line-clamp-2">{item.clientTestimony}</span>
                   </div>
                 )}
-
-                {item.description && (
-                  <p className="text-xs text-charcoal-muted mt-2 line-clamp-2 leading-relaxed">
-                    {item.description}
-                  </p>
-                )}
               </div>
-
-              {item.clientTestimony && (
-                <div className="mt-3 p-2.5 rounded-lg bg-forest/5 border border-forest/10 flex items-start gap-2 text-[11px] text-forest/90 italic">
-                  <Quote className="w-3.5 h-3.5 text-sand-600 shrink-0 mt-0.5" />
-                  <span className="line-clamp-2">{item.clientTestimony}</span>
-                </div>
-              )}
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

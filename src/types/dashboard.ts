@@ -53,6 +53,7 @@ export interface DashboardBooking {
   scheduledStart: string;
   scheduledEnd?: string | null;
   estimatedCost: number | null;
+  finalCost?: number | null;
   status: "requested" | "confirmed" | "in_progress" | "completed" | "cancelled";
   createdAt: string;
 }
@@ -144,6 +145,33 @@ export interface DashboardAnalytics {
   completionTasks: DashboardCompletionTask[];
 }
 
+export type CredentialLifecycleStatus =
+  | "active"
+  | "demo"
+  | "expired"
+  | "suspended"
+  | "revoked"
+  | "tampered"
+  | "unverified"
+  | "private"
+  | "missing";
+
+export interface DashboardCredentialInfo {
+  registryId: string;
+  status: CredentialLifecycleStatus;
+  isValid: boolean;
+  isDemo: boolean;
+  algorithm: "HMAC-SHA256" | "Ed25519" | "NONE";
+  keyVersion: string;
+  activeKeyVersion: string;
+  needsRotation: boolean;
+  issuedAt: string | null;
+  expiresAt: string | null;
+  canonicalHash: string | null;
+  statusReason: string | null;
+  verificationUrl: string;
+}
+
 export interface WorkerDashboardData {
   profile: DashboardWorkerProfile;
   skills: DashboardSkill[];
@@ -152,4 +180,5 @@ export interface WorkerDashboardData {
   workRecords: DashboardWorkRecord[];
   reviews: DashboardReview[];
   analytics: DashboardAnalytics;
+  credential?: DashboardCredentialInfo;
 }

@@ -57,7 +57,7 @@ function getMockWorkerProfiles(filters: WorkerFilterParams): WorkerProfile[] {
         state: wp.state,
         district: wp.district,
         pincode: wp.pincode,
-        service_radius_km: 25,
+        service_radius_km: wp.service_radius_km ?? 25,
         languages: wp.languages,
         kaamscore: wp.kaamscore,
         kaamscore_level: wp.kaamscore_level,
@@ -79,7 +79,7 @@ function getMockWorkerProfiles(filters: WorkerFilterParams): WorkerProfile[] {
         created_at: wp.created_at,
         updated_at: wp.updated_at,
         subTrades: wp.skills,
-        photoUrl: null,
+        photoUrl: wp.avatar_url ?? null,
         isDemoRecord: false,
       }))
     : [];
