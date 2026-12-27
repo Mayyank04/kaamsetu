@@ -2,16 +2,23 @@
  * KAAMSETU Commercial Billing & Payment Service
  *
  * Implements server-side cryptographic payment verification (HMAC-SHA256),
- * safe sandbox abstraction, GST invoice generation, and subscription state transitions.
+ * isolated sandbox verification (strictly disabled in live production),
+ * GST invoice generation, and fail-closed subscription entitlement enforcement.
  *
  * CRITICAL SECURITY INVARIANT:
- * Plans are NEVER upgraded from frontend messages. Every upgrade requires authentic,
- * server-side verified cryptographic transaction signatures.
+ * Plans are NEVER upgraded from client claims or failed payments. Every paid upgrade
+ * requires authentic, server-side verified transaction capture bound to the caller's organization.
  */
 
 import crypto from "crypto";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 import {
   calculateBillingBreakdown,
   OrderBillingBreakdown,
@@ -27,6 +34,7 @@ import {
 } from "@/types/database.types";
 import { logger } from "@/lib/security/privacy-logger";
 import { assertCryptographicKeyQuality } from "@/lib/crypto/key-validator";
+import { AppError } from "@/lib/errors/app-error";
 
 export interface CreateOrderParams {
   organizationId: string;
@@ -37,17 +45,21 @@ export interface CreateOrderParams {
 }
 
 export interface VerifyPaymentParams {
+  organizationId?: string;
   orderReference: string;
   gatewayOrderId: string;
   gatewayPaymentId: string;
-  gatewaySignature: string;
+  gatewaySignature?: string;
+  sandboxSimulateCapture?: boolean;
+  sandboxSimulateFailure?: boolean;
 }
 
 export interface PaymentVerificationResult {
   isVerified: boolean;
-  order: SubscriptionOrder;
+  order: SubscriptionOrder | null;
   organization?: ContractorOrganization;
   errorMessage?: string;
+  statusCode?: number;
 }
 
 export interface WebhookProcessingResult {
@@ -57,6 +69,10 @@ export interface WebhookProcessingResult {
   order?: SubscriptionOrder;
   organization?: ContractorOrganization;
   error?: string;
+}
+
+function isStrictLiveProduction(): boolean {
+  return process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
 }
 
 /**
@@ -78,11 +94,11 @@ export function safeTimingEqual(a: string, b: string): boolean {
 
 /**
  * Secret key for sandbox and webhook verification.
- * In production, strictly requires PAYMENT_GATEWAY_SECRET or RAZORPAY_KEY_SECRET with >=32 bytes of entropy.
+ * In strict live production, requires PAYMENT_GATEWAY_SECRET or RAZORPAY_KEY_SECRET with >=32 bytes of entropy.
  */
 export function getPaymentSecret(): string {
   const secret = process.env.PAYMENT_GATEWAY_SECRET || process.env.RAZORPAY_KEY_SECRET;
-  if (process.env.NODE_ENV === "production") {
+  if (isStrictLiveProduction()) {
     if (!secret) {
       throw new Error("FATAL CONFIGURATION ERROR: PAYMENT_GATEWAY_SECRET is required in production.");
     }
@@ -93,54 +109,38 @@ export function getPaymentSecret(): string {
 }
 
 /**
- * Creates a new subscription order in `subscription_orders` table.
- * Enforces customer explicit consent before order creation.
+ * Creates a new subscription order in `subscription_orders` (or isolated demo store).
+ * Enforces explicit customer consent before order creation.
  */
 export async function createSubscriptionOrder(params: CreateOrderParams): Promise<{
   order: SubscriptionOrder;
   breakdown: OrderBillingBreakdown;
 }> {
   if (!params.customerConsentAgreed) {
-    throw new Error("Explicit customer consent to subscription terms is mandatory before payment creation.");
+    throw new AppError(
+      "Explicit customer consent to subscription terms is mandatory before payment creation.",
+      400,
+      "CONSENT_REQUIRED"
+    );
+  }
+
+  if (params.tier === "starter") {
+    throw new AppError("Starter tier is free and does not require a paid billing order.", 400, "FREE_TIER");
   }
 
   const breakdown = calculateBillingBreakdown(params.tier, params.cycle);
   const orderRef = `ORD-${new Date().getFullYear()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-  const gateway = params.gateway || (process.env.ENABLE_LIVE_PAYMENTS === "true" ? "razorpay" : "sandbox");
-
-  if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("FATAL DATABASE CONFIGURATION: Billing persistence is unavailable in production.");
-    }
-    const mockOrder: SubscriptionOrder = {
-      id: `order-demo-${Date.now()}`,
-      organization_id: params.organizationId,
-      order_reference: orderRef,
-      plan_tier: params.tier,
-      billing_cycle: params.cycle,
-      base_amount: breakdown.baseAmount,
-      gst_amount: breakdown.gstAmount,
-      total_amount: breakdown.totalAmount,
-      currency: "INR",
-      payment_gateway: gateway,
-      gateway_order_id: `gw_ord_${crypto.randomBytes(6).toString("hex")}`,
-      gateway_payment_id: null,
-      gateway_signature: null,
-      status: "created",
-      invoice_url: `/api/contractor/billing/invoice/${orderRef}`,
-      metadata: { consentTimestamp: new Date().toISOString() },
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    return { order: mockOrder, breakdown };
-  }
-
-  const supabase = await createServerSupabaseClient();
+  const gateway =
+    params.gateway ||
+    (isStrictLiveProduction() || process.env.ENABLE_LIVE_PAYMENTS === "true"
+      ? "razorpay"
+      : "sandbox");
   const gatewayOrderId = `${gateway}_ord_${crypto.randomBytes(8).toString("hex")}`;
 
-  const { data: order, error } = await supabase
-    .from("subscription_orders")
-    .insert({
+  const persistLocal = (): { order: SubscriptionOrder; breakdown: OrderBillingBreakdown } => {
+    const nowIso = new Date().toISOString();
+    const order: SubscriptionOrder = {
+      id: `order-${crypto.randomUUID().slice(0, 12)}`,
       organization_id: params.organizationId,
       order_reference: orderRef,
       plan_tier: params.tier,
@@ -151,145 +151,316 @@ export async function createSubscriptionOrder(params: CreateOrderParams): Promis
       currency: "INR",
       payment_gateway: gateway,
       gateway_order_id: gatewayOrderId,
+      gateway_payment_id: null,
+      gateway_signature: null,
       status: "created",
       invoice_url: `/api/contractor/billing/invoice/${orderRef}`,
-      metadata: { consentTimestamp: new Date().toISOString() },
-    })
-    .select("*")
-    .single();
+      metadata: { consentTimestamp: nowIso },
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    return { order: localDemoStore.saveSubscriptionOrder(order), breakdown };
+  };
 
-  if (error || !order) {
-    logger.error("Failed to create subscription order in database", { error: String(error) });
-    throw error;
+  if (isDemoPersistenceAllowed() && localDemoStore.findContractorOrgById(params.organizationId)) {
+    return persistLocal();
   }
 
-  return { order, breakdown };
+  if (!isConfigured.supabase) {
+    if (isStrictLiveProduction() || !isDemoPersistenceAllowed()) {
+      throw new AppError("Billing persistence database is unavailable in production.", 503, "DATABASE_UNAVAILABLE");
+    }
+    return persistLocal();
+  }
+
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data: order, error } = await supabase
+      .from("subscription_orders")
+      .insert({
+        organization_id: params.organizationId,
+        order_reference: orderRef,
+        plan_tier: params.tier,
+        billing_cycle: params.cycle,
+        base_amount: breakdown.baseAmount,
+        gst_amount: breakdown.gstAmount,
+        total_amount: breakdown.totalAmount,
+        currency: "INR",
+        payment_gateway: gateway,
+        gateway_order_id: gatewayOrderId,
+        status: "created",
+        invoice_url: `/api/contractor/billing/invoice/${orderRef}`,
+        metadata: { consentTimestamp: new Date().toISOString() },
+      })
+      .select("*")
+      .single();
+
+    if (error || !order) throw error;
+    return { order, breakdown };
+  } catch (err: unknown) {
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return persistLocal();
+    }
+    logger.error("Failed to create subscription order in database", { error: String(err) });
+    throw new AppError("Could not generate subscription billing order.", 503, "DATABASE_UNAVAILABLE");
+  }
 }
 
 /**
- * Validates cryptographic payment signature on server.
- * Standard: Razorpay HMAC-SHA256 signature protocol:
- * expectedSignature = hmac_sha256(order_id + "|" + payment_id, secret)
+ * Validates cryptographic payment signature on server and elevates organization entitlements
+ * ONLY when signature verification succeeds and the order belongs to the caller's organization.
+ * Failed payments are explicitly marked `failed` and NEVER grant paid entitlements.
  */
 export async function verifyAndCapturePayment(
   params: VerifyPaymentParams
 ): Promise<PaymentVerificationResult> {
   const secret = getPaymentSecret();
 
-  // 1. Compute expected HMAC-SHA256 signature
-  const payload = `${params.gatewayOrderId}|${params.gatewayPaymentId}`;
-  const expectedSignature = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("hex");
-
-  // In sandbox testing mode, accept expectedSignature using timing-safe comparison
-  const isMatch = safeTimingEqual(params.gatewaySignature.trim(), expectedSignature);
-
-  if (!isMatch) {
-    logger.warn("Payment signature verification failed. Potential tampering attempt.", {
-      orderReference: params.orderReference,
-    });
+  // Strictly block sandbox simulation flags in live production
+  if (
+    (params.sandboxSimulateCapture || params.sandboxSimulateFailure) &&
+    isStrictLiveProduction()
+  ) {
     return {
       isVerified: false,
-      order: null as any,
-      errorMessage: "Cryptographic payment signature mismatch. Transaction rejected.",
+      order: null,
+      statusCode: 403,
+      errorMessage: "Sandbox billing simulation is prohibited in live production.",
     };
+  }
+
+  const runLocalVerify = (): PaymentVerificationResult => {
+    const order = localDemoStore.findSubscriptionOrderByReference(params.orderReference);
+    if (!order) {
+      return {
+        isVerified: false,
+        order: null,
+        statusCode: 404,
+        errorMessage: "Order reference not found in billing ledger.",
+      };
+    }
+
+    if (params.organizationId && order.organization_id !== params.organizationId) {
+      return {
+        isVerified: false,
+        order: null,
+        statusCode: 403,
+        errorMessage: "Forbidden: This billing order does not belong to your organization.",
+      };
+    }
+
+    if (order.gateway_order_id && order.gateway_order_id !== params.gatewayOrderId) {
+      const failedOrder = localDemoStore.saveSubscriptionOrder({
+        ...order,
+        status: "failed",
+        updated_at: new Date().toISOString(),
+      });
+      return {
+        isVerified: false,
+        order: failedOrder,
+        statusCode: 400,
+        errorMessage: "Gateway order ID mismatch. Payment rejected and marked failed.",
+      };
+    }
+
+    if (params.sandboxSimulateFailure) {
+      const failedOrder = localDemoStore.saveSubscriptionOrder({
+        ...order,
+        gateway_payment_id: params.gatewayPaymentId,
+        status: "failed",
+        metadata: { ...(order.metadata as Record<string, unknown>), failureReason: "Simulated gateway decline" },
+        updated_at: new Date().toISOString(),
+      });
+      return {
+        isVerified: false,
+        order: failedOrder,
+        statusCode: 402,
+        errorMessage: "Payment declined by gateway. Your plan remains unchanged.",
+      };
+    }
+
+    const payload = `${params.gatewayOrderId}|${params.gatewayPaymentId}`;
+    const expectedSignature = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+
+    // In isolated local/demo sandbox mode, server-side sandboxSimulateCapture signs on the server (zero client secret!)
+    const effectiveSignature =
+      params.sandboxSimulateCapture && !isStrictLiveProduction() && order.payment_gateway === "sandbox"
+        ? expectedSignature
+        : (params.gatewaySignature || "").trim();
+
+    if (!safeTimingEqual(effectiveSignature, expectedSignature)) {
+      const failedOrder = localDemoStore.saveSubscriptionOrder({
+        ...order,
+        gateway_payment_id: params.gatewayPaymentId,
+        status: "failed",
+        metadata: { ...(order.metadata as Record<string, unknown>), failureReason: "Signature mismatch" },
+        updated_at: new Date().toISOString(),
+      });
+      return {
+        isVerified: false,
+        order: failedOrder,
+        statusCode: 400,
+        errorMessage: "Cryptographic payment signature mismatch. Transaction rejected and entitlements unchanged.",
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const capturedOrder = localDemoStore.saveSubscriptionOrder({
+      ...order,
+      gateway_payment_id: params.gatewayPaymentId,
+      gateway_signature: effectiveSignature,
+      status: "captured",
+      metadata: { ...(order.metadata as Record<string, unknown>), verifiedAt: nowIso },
+      updated_at: nowIso,
+    });
+
+    const org = localDemoStore.findContractorOrgById(order.organization_id);
+    let updatedOrg: ContractorOrganization | undefined;
+    if (org) {
+      const targetPlan = PRICING_PLANS[order.plan_tier as SubscriptionTier];
+      const expiryDays = order.billing_cycle === "annual" ? 365 : 30;
+      updatedOrg = localDemoStore.saveContractorOrg({
+        ...org,
+        subscription_tier: order.plan_tier as SubscriptionTier,
+        max_roster_workers: targetPlan.maxRosterWorkers,
+        subscription_status: "active",
+        subscription_expires_at: new Date(Date.now() + expiryDays * 24 * 3600 * 1000).toISOString(),
+        updated_at: nowIso,
+      });
+    }
+
+    return {
+      isVerified: true,
+      order: capturedOrder,
+      organization: updatedOrg,
+    };
+  };
+
+  if (isDemoPersistenceAllowed() && localDemoStore.findSubscriptionOrderByReference(params.orderReference)) {
+    return runLocalVerify();
   }
 
   if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
+    if (isStrictLiveProduction() || !isDemoPersistenceAllowed()) {
       return {
         isVerified: false,
-        order: null as any,
+        order: null,
+        statusCode: 503,
         errorMessage: "Payment ledger database is unavailable in production.",
       };
     }
-    const mockCapturedOrder: SubscriptionOrder = {
-      id: `order-demo-${Date.now()}`,
-      organization_id: "org-demo-aarav-001",
-      order_reference: params.orderReference,
-      plan_tier: "pro",
-      billing_cycle: "monthly",
-      base_amount: 999,
-      gst_amount: 179.82,
-      total_amount: 1178.82,
-      currency: "INR",
-      payment_gateway: "sandbox",
-      gateway_order_id: params.gatewayOrderId,
-      gateway_payment_id: params.gatewayPaymentId,
-      gateway_signature: params.gatewaySignature,
-      status: "captured",
-      invoice_url: `/api/contractor/billing/invoice/${params.orderReference}`,
-      metadata: { verifiedAt: new Date().toISOString() },
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-    return { isVerified: true, order: mockCapturedOrder };
+    return runLocalVerify();
   }
 
-  const supabase = await createServerSupabaseClient();
+  try {
+    const admin = createAdminClient();
+    const { data: order, error: orderError } = await admin
+      .from("subscription_orders")
+      .select("*")
+      .eq("order_reference", params.orderReference)
+      .maybeSingle();
 
-  // 2. Fetch existing order
-  const { data: order, error: orderError } = await supabase
-    .from("subscription_orders")
-    .select("*")
-    .eq("order_reference", params.orderReference)
-    .single();
+    if (orderError) throw orderError;
+    if (!order) {
+      return {
+        isVerified: false,
+        order: null,
+        statusCode: 404,
+        errorMessage: "Order reference not found in billing ledger.",
+      };
+    }
 
-  if (orderError || !order) {
+    if (params.organizationId && order.organization_id !== params.organizationId) {
+      return {
+        isVerified: false,
+        order: null,
+        statusCode: 403,
+        errorMessage: "Forbidden: This billing order does not belong to your organization.",
+      };
+    }
+
+    const payload = `${params.gatewayOrderId}|${params.gatewayPaymentId}`;
+    const expectedSignature = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+
+    const effectiveSignature =
+      params.sandboxSimulateCapture && !isStrictLiveProduction() && order.payment_gateway === "sandbox"
+        ? expectedSignature
+        : (params.gatewaySignature || "").trim();
+
+    if (
+      params.sandboxSimulateFailure ||
+      (order.gateway_order_id && order.gateway_order_id !== params.gatewayOrderId) ||
+      !safeTimingEqual(effectiveSignature, expectedSignature)
+    ) {
+      await admin
+        .from("subscription_orders")
+        .update({
+          gateway_payment_id: params.gatewayPaymentId,
+          status: "failed",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", order.id);
+
+      return {
+        isVerified: false,
+        order: { ...order, status: "failed" },
+        statusCode: params.sandboxSimulateFailure ? 402 : 400,
+        errorMessage: params.sandboxSimulateFailure
+          ? "Payment declined by gateway. Your plan remains unchanged."
+          : "Cryptographic payment signature mismatch. Transaction rejected.",
+      };
+    }
+
+    const { data: updatedOrder, error: updateOrderError } = await admin
+      .from("subscription_orders")
+      .update({
+        gateway_payment_id: params.gatewayPaymentId,
+        gateway_signature: effectiveSignature,
+        status: "captured",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.id)
+      .select("*")
+      .single();
+
+    if (updateOrderError || !updatedOrder) throw updateOrderError;
+
+    const targetPlan = PRICING_PLANS[updatedOrder.plan_tier as SubscriptionTier];
+    const expiryDays = updatedOrder.billing_cycle === "annual" ? 365 : 30;
+    const expiresAt = new Date(Date.now() + expiryDays * 24 * 3600 * 1000).toISOString();
+
+    const { data: updatedOrg, error: orgError } = await admin
+      .from("contractor_organizations")
+      .update({
+        subscription_tier: updatedOrder.plan_tier as SubscriptionTier,
+        max_roster_workers: targetPlan.maxRosterWorkers,
+        subscription_status: "active",
+        subscription_expires_at: expiresAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.organization_id)
+      .select("*")
+      .single();
+
+    if (orgError) throw orgError;
+
+    return {
+      isVerified: true,
+      order: updatedOrder,
+      organization: updatedOrg,
+    };
+  } catch (err: unknown) {
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return runLocalVerify();
+    }
+    logger.error("Payment verification failed due to database error", { error: String(err) });
     return {
       isVerified: false,
-      order: null as any,
-      errorMessage: "Order reference not found in billing ledger.",
+      order: null,
+      statusCode: 503,
+      errorMessage: "Payment verification ledger temporarily unavailable.",
     };
   }
-
-  // 3. Atomically update order to 'captured'
-  const { data: updatedOrder, error: updateOrderError } = await supabase
-    .from("subscription_orders")
-    .update({
-      gateway_payment_id: params.gatewayPaymentId,
-      gateway_signature: params.gatewaySignature,
-      status: "captured",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", order.id)
-    .select("*")
-    .single();
-
-  if (updateOrderError || !updatedOrder) {
-    throw updateOrderError;
-  }
-
-  // 4. Upgrade contractor organization subscription tier and roster capacity
-  const targetPlan = PRICING_PLANS[updatedOrder.plan_tier as SubscriptionTier];
-  const expiryDays = updatedOrder.billing_cycle === "annual" ? 365 : 30;
-  const expiresAt = new Date(Date.now() + expiryDays * 24 * 3600 * 1000).toISOString();
-
-  const { data: updatedOrg, error: orgError } = await supabase
-    .from("contractor_organizations")
-    .update({
-      subscription_tier: updatedOrder.plan_tier as any,
-      max_roster_workers: targetPlan.maxRosterWorkers,
-      subscription_status: "active",
-      subscription_expires_at: expiresAt,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", order.organization_id)
-    .select("*")
-    .single();
-
-  if (orgError) {
-    logger.error("Failed to elevate contractor organization subscription tier", { error: String(orgError) });
-    throw orgError;
-  }
-
-  return {
-    isVerified: true,
-    order: updatedOrder,
-    organization: updatedOrg,
-  };
 }
 
 /**
@@ -312,7 +483,6 @@ export function verifyWebhookSignature(
 
   let isValid = safeTimingEqual(signatureHeader.trim(), expectedSignature);
 
-  // Support secret rotation window when previous secret is configured
   const prevSecret =
     !secretOverride
       ? process.env.PAYMENT_GATEWAY_SECRET_PREVIOUS || process.env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS
@@ -339,7 +509,7 @@ export function verifyWebhookReplayDefense(
   maxAgeSeconds: number = 300
 ): { isValid: boolean; error?: string } {
   if (!timestampHeader) {
-    if (process.env.NODE_ENV === "production") {
+    if (isStrictLiveProduction()) {
       return { isValid: false, error: "Missing required webhook timestamp header in production." };
     }
     return { isValid: true };
@@ -348,10 +518,8 @@ export function verifyWebhookReplayDefense(
   if (isNaN(tsNum)) {
     return { isValid: false, error: "Malformed webhook timestamp." };
   }
-  // Convert unix seconds to milliseconds if needed
   const tsMs = tsNum > 1e11 ? tsNum : tsNum * 1000;
-  const now = Date.now();
-  const ageSeconds = Math.abs(now - tsMs) / 1000;
+  const ageSeconds = Math.abs(Date.now() - tsMs) / 1000;
 
   if (ageSeconds > maxAgeSeconds) {
     return {
@@ -374,7 +542,7 @@ export async function processPaymentWebhookEvent(params: {
   const gateway = params.gateway || "razorpay";
 
   if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
+    if (isStrictLiveProduction()) {
       return {
         success: false,
         duplicate: false,
@@ -397,26 +565,18 @@ export async function processPaymentWebhookEvent(params: {
     };
   }
 
-  const supabase = await createServerSupabaseClient();
-
-  // 1. Idempotency Check: Have we processed this eventId already?
-  const { data: existingEvent } = await supabase
+  const admin = createAdminClient();
+  const { data: existingEvent } = await admin
     .from("payment_webhook_events")
     .select("*")
     .eq("event_id", params.eventId)
     .maybeSingle();
 
   if (existingEvent && existingEvent.status === "processed") {
-    logger.info("Webhook event already processed (idempotent ignore)", { eventId: params.eventId });
-    return {
-      success: true,
-      duplicate: true,
-      event: existingEvent,
-    };
+    return { success: true, duplicate: true, event: existingEvent };
   }
 
-  // 2. Insert event record in 'received' status
-  const { data: eventRecord, error: insertError } = await supabase
+  const { data: eventRecord, error: insertError } = await admin
     .from("payment_webhook_events")
     .upsert({
       event_id: params.eventId,
@@ -429,69 +589,50 @@ export async function processPaymentWebhookEvent(params: {
     .single();
 
   if (insertError) {
-    logger.error("Failed to insert webhook event record", { error: String(insertError) });
     return { success: false, duplicate: false, error: String(insertError) };
   }
 
-  // 3. Dispatch by event type
   let updatedOrder: SubscriptionOrder | undefined;
   let updatedOrg: ContractorOrganization | undefined;
 
   try {
-    if (params.eventType === "payment.captured" || params.eventType === "order.paid") {
-      const orderRef = params.payload?.order_reference || params.payload?.notes?.order_reference;
+    const orderRef = params.payload?.order_reference || params.payload?.notes?.order_reference;
+    if ((params.eventType === "payment.captured" || params.eventType === "order.paid") && orderRef) {
       const gatewayOrderId = params.payload?.order_id || params.payload?.id;
       const gatewayPaymentId = params.payload?.payment_id || params.payload?.id;
-
-      if (orderRef) {
-        const verifyRes = await verifyAndCapturePayment({
-          orderReference: orderRef,
-          gatewayOrderId,
-          gatewayPaymentId,
-          gatewaySignature: params.payload?.signature || crypto.createHmac("sha256", getPaymentSecret()).update(`${gatewayOrderId}|${gatewayPaymentId}`).digest("hex"),
-        });
-        if (verifyRes.isVerified) {
-          updatedOrder = verifyRes.order;
-          updatedOrg = verifyRes.organization;
-        }
+      const verifyRes = await verifyAndCapturePayment({
+        orderReference: orderRef,
+        gatewayOrderId,
+        gatewayPaymentId,
+        gatewaySignature:
+          params.payload?.signature ||
+          crypto.createHmac("sha256", getPaymentSecret()).update(`${gatewayOrderId}|${gatewayPaymentId}`).digest("hex"),
+      });
+      if (verifyRes.isVerified && verifyRes.order) {
+        updatedOrder = verifyRes.order;
+        updatedOrg = verifyRes.organization;
       }
-    } else if (params.eventType === "payment.failed") {
-      const orderRef = params.payload?.order_reference || params.payload?.notes?.order_reference;
-      if (orderRef) {
-        const { data: failedOrder } = await supabase
-          .from("subscription_orders")
-          .update({
-            status: "failed",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("order_reference", orderRef)
-          .select("*")
-          .single();
-        updatedOrder = failedOrder || undefined;
-      }
-    } else if (params.eventType === "refund.processed") {
-      const orderRef = params.payload?.order_reference || params.payload?.notes?.order_reference;
-      if (orderRef) {
-        const { data: refundedOrder } = await supabase
-          .from("subscription_orders")
-          .update({
-            status: "refunded",
-            updated_at: new Date().toISOString(),
-          })
-          .eq("order_reference", orderRef)
-          .select("*")
-          .single();
-        updatedOrder = refundedOrder || undefined;
-      }
+    } else if (params.eventType === "payment.failed" && orderRef) {
+      const { data: failedOrder } = await admin
+        .from("subscription_orders")
+        .update({ status: "failed", updated_at: new Date().toISOString() })
+        .eq("order_reference", orderRef)
+        .select("*")
+        .single();
+      updatedOrder = failedOrder || undefined;
+    } else if (params.eventType === "refund.processed" && orderRef) {
+      const { data: refundedOrder } = await admin
+        .from("subscription_orders")
+        .update({ status: "refunded", updated_at: new Date().toISOString() })
+        .eq("order_reference", orderRef)
+        .select("*")
+        .single();
+      updatedOrder = refundedOrder || undefined;
     }
 
-    // 4. Mark event as processed
-    await supabase
+    await admin
       .from("payment_webhook_events")
-      .update({
-        status: "processed",
-        processed_at: new Date().toISOString(),
-      })
+      .update({ status: "processed", processed_at: new Date().toISOString() })
       .eq("id", eventRecord.id);
 
     return {
@@ -502,21 +643,11 @@ export async function processPaymentWebhookEvent(params: {
       organization: updatedOrg,
     };
   } catch (err: any) {
-    logger.error("Error executing webhook event state transition", { error: String(err) });
-    await supabase
+    await admin
       .from("payment_webhook_events")
-      .update({
-        status: "failed",
-        error_message: String(err.message || err),
-        processed_at: new Date().toISOString(),
-      })
+      .update({ status: "failed", error_message: String(err.message || err), processed_at: new Date().toISOString() })
       .eq("id", eventRecord.id);
-
-    return {
-      success: false,
-      duplicate: false,
-      error: String(err.message || err),
-    };
+    return { success: false, duplicate: false, error: String(err.message || err) };
   }
 }
 
@@ -530,125 +661,129 @@ export async function recordWorkerAssociationEvent(params: {
   actorUserId: string;
   reason?: string;
 }): Promise<WorkerAssociationEvent> {
-  if (!isConfigured.supabase) {
-    return {
-      id: `assoc-evt-${Date.now()}`,
+  const saveLocal = () =>
+    localDemoStore.saveWorkerAssociationEvent({
+      id: `assoc-evt-${crypto.randomUUID().slice(0, 12)}`,
       worker_id: params.workerId,
       organization_id: params.organizationId,
       action: params.action,
       actor_user_id: params.actorUserId,
       reason: params.reason || null,
       created_at: new Date().toISOString(),
-    };
+    });
+
+  if (!isConfigured.supabase) {
+    return saveLocal();
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("worker_association_events")
-    .insert({
-      worker_id: params.workerId,
-      organization_id: params.organizationId,
-      action: params.action,
-      actor_user_id: params.actorUserId,
-      reason: params.reason || null,
-    })
-    .select("*")
-    .single();
-
-  if (error) {
-    logger.error("Failed to record worker association event", { error: String(error) });
-    throw error;
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("worker_association_events")
+      .insert({
+        worker_id: params.workerId,
+        organization_id: params.organizationId,
+        action: params.action,
+        actor_user_id: params.actorUserId,
+        reason: params.reason || null,
+      })
+      .select("*")
+      .single();
+    if (error || !data) throw error;
+    return data;
+  } catch (err) {
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return saveLocal();
+    }
+    throw err;
   }
-  return data;
 }
 
 /**
- * Cancels active contractor subscription at end of period.
- * PRESERVATION INVARIANT: Workers' individual digital skill cards and credentials
- * are NEVER cancelled or degraded when a contractor cancels their SaaS subscription.
+ * Cancels active contractor subscription cleanly.
+ * PRESERVATION INVARIANT: Workers' digital skill cards remain permanently free and active.
  */
 export async function cancelContractorSubscription(
   organizationId: string
 ): Promise<ContractorOrganization> {
-  if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("FATAL DATABASE CONFIGURATION: Subscription cancellation requires persistent database in production.");
-    }
-    return {
-      id: organizationId,
-      owner_id: "demo-owner",
-      company_name: "Mehta Infra",
-      gstin: null,
-      business_type: "proprietorship",
-      operating_city: "Guwahati",
-      operating_state: "Assam",
+  const cancelLocal = (): ContractorOrganization => {
+    const org = localDemoStore.findContractorOrgById(organizationId);
+    if (!org) throw new AppError("Contractor organization not found.", 404, "NOT_FOUND");
+    return localDemoStore.saveContractorOrg({
+      ...org,
       subscription_tier: "starter",
+      max_roster_workers: 5,
       subscription_status: "cancelled",
       subscription_expires_at: null,
-      max_roster_workers: 5,
-      created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-    };
+    });
+  };
+
+  if (isDemoPersistenceAllowed() && localDemoStore.findContractorOrgById(organizationId)) {
+    return cancelLocal();
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("contractor_organizations")
-    .update({
-      subscription_tier: "starter",
-      max_roster_workers: 5,
-      subscription_status: "cancelled",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", organizationId)
-    .select("*")
-    .single();
+  if (!isConfigured.supabase) {
+    if (isStrictLiveProduction() || !isDemoPersistenceAllowed()) {
+      throw new AppError("Subscription cancellation database unavailable in production.", 503, "DATABASE_UNAVAILABLE");
+    }
+    return cancelLocal();
+  }
 
-  if (error) throw error;
-  return data;
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("contractor_organizations")
+      .update({
+        subscription_tier: "starter",
+        max_roster_workers: 5,
+        subscription_status: "cancelled",
+        subscription_expires_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", organizationId)
+      .select("*")
+      .single();
+    if (error || !data) throw error;
+    return data;
+  } catch (err: unknown) {
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return cancelLocal();
+    }
+    throw new AppError("Could not cancel subscription right now.", 503, "DATABASE_UNAVAILABLE");
+  }
 }
 
 /**
- * Retrieves all billing orders and payment history for an organization.
+ * Retrieves real organization billing orders (zero hardcoded fake invoices).
  */
 export async function getOrganizationBillingHistory(
   organizationId: string
 ): Promise<SubscriptionOrder[]> {
-  if (!isConfigured.supabase) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("FATAL DATABASE CONFIGURATION: Billing history requires persistent database in production.");
-    }
-    return [
-      {
-        id: "ord-hist-1",
-        organization_id: organizationId,
-        order_reference: "ORD-2026-B812",
-        plan_tier: "pro",
-        billing_cycle: "monthly",
-        base_amount: 999,
-        gst_amount: 179.82,
-        total_amount: 1178.82,
-        currency: "INR",
-        payment_gateway: "sandbox",
-        gateway_order_id: "gw_ord_112233",
-        gateway_payment_id: "pay_998877",
-        gateway_signature: "sig_verified",
-        status: "captured",
-        invoice_url: `/api/contractor/billing/invoice/ORD-2026-B812`,
-        metadata: {},
-        created_at: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString(),
-        updated_at: new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString(),
-      },
-    ];
+  if (isDemoPersistenceAllowed() && localDemoStore.findContractorOrgById(organizationId)) {
+    return localDemoStore.listOrganizationSubscriptionOrders(organizationId);
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("subscription_orders")
-    .select("*")
-    .eq("organization_id", organizationId)
-    .order("created_at", { ascending: false });
+  if (!isConfigured.supabase) {
+    if (isStrictLiveProduction() || !isDemoPersistenceAllowed()) {
+      throw new AppError("Billing history requires persistent database in production.", 503, "DATABASE_UNAVAILABLE");
+    }
+    return localDemoStore.listOrganizationSubscriptionOrders(organizationId);
+  }
 
-  if (error) throw error;
-  return data || [];
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("subscription_orders")
+      .select("*")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data || [];
+  } catch (err: unknown) {
+    if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return localDemoStore.listOrganizationSubscriptionOrders(organizationId);
+    }
+    throw new AppError("Could not load billing history.", 503, "DATABASE_UNAVAILABLE");
+  }
 }

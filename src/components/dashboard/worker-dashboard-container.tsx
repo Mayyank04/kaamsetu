@@ -151,6 +151,8 @@ export function WorkerDashboardContainer({
   const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = React.useState(false);
   const [isPublishing, setIsPublishing] = React.useState(false);
   const [pendingInvitations, setPendingInvitations] = React.useState<any[]>([]);
+  const [openOpportunities, setOpenOpportunities] = React.useState<any[]>([]);
+  const [applyingOppId, setApplyingOppId] = React.useState<string | null>(null);
 
   const updateDataWithAnalytics = (
     updater: (prev: WorkerDashboardData) => WorkerDashboardData
@@ -206,7 +208,47 @@ export function WorkerDashboardContainer({
         if (Array.isArray(res.data)) setPendingInvitations(res.data);
       })
       .catch(() => {});
+
+    fetch("/api/worker/opportunities")
+      .then((res) => res.json())
+      .then((res) => {
+        if (Array.isArray(res.data?.opportunities)) {
+          setOpenOpportunities(res.data.opportunities);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleApplyOpportunity = async (opportunityId: string, matchScore?: number) => {
+    setApplyingOppId(opportunityId);
+    try {
+      const res = await fetch("/api/worker/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          opportunityId,
+          matchScore: matchScore ?? 80,
+          workerConsentGiven: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || "Could not submit application");
+      }
+      toast.success(json.meta?.message || "Application submitted with your consent");
+      setOpenOpportunities((prev) =>
+        prev.map((opp) =>
+          opp.id === opportunityId
+            ? { ...opp, hasApplied: true, applicationStatus: "applied" }
+            : opp
+        )
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to apply");
+    } finally {
+      setApplyingOppId(null);
+    }
+  };
 
   const handleRespondInvitation = async (
     invitationId: string,
@@ -1228,6 +1270,81 @@ export function WorkerDashboardContainer({
                 </div>
               </div>
             )}
+
+            {/* Open Contractor Trade Opportunities */}
+            <div className="bg-card border border-border rounded-md p-6 space-y-4 shadow-sovereign-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider pb-3">
+                <div>
+                  <h2 className="font-bold text-brand-ink text-base">
+                    Open Trade Opportunities ({openOpportunities.length})
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Apply directly to contractor openings. Your profile details are shared only when you apply.
+                  </p>
+                </div>
+                <Badge variant="verified" className="text-[11px] font-mono">
+                  ₹0.00 COMMISSION
+                </Badge>
+              </div>
+
+              {openOpportunities.length > 0 ? (
+                <div className="space-y-3">
+                  {openOpportunities.map((opp) => (
+                    <div
+                      key={opp.id}
+                      className="bg-surface-elevated border border-border p-4 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-brand-ink text-sm">{opp.title}</span>
+                          <Badge variant="outline" className="text-[11px]">
+                            {opp.trade_category}
+                          </Badge>
+                          {typeof opp.matchScore === "number" && (
+                            <Badge variant="sand" className="text-[11px] tabular-nums">
+                              {Math.round(opp.matchScore)}% match
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {opp.organizationName || "Contracting Firm"} · {opp.location_district}
+                          {opp.expected_duration_days ? ` · ${opp.expected_duration_days} days` : ""}
+                        </div>
+                        {(opp.daily_wage_range_min || opp.daily_wage_range_max) && (
+                          <div className="text-xs font-medium text-foreground tabular-nums">
+                            Daily wage: ₹{opp.daily_wage_range_min || opp.daily_wage_range_max}
+                            {opp.daily_wage_range_max && opp.daily_wage_range_max !== opp.daily_wage_range_min
+                              ? ` to ₹${opp.daily_wage_range_max}`
+                              : ""}
+                            /day ({opp.payment_terms || "Direct wage settlement"})
+                          </div>
+                        )}
+                      </div>
+                      <div className="shrink-0">
+                        {opp.hasApplied ? (
+                          <Badge variant="verified" className="min-h-[36px] px-3 text-xs capitalize">
+                            Applied ({opp.applicationStatus || "applied"})
+                          </Badge>
+                        ) : (
+                          <Button
+                            size="sm"
+                            disabled={applyingOppId === opp.id}
+                            onClick={() => handleApplyOpportunity(opp.id, opp.matchScore)}
+                            className="min-h-[44px] text-xs"
+                          >
+                            {applyingOppId === opp.id ? "Applying..." : "Apply with Consent"}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground py-4">
+                  No open contractor trade opportunities match right now. Check back soon or keep your availability set to Available.
+                </p>
+              )}
+            </div>
           </div>
         )}
 

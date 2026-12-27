@@ -182,6 +182,16 @@ export async function getAuthenticatedSession(): Promise<{
           .maybeSingle();
         if (org) {
           contractorOrgId = org.id;
+        } else {
+          const { data: member } = await supabase
+            .from("contractor_team_members")
+            .select("organization_id")
+            .eq("user_id", authUser.id)
+            .eq("status", "active")
+            .maybeSingle();
+          if (member) {
+            contractorOrgId = member.organization_id;
+          }
         }
       } else if (verifiedRole === "institution") {
         const { data: inst } = await supabase
@@ -345,6 +355,16 @@ export async function getAuthenticatedSession(): Promise<{
                 .maybeSingle();
               if (org) {
                 contractorOrgId = org.id;
+              } else {
+                const { data: member } = await adminClient
+                  .from("contractor_team_members")
+                  .select("organization_id")
+                  .eq("user_id", verified.userId)
+                  .eq("status", "active")
+                  .maybeSingle();
+                if (member) {
+                  contractorOrgId = member.organization_id;
+                }
               }
             } else if (verifiedRole === "vendor") {
               const { data: v } = await adminClient
@@ -406,8 +426,8 @@ export async function getAuthenticatedSession(): Promise<{
             if (demoVendor) vendorId = demoVendor.id;
           }
           if (!contractorOrgId) {
-            const demoOrg = localDemoStore.findContractorOrgByOwnerId(verified.userId);
-            if (demoOrg) contractorOrgId = demoOrg.id;
+            const demoMembership = localDemoStore.resolveContractorMembership(verified.userId);
+            if (demoMembership) contractorOrgId = demoMembership.org.id;
           }
           if (!institutionId) {
             const demoInst = localDemoStore.findInstitutionByUserId(verified.userId);

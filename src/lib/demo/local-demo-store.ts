@@ -17,8 +17,13 @@ import {
   Booking,
   BookingStatus,
   ContractorOrganization,
+  ContractorProject,
+  ContractorWorkforce,
   Institution,
   Review,
+  SubscriptionOrder,
+  WorkerAssociationEvent,
+  WorkforceInvitation,
 } from "@/types/database.types";
 import { VendorProfile } from "@/types/vendor";
 import {
@@ -219,11 +224,76 @@ export interface DemoBookingDisputeRecord {
   updated_at: string;
 }
 
+export interface DemoContractorTeamMemberRecord {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  full_name: string;
+  phone: string;
+  member_role: "owner" | "manager" | "supervisor" | "viewer";
+  invited_by: string | null;
+  status: "active" | "revoked";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoProjectCrewAssignmentRecord {
+  id: string;
+  project_id: string;
+  organization_id: string;
+  workforce_id: string;
+  worker_profile_id: string;
+  assigned_by: string;
+  assigned_role: string;
+  start_date: string;
+  end_date: string | null;
+  status: "active" | "released";
+  created_at: string;
+}
+
+export interface DemoWorkforceOpportunityRecord {
+  id: string;
+  organization_id: string;
+  region_id: string;
+  title: string;
+  trade_category: string;
+  required_skills: string[];
+  location_district: string;
+  location_pincode: string | null;
+  expected_duration_days: number;
+  daily_wage_range_min: number | null;
+  daily_wage_range_max: number | null;
+  payment_terms: string;
+  status: "open" | "matching" | "filled" | "closed";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoOpportunityApplicationRecord {
+  id: string;
+  opportunity_id: string;
+  worker_profile_id: string;
+  match_score: number;
+  status: "applied" | "shortlisted" | "accepted" | "rejected";
+  worker_consent_given: boolean;
+  applied_at: string;
+  updated_at: string;
+}
+
 interface PersistedDemoData {
   accounts: Record<string, DemoAccountRecord>;
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
   vendorProfiles: Record<string, VendorProfile>;
   contractorOrgs: Record<string, ContractorOrganization>;
+  contractorTeamMembers: Record<string, DemoContractorTeamMemberRecord>;
+  contractorWorkforce: Record<string, ContractorWorkforce>;
+  workforceInvitations: Record<string, WorkforceInvitation>;
+  contractorProjects: Record<string, ContractorProject>;
+  projectCrewAssignments: Record<string, DemoProjectCrewAssignmentRecord>;
+  workforceOpportunities: Record<string, DemoWorkforceOpportunityRecord>;
+  opportunityApplications: Record<string, DemoOpportunityApplicationRecord>;
+  subscriptionOrders: Record<string, SubscriptionOrder>;
+  workerAssociationEvents: Record<string, WorkerAssociationEvent>;
   institutions: Record<string, Institution & { user_id?: string | null; accreditation_code?: string | null; city?: string | null; pincode?: string | null; primary_trades?: string[] }>;
   customerPreferences: Record<string, DemoCustomerPreferenceRecord>;
   onboardingDrafts: Record<string, DemoOnboardingDraftRecord>;
@@ -281,6 +351,15 @@ function createEmptyStore(): PersistedDemoData {
     workerProfiles: {},
     vendorProfiles: {},
     contractorOrgs: {},
+    contractorTeamMembers: {},
+    contractorWorkforce: {},
+    workforceInvitations: {},
+    contractorProjects: {},
+    projectCrewAssignments: {},
+    workforceOpportunities: {},
+    opportunityApplications: {},
+    subscriptionOrders: {},
+    workerAssociationEvents: {},
     institutions: {},
     customerPreferences: {},
     onboardingDrafts: {},
@@ -307,6 +386,15 @@ function getMemoryContainer(): PersistedDemoData {
           workerProfiles: parsed.workerProfiles || {},
           vendorProfiles: parsed.vendorProfiles || {},
           contractorOrgs: parsed.contractorOrgs || {},
+          contractorTeamMembers: parsed.contractorTeamMembers || {},
+          contractorWorkforce: parsed.contractorWorkforce || {},
+          workforceInvitations: parsed.workforceInvitations || {},
+          contractorProjects: parsed.contractorProjects || {},
+          projectCrewAssignments: parsed.projectCrewAssignments || {},
+          workforceOpportunities: parsed.workforceOpportunities || {},
+          opportunityApplications: parsed.opportunityApplications || {},
+          subscriptionOrders: parsed.subscriptionOrders || {},
+          workerAssociationEvents: parsed.workerAssociationEvents || {},
           institutions: parsed.institutions || {},
           customerPreferences: parsed.customerPreferences || {},
           onboardingDrafts: parsed.onboardingDrafts || {},
@@ -674,22 +762,334 @@ export const localDemoStore = {
 
   saveContractorOrg(org: ContractorOrganization): ContractorOrganization {
     const store = getMemoryContainer();
-    const existing = Object.values(store.contractorOrgs).find(
-      (c) => c.owner_id === org.owner_id
-    );
+    const existing =
+      store.contractorOrgs[org.id] ||
+      Object.values(store.contractorOrgs).find((c) => c.owner_id === org.owner_id);
     const merged: ContractorOrganization = existing
-      ? { ...org, id: existing.id, created_at: existing.created_at }
+      ? { ...existing, ...org, id: existing.id, created_at: existing.created_at }
       : org;
     store.contractorOrgs[merged.id] = merged;
+
+    // Auto-ensure active owner membership row
+    const existingOwnerMember = Object.values(store.contractorTeamMembers).find(
+      (m) => m.organization_id === merged.id && m.user_id === merged.owner_id
+    );
+    if (!existingOwnerMember) {
+      const ownerAcc = store.accounts[merged.owner_id];
+      const nowIso = new Date().toISOString();
+      const ownerMember: DemoContractorTeamMemberRecord = {
+        id: `tm-${crypto.randomUUID().slice(0, 12)}`,
+        organization_id: merged.id,
+        user_id: merged.owner_id,
+        full_name: ownerAcc?.full_name || "Organization Owner",
+        phone: ownerAcc?.phone || "",
+        member_role: "owner",
+        invited_by: merged.owner_id,
+        status: "active",
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      store.contractorTeamMembers[ownerMember.id] = ownerMember;
+    }
+
     flushToDisk(store);
     return merged;
   },
 
+  findContractorOrgById(orgId: string): ContractorOrganization | null {
+    const store = getMemoryContainer();
+    return store.contractorOrgs[orgId] || null;
+  },
+
   findContractorOrgByOwnerId(ownerId: string): ContractorOrganization | null {
     const store = getMemoryContainer();
-    return (
-      Object.values(store.contractorOrgs).find((c) => c.owner_id === ownerId) || null
+    const owned = Object.values(store.contractorOrgs).find((c) => c.owner_id === ownerId);
+    if (owned) return owned;
+    const activeMembership = Object.values(store.contractorTeamMembers).find(
+      (m) => m.user_id === ownerId && m.status === "active"
     );
+    if (activeMembership) {
+      return store.contractorOrgs[activeMembership.organization_id] || null;
+    }
+    return null;
+  },
+
+  resolveContractorMembership(userId: string): {
+    org: ContractorOrganization;
+    memberRole: "owner" | "manager" | "supervisor" | "viewer";
+  } | null {
+    const store = getMemoryContainer();
+    const owned = Object.values(store.contractorOrgs).find((c) => c.owner_id === userId);
+    if (owned) return { org: owned, memberRole: "owner" };
+    const activeMembership = Object.values(store.contractorTeamMembers).find(
+      (m) => m.user_id === userId && m.status === "active"
+    );
+    if (activeMembership) {
+      const org = store.contractorOrgs[activeMembership.organization_id];
+      if (org) return { org, memberRole: activeMembership.member_role };
+    }
+    return null;
+  },
+
+  listContractorTeamMembers(orgId: string): DemoContractorTeamMemberRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.contractorTeamMembers)
+      .filter((m) => m.organization_id === orgId)
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  },
+
+  saveContractorTeamMember(member: DemoContractorTeamMemberRecord): DemoContractorTeamMemberRecord {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.contractorTeamMembers).find(
+      (m) => m.organization_id === member.organization_id && m.user_id === member.user_id
+    );
+    const merged: DemoContractorTeamMemberRecord = existing
+      ? { ...existing, ...member, id: existing.id, created_at: existing.created_at }
+      : member;
+    store.contractorTeamMembers[merged.id] = merged;
+    flushToDisk(store);
+    return merged;
+  },
+
+  getContractorTeamMemberById(memberId: string): DemoContractorTeamMemberRecord | null {
+    const store = getMemoryContainer();
+    return store.contractorTeamMembers[memberId] || null;
+  },
+
+  saveWorkforceInvitation(inv: WorkforceInvitation): WorkforceInvitation {
+    const store = getMemoryContainer();
+    store.workforceInvitations[inv.id] = inv;
+    flushToDisk(store);
+    return inv;
+  },
+
+  getWorkforceInvitationById(id: string): WorkforceInvitation | null {
+    const store = getMemoryContainer();
+    return store.workforceInvitations[id] || null;
+  },
+
+  listOrganizationInvitations(orgId: string): WorkforceInvitation[] {
+    const store = getMemoryContainer();
+    const nowMs = Date.now();
+    let changed = false;
+    const rows = Object.values(store.workforceInvitations)
+      .filter((i) => i.organization_id === orgId)
+      .map((i) => {
+        if (i.status === "pending" && Date.parse(i.expires_at) < nowMs) {
+          i.status = "expired";
+          changed = true;
+        }
+        return i;
+      })
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    if (changed) flushToDisk(store);
+    return rows;
+  },
+
+  listWorkerPendingInvitations(workerProfileId: string): WorkforceInvitation[] {
+    const store = getMemoryContainer();
+    const nowMs = Date.now();
+    let changed = false;
+    const rows = Object.values(store.workforceInvitations)
+      .filter((i) => i.worker_profile_id === workerProfileId)
+      .filter((i) => {
+        if (i.status === "pending" && Date.parse(i.expires_at) < nowMs) {
+          i.status = "expired";
+          changed = true;
+          return false;
+        }
+        return i.status === "pending";
+      })
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    if (changed) flushToDisk(store);
+    return rows;
+  },
+
+  saveContractorWorkforceMember(member: ContractorWorkforce): ContractorWorkforce {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.contractorWorkforce).find(
+      (m) =>
+        m.organization_id === member.organization_id &&
+        m.worker_profile_id === member.worker_profile_id
+    );
+    const merged: ContractorWorkforce = existing
+      ? { ...existing, ...member, id: existing.id }
+      : member;
+    store.contractorWorkforce[merged.id] = merged;
+    flushToDisk(store);
+    return merged;
+  },
+
+  listOrganizationWorkforce(orgId: string): ContractorWorkforce[] {
+    const store = getMemoryContainer();
+    return Object.values(store.contractorWorkforce)
+      .filter((m) => m.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.joined_at || b.added_at) - Date.parse(a.joined_at || a.added_at));
+  },
+
+  getWorkforceMemberById(workforceId: string): ContractorWorkforce | null {
+    const store = getMemoryContainer();
+    return store.contractorWorkforce[workforceId] || null;
+  },
+
+  removeOrganizationWorkforceMember(orgId: string, workerProfileId: string): { removed: boolean; releasedAssignments: number } {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.contractorWorkforce).find(
+      (m) => m.organization_id === orgId && m.worker_profile_id === workerProfileId
+    );
+    if (!existing) return { removed: false, releasedAssignments: 0 };
+    delete store.contractorWorkforce[existing.id];
+
+    // Cascade revocation to all active project crew assignments in this org
+    let releasedAssignments = 0;
+    for (const assign of Object.values(store.projectCrewAssignments)) {
+      if (
+        assign.organization_id === orgId &&
+        (assign.workforce_id === existing.id || assign.worker_profile_id === workerProfileId) &&
+        assign.status === "active"
+      ) {
+        assign.status = "released";
+        releasedAssignments += 1;
+      }
+    }
+    flushToDisk(store);
+    return { removed: true, releasedAssignments };
+  },
+
+  saveContractorProject(project: ContractorProject): ContractorProject {
+    const store = getMemoryContainer();
+    store.contractorProjects[project.id] = project;
+    flushToDisk(store);
+    return project;
+  },
+
+  getContractorProjectById(projectId: string): ContractorProject | null {
+    const store = getMemoryContainer();
+    return store.contractorProjects[projectId] || null;
+  },
+
+  listOrganizationProjects(orgId: string): ContractorProject[] {
+    const store = getMemoryContainer();
+    return Object.values(store.contractorProjects)
+      .filter((p) => p.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveProjectCrewAssignment(assign: DemoProjectCrewAssignmentRecord): DemoProjectCrewAssignmentRecord {
+    const store = getMemoryContainer();
+    store.projectCrewAssignments[assign.id] = assign;
+    flushToDisk(store);
+    return assign;
+  },
+
+  listProjectCrewAssignments(projectId: string): DemoProjectCrewAssignmentRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.projectCrewAssignments)
+      .filter((a) => a.project_id === projectId && a.status === "active")
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  releaseProjectCrewAssignment(projectId: string, assignmentId: string): boolean {
+    const store = getMemoryContainer();
+    const existing = store.projectCrewAssignments[assignmentId];
+    if (!existing || existing.project_id !== projectId) return false;
+    existing.status = "released";
+    flushToDisk(store);
+    return true;
+  },
+
+  saveWorkforceOpportunity(opp: DemoWorkforceOpportunityRecord): DemoWorkforceOpportunityRecord {
+    const store = getMemoryContainer();
+    store.workforceOpportunities[opp.id] = opp;
+    flushToDisk(store);
+    return opp;
+  },
+
+  getWorkforceOpportunityById(id: string): DemoWorkforceOpportunityRecord | null {
+    const store = getMemoryContainer();
+    return store.workforceOpportunities[id] || null;
+  },
+
+  listOrganizationOpportunities(orgId: string): DemoWorkforceOpportunityRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.workforceOpportunities)
+      .filter((o) => o.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  listOpenOpportunities(): DemoWorkforceOpportunityRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.workforceOpportunities)
+      .filter((o) => o.status === "open" || o.status === "matching")
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveOpportunityApplication(app: DemoOpportunityApplicationRecord): DemoOpportunityApplicationRecord {
+    const store = getMemoryContainer();
+    store.opportunityApplications[app.id] = app;
+    flushToDisk(store);
+    return app;
+  },
+
+  getOpportunityApplicationById(id: string): DemoOpportunityApplicationRecord | null {
+    const store = getMemoryContainer();
+    return store.opportunityApplications[id] || null;
+  },
+
+  listApplicationsByOpportunity(opportunityId: string): DemoOpportunityApplicationRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.opportunityApplications)
+      .filter((a) => a.opportunity_id === opportunityId)
+      .sort((a, b) => Date.parse(b.applied_at) - Date.parse(a.applied_at));
+  },
+
+  listApplicationsByWorker(workerProfileId: string): DemoOpportunityApplicationRecord[] {
+    const store = getMemoryContainer();
+    return Object.values(store.opportunityApplications)
+      .filter((a) => a.worker_profile_id === workerProfileId)
+      .sort((a, b) => Date.parse(b.applied_at) - Date.parse(a.applied_at));
+  },
+
+  findOpportunityApplication(opportunityId: string, workerProfileId: string): DemoOpportunityApplicationRecord | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.opportunityApplications).find(
+        (a) => a.opportunity_id === opportunityId && a.worker_profile_id === workerProfileId
+      ) || null
+    );
+  },
+
+  saveSubscriptionOrder(order: SubscriptionOrder): SubscriptionOrder {
+    const store = getMemoryContainer();
+    store.subscriptionOrders[order.order_reference] = order;
+    flushToDisk(store);
+    return order;
+  },
+
+  findSubscriptionOrderByReference(orderReference: string): SubscriptionOrder | null {
+    const store = getMemoryContainer();
+    return store.subscriptionOrders[orderReference] || null;
+  },
+
+  listOrganizationSubscriptionOrders(orgId: string): SubscriptionOrder[] {
+    const store = getMemoryContainer();
+    return Object.values(store.subscriptionOrders)
+      .filter((o) => o.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  },
+
+  saveWorkerAssociationEvent(evt: WorkerAssociationEvent): WorkerAssociationEvent {
+    const store = getMemoryContainer();
+    store.workerAssociationEvents[evt.id] = evt;
+    flushToDisk(store);
+    return evt;
+  },
+
+  listWorkerAssociationEvents(orgId: string): WorkerAssociationEvent[] {
+    const store = getMemoryContainer();
+    return Object.values(store.workerAssociationEvents)
+      .filter((e) => e.organization_id === orgId)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   },
 
   saveInstitution(

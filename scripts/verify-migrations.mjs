@@ -731,6 +731,101 @@ export function runLivePostgresVerification() {
 
       return "Idempotent replay, active duplicate guard, slot conflict, notifications RLS & disputes participant RLS verified";
     });
+
+    // T14: Phase 13 contractor multi-org RLS isolation, subscription spoofing trigger & team membership revocation
+    runTest("T14: Phase 13 contractor multi-org isolation, subscription spoofing defense & team RLS", () => {
+      // Seed Contractor B + Orgs A & B + Projects A & B
+      const seedRes = psql(`
+        INSERT INTO auth.users (id, email, phone, raw_user_meta_data)
+        VALUES ('44444444-4444-4444-4444-444444440005', 'phone.con2@phone.kaamsetu.internal', '+919876543215', '{"full_name":"Meera Contractor B","role":"contractor","phone":"9876543215"}')
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO public.contractor_organizations (id, owner_id, company_name, operating_city, operating_state, subscription_tier, max_roster_workers)
+        VALUES
+          ('cccccccc-cccc-cccc-cccc-cccccccc0001', '44444444-4444-4444-4444-444444440004', 'Brahmaputra Electricals A', 'Guwahati', 'Assam', 'starter', 5),
+          ('cccccccc-cccc-cccc-cccc-cccccccc0002', '44444444-4444-4444-4444-444444440005', 'Shillong Infra Builders B', 'Shillong', 'Meghalaya', 'starter', 5)
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO public.contractor_projects (id, organization_id, title, client_name, location, status, start_date)
+        VALUES
+          ('dddddddd-dddd-dddd-dddd-dddddddd0001', 'cccccccc-cccc-cccc-cccc-cccccccc0001', 'Org A Solar Grid', 'APDCL', 'Guwahati', 'planning', '2027-03-01'),
+          ('dddddddd-dddd-dddd-dddd-dddddddd0002', 'cccccccc-cccc-cccc-cccc-cccccccc0002', 'Org B Civic Hall', 'Meghalaya PWD', 'Shillong', 'planning', '2027-03-05')
+        ON CONFLICT DO NOTHING;
+      `);
+      if (seedRes.status !== 0) throw new Error("T14 seed failed: " + seedRes.stderr);
+
+      // 1. Contractor A sees only Org A & Project A (never Org B / Project B)
+      const orgACount = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440004';
+        SELECT count(*) || ':' || (SELECT count(*) FROM public.contractor_projects) FROM public.contractor_organizations;
+        COMMIT;
+      `);
+      if (orgACount.stdout.trim() !== "1:1") {
+        throw new Error("Contractor A cross-org isolation broken, got: " + orgACount.stdout);
+      }
+
+      // 2. Authenticated Contractor A CANNOT directly self-upgrade subscription_tier to 'business'
+      const spoofUpgrade = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440004';
+        UPDATE public.contractor_organizations
+        SET subscription_tier = 'business', max_roster_workers = 100
+        WHERE id = 'cccccccc-cccc-cccc-cccc-cccccccc0001';
+        COMMIT;
+      `);
+      if (spoofUpgrade.status === 0) {
+        throw new Error("Subscription spoofing trigger FAILED to block authenticated self-upgrade!");
+      }
+
+      // 3. Team member added -> gains read access to Org A; revoked -> immediately loses visibility
+      const addMember = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440004';
+        INSERT INTO public.contractor_team_members (organization_id, user_id, member_role, invited_by, status)
+        VALUES ('cccccccc-cccc-cccc-cccc-cccccccc0001', '44444444-4444-4444-4444-444444440003', 'supervisor', '44444444-4444-4444-4444-444444440004', 'active');
+        COMMIT;
+      `);
+      if (addMember.status !== 0) throw new Error("Failed adding team member: " + addMember.stderr);
+
+      const supSeesOrgA = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440003';
+        SELECT count(*) FROM public.contractor_projects;
+        COMMIT;
+      `);
+      if (Number(supSeesOrgA.stdout.trim()) !== 1) {
+        throw new Error("Active team supervisor should see Org A project, got: " + supSeesOrgA.stdout);
+      }
+
+      psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440004';
+        UPDATE public.contractor_team_members
+        SET status = 'revoked'
+        WHERE organization_id = 'cccccccc-cccc-cccc-cccc-cccccccc0001'
+          AND user_id = '44444444-4444-4444-4444-444444440003';
+        COMMIT;
+      `);
+
+      const revokedSeesZero = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '44444444-4444-4444-4444-444444440003';
+        SELECT count(*) FROM public.contractor_projects;
+        COMMIT;
+      `);
+      if (Number(revokedSeesZero.stdout.trim()) !== 0) {
+        throw new Error("Revoked team member still saw Org A project, got: " + revokedSeesZero.stdout);
+      }
+
+      return "Org A/B isolated (1:1); self-upgrade trigger blocked; team member active->revoked RLS verified";
+    });
   });
 
   // ---------------------------------------------------------------------------

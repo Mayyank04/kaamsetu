@@ -834,7 +834,9 @@ export interface Database {
           title: string;
           client_name: string;
           location: string;
-          status: "planning" | "in_progress" | "completed" | "on_hold";
+          description?: string | null;
+          staffing_requirements?: Json;
+          status: "planning" | "in_progress" | "completed" | "on_hold" | "cancelled";
           budget: number | null;
           start_date: string;
           end_date: string | null;
@@ -847,7 +849,9 @@ export interface Database {
           title: string;
           client_name: string;
           location: string;
-          status?: "planning" | "in_progress" | "completed" | "on_hold";
+          description?: string | null;
+          staffing_requirements?: Json;
+          status?: "planning" | "in_progress" | "completed" | "on_hold" | "cancelled";
           budget?: number | null;
           start_date: string;
           end_date?: string | null;
@@ -860,11 +864,48 @@ export interface Database {
           title?: string;
           client_name?: string;
           location?: string;
-          status?: "planning" | "in_progress" | "completed" | "on_hold";
+          description?: string | null;
+          staffing_requirements?: Json;
+          status?: "planning" | "in_progress" | "completed" | "on_hold" | "cancelled";
           budget?: number | null;
           start_date?: string;
           end_date?: string | null;
           created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      contractor_team_members: {
+        Row: {
+          id: string;
+          organization_id: string;
+          user_id: string;
+          role: string;
+          member_role: "owner" | "manager" | "supervisor" | "viewer";
+          permissions?: Json;
+          invited_by: string | null;
+          status: "active" | "revoked";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          user_id: string;
+          role?: string;
+          member_role: "owner" | "manager" | "supervisor" | "viewer";
+          permissions?: Json;
+          invited_by?: string | null;
+          status?: "active" | "revoked";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          role?: string;
+          member_role?: "owner" | "manager" | "supervisor" | "viewer";
+          permissions?: Json;
+          status?: "active" | "revoked";
           updated_at?: string;
         };
         Relationships: [];
@@ -1058,10 +1099,12 @@ export interface Database {
           proposed_role: string;
           proposed_daily_wage: number | null;
           message: string | null;
-          status: "pending" | "accepted" | "rejected" | "cancelled" | "expired";
+          status: "pending" | "accepted" | "rejected" | "cancelled" | "revoked" | "expired";
           token: string;
           expires_at: string;
           responded_at: string | null;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
           created_at: string;
         };
         Insert: {
@@ -1072,10 +1115,12 @@ export interface Database {
           proposed_role?: string;
           proposed_daily_wage?: number | null;
           message?: string | null;
-          status?: "pending" | "accepted" | "rejected" | "cancelled" | "expired";
+          status?: "pending" | "accepted" | "rejected" | "cancelled" | "revoked" | "expired";
           token?: string;
           expires_at?: string;
           responded_at?: string | null;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
           created_at?: string;
         };
         Update: {
@@ -1086,10 +1131,12 @@ export interface Database {
           proposed_role?: string;
           proposed_daily_wage?: number | null;
           message?: string | null;
-          status?: "pending" | "accepted" | "rejected" | "cancelled" | "expired";
+          status?: "pending" | "accepted" | "rejected" | "cancelled" | "revoked" | "expired";
           token?: string;
           expires_at?: string;
           responded_at?: string | null;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -1356,35 +1403,7 @@ export interface Database {
         Relationships: [];
       };
 
-      contractor_team_members: {
-        Row: {
-          id: string;
-          organization_id: string;
-          user_id: string;
-          role: "owner" | "project_supervisor" | "site_thekedaar" | "finance_admin";
-          permissions: Json;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          organization_id: string;
-          user_id: string;
-          role: "owner" | "project_supervisor" | "site_thekedaar" | "finance_admin";
-          permissions?: Json;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          organization_id?: string;
-          user_id?: string;
-          role?: "owner" | "project_supervisor" | "site_thekedaar" | "finance_admin";
-          permissions?: Json;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-
-      project_crew_assignments: {
+project_crew_assignments: {
         Row: {
           id: string;
           project_id: string;
