@@ -4,6 +4,7 @@ import * as React from "react";
 import { Star, X, CheckCircle2, AlertCircle, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface CustomerReviewDialogProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ export function CustomerReviewDialog({
   const [qualityRating, setQualityRating] = React.useState(5);
   const [punctualityRating, setPunctualityRating] = React.useState(5);
   const [comment, setComment] = React.useState("");
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState(false);
@@ -91,6 +93,7 @@ export function CustomerReviewDialog({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"

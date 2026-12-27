@@ -118,8 +118,8 @@
     --status-warning-bg: 35 45% 15%;
     --status-info: 164 43% 67%;
     --status-info-bg: 164 32% 16%;
-    --destructive: 0 72% 58%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 0 78% 66%;
+    --destructive-foreground: 162 35% 6%;
 
     /* Structural Boundaries, Dividers & Accessibility */
     --border: 161 18% 22%;
@@ -194,6 +194,16 @@
   /* Accessible default underline offsets */
   a {
     text-underline-offset: 3px;
+  }
+
+  /* WCAG 2.2 AA Focus Appearance (2.4.13) & Focus Not Obscured (2.4.11) */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex], [id]) {
+    scroll-margin-top: 6.5rem;
   }
 
   /* Custom subtle scrollbars aligned to KAAMSETU light & dark tokens */

@@ -55,9 +55,9 @@ export function WorkHistoryView({ workRecords }: WorkHistoryViewProps) {
             >
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
                 <div>
-                  <h4 className="font-serif font-bold text-base text-brand-ink">
+                  <h3 className="font-serif font-bold text-base text-brand-ink">
                     {rec.projectTitle}
-                  </h4>
+                  </h3>
                   <p className="text-xs font-medium text-foreground mt-0.5">
                     Client / Contractor: {rec.contractorOrClient}
                   </p>

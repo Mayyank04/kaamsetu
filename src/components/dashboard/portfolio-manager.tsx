@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DashboardPortfolioItem } from "@/types/dashboard";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface PortfolioManagerProps {
   portfolio: DashboardPortfolioItem[];
@@ -38,6 +39,9 @@ export function PortfolioManager({
   onDeletePortfolioItem,
 }: PortfolioManagerProps) {
   const [showAddModal, setShowAddModal] = React.useState(false);
+  const addModalRef = useModalFocusTrap<HTMLDivElement>(showAddModal, () =>
+    setShowAddModal(false)
+  );
   const [uploadingImage, setUploadingImage] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
@@ -150,6 +154,7 @@ export function PortfolioManager({
       {/* Add Project Modal */}
       {showAddModal && (
         <div
+          ref={addModalRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="add-portfolio-title"

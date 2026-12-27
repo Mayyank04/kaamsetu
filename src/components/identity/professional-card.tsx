@@ -119,10 +119,10 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
                   ? professional.businessName
                   : professional.fullName}
               </Link>
-              {professional.aadhaarVerified && (
+              {professional.digiLockerLinked && (
                 <CheckCircle2
                   className="h-3.5 w-3.5 text-status-success shrink-0"
-                  aria-label="Aadhaar Linked"
+                  aria-label="Institution verified"
                 />
               )}
             </div>
@@ -158,7 +158,7 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
           <span
             className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs border font-medium ${availability.tone}`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${availability.dot}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${availability.dot}`} aria-hidden="true" />
             {availability.label}
           </span>
           {professional.isDispatchEligible !== undefined && (
@@ -191,7 +191,6 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
         {/* Authoritative Verification Badges Only */}
         <div className="flex flex-wrap items-center gap-1.5">
           <VerifiedPhoneBadge status={professional.phoneVerificationStatus} />
-          {professional.aadhaarVerified && <TrustBadge type="aadhaar" />}
           {professional.digiLockerLinked && <TrustBadge type="digilocker" />}
           {hasPeerVerification && <TrustBadge type="peer_verified" />}
         </div>

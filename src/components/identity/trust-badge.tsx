@@ -13,14 +13,14 @@ export function TrustBadge({ type, className }: TrustBadgeProps) {
       return (
         <Badge variant="verified" className={className}>
           <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span>DigiLocker Linked</span>
+          <span>Institution Verified</span>
         </Badge>
       );
     case "aadhaar":
       return (
         <Badge variant="verified" className={className}>
           <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span>Aadhaar Verified</span>
+          <span>Identity Attested</span>
         </Badge>
       );
     case "peer_verified":

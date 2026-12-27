@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function TranslatePage() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
-      <main className="flex-1 container mx-auto px-4 py-6 sm:py-10 max-w-6xl space-y-6">
+      <div className="flex-1 container mx-auto px-4 py-6 sm:py-10 max-w-6xl space-y-6">
         {/* Breadcrumb Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
@@ -77,7 +77,7 @@ export default function TranslatePage() {
             </p>
           </div>
         </section>
-      </main>
+      </div>
     </div>
   );
 }

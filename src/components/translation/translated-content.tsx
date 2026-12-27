@@ -16,6 +16,7 @@ import { useTranslation } from "@/lib/i18n/i18n-context";
 import { ALL_TRANSLATION_CAPABILITIES } from "@/lib/translation/registry";
 import { TranslationContentType } from "@/lib/translation/types";
 import { LanguagePairSelector } from "./language-pair-selector";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface TranslatedContentProps {
   content: string;
@@ -51,6 +52,9 @@ export function TranslatedContent({
   const [copied, setCopied] = React.useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = React.useState(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = React.useState(false);
+  const feedbackDialogRef = useModalFocusTrap<HTMLDivElement>(showFeedbackModal, () =>
+    setShowFeedbackModal(false)
+  );
 
   const performTranslation = async (target: string) => {
     setIsTranslating(true);
@@ -267,9 +271,15 @@ export function TranslatedContent({
 
       {/* Report Feedback Modal */}
       {showFeedbackModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md bg-card rounded-md border border-forest/20 shadow-sovereign-lg p-5 space-y-4">
-            <h4 className="font-serif font-bold text-base text-forest">Report Translation Quality</h4>
+        <div
+          ref={feedbackDialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="report-translation-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="w-full max-w-md bg-card rounded-md border border-border-strong shadow-sovereign-lg p-5 space-y-4">
+            <h4 id="report-translation-modal-title" className="font-serif font-bold text-base text-brand-ink">Report Translation Quality</h4>
             <p className="text-xs text-charcoal-muted">
               Help us improve workforce vernacular communication for {sourceCap.name} → {targetCap.name}.
             </p>

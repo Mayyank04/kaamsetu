@@ -132,14 +132,9 @@ export function DashboardHeader({
                 status={profile.phoneVerificationStatus}
                 size="sm"
               />
-              {profile.aadhaarVerified && (
-                <Badge variant="verified" className="text-[10px] font-mono">
-                  AADHAAR LINKED
-                </Badge>
-              )}
               {profile.digiLockerLinked && (
                 <Badge variant="verified" className="text-[10px] font-mono">
-                  DIGILOCKER LINKED
+                  INSTITUTION VERIFIED
                 </Badge>
               )}
             </div>
@@ -213,7 +208,14 @@ export function DashboardHeader({
           </button>
         </div>
 
-        <div className="w-full h-2.5 rounded-full bg-surface-subtle border border-border overflow-hidden">
+        <div
+          role="progressbar"
+          aria-label="Profile completion strength"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.min(100, Math.max(0, completionPercentage))}
+          className="w-full h-2.5 rounded-full bg-surface-subtle border border-border overflow-hidden"
+        >
           <div
             className="h-full bg-primary transition-all duration-500 rounded-full"
             style={{ width: `${Math.min(100, Math.max(0, completionPercentage))}%` }}

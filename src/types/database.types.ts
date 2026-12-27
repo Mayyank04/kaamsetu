@@ -1438,6 +1438,76 @@ export interface Database {
         Relationships: [];
       };
 
+      user_consents: {
+        Row: {
+          id: string;
+          user_id: string;
+          consent_type: string;
+          consent_version: string;
+          consent_purpose: string;
+          granted: boolean;
+          action: "granted" | "withdrawn";
+          source_surface: string;
+          granted_at: string;
+          withdrawn_at: string | null;
+          ip_hash: string | null;
+          context_metadata: Json | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          consent_type: string;
+          consent_version?: string;
+          consent_purpose?: string;
+          granted?: boolean;
+          action?: "granted" | "withdrawn";
+          source_surface?: string;
+          granted_at?: string;
+          withdrawn_at?: string | null;
+          ip_hash?: string | null;
+          context_metadata?: Json | null;
+        };
+        Update: never;
+        Relationships: [];
+      };
+
+      privacy_data_requests: {
+        Row: {
+          id: string;
+          user_id: string;
+          request_type: "data_export" | "account_deletion" | "consent_withdrawal";
+          status: "requested" | "processing" | "completed" | "rejected";
+          export_format: "json" | "csv" | "html" | null;
+          export_sha256: string | null;
+          retention_basis: string | null;
+          reason: string | null;
+          summary_metadata: Json;
+          requested_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          request_type: "data_export" | "account_deletion" | "consent_withdrawal";
+          status?: "requested" | "processing" | "completed" | "rejected";
+          export_format?: "json" | "csv" | "html" | null;
+          export_sha256?: string | null;
+          retention_basis?: string | null;
+          reason?: string | null;
+          summary_metadata?: Json;
+          requested_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          status?: "requested" | "processing" | "completed" | "rejected";
+          export_sha256?: string | null;
+          retention_basis?: string | null;
+          summary_metadata?: Json;
+          completed_at?: string | null;
+        };
+        Relationships: [];
+      };
+
       profile_corrections: {
         Row: {
           id: string;
@@ -6683,6 +6753,8 @@ export type FinancialAuditEvent = Database["public"]["Tables"]["financial_audit_
 export type AdminGovernanceAuditLog = Database["public"]["Tables"]["admin_governance_audit_logs"]["Row"];
 export type PlatformFeatureFlag = Database["public"]["Tables"]["platform_feature_flags"]["Row"];
 export type AdminDualApprovalRequest = Database["public"]["Tables"]["admin_dual_approval_requests"]["Row"];
+export type UserConsentRecord = Database["public"]["Tables"]["user_consents"]["Row"];
+export type PrivacyDataRequest = Database["public"]["Tables"]["privacy_data_requests"]["Row"];
 export type RegionalOperationalScorecard = Database["public"]["Tables"]["regional_operational_scorecards"]["Row"];
 export type WorkerConsentAuditEvent = Database["public"]["Tables"]["worker_consent_audit_events"]["Row"];
 export type RegionalNetworkLiquiditySnapshot = Database["public"]["Tables"]["regional_network_liquidity_snapshots"]["Row"];

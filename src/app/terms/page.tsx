@@ -123,11 +123,14 @@ export default function TermsOfServicePage() {
 
           <section className="space-y-3">
             <h2 className="text-xl font-bold text-brand-ink">7. Verification Scope &amp; Limitations</h2>
+            <p className="text-muted-foreground">
+              KAAMSETU is an independent skill platform—not a government agency, UIDAI Aadhaar eKYC service, DigiLocker issuer, or background-check provider. Every badge reflects only its documented source:
+            </p>
             <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
               <li><strong className="text-foreground">Self-Declared Testimony:</strong> Worker-entered trade details, tools, and voice descriptions—always clearly labeled as self-declared.</li>
-              <li><strong className="text-foreground">Phone Verified:</strong> Proves access to the phone number via OTP; does not constitute a government ID check or criminal background check.</li>
-              <li><strong className="text-foreground">Peer Endorsement:</strong> References provided by registered craftspeople, site supervisors, or clients.</li>
-              <li><strong className="text-foreground">Institutional Credentials:</strong> Records issued by accredited vocational training institutes.</li>
+              <li><strong className="text-foreground">Phone Verified:</strong> Proves one-time code access to the phone number via live SMS (or clearly labeled Sandbox Test Mode in test environments); never constitutes a government ID check or criminal background check.</li>
+              <li><strong className="text-foreground">Peer Endorsement:</strong> References provided by registered craftspeople, site supervisors, or completed-booking clients.</li>
+              <li><strong className="text-foreground">Institution Verified:</strong> Skill attestations recorded by authorized verifiers from participating vocational training institutes.</li>
             </ul>
           </section>
 
@@ -168,7 +171,11 @@ export default function TermsOfServicePage() {
           <section className="space-y-3 border-t border-border pt-6">
             <h2 className="text-xl font-bold text-brand-ink">12. Governance Contact &amp; Amendments</h2>
             <p className="text-muted-foreground">
-              Substantive updates to these terms as the rollout expands will be announced clearly on the platform. See also our{" "}
+              Substantive updates to these terms as the rollout expands will be announced clearly on the platform. Manage your consents, personal data exports, or account closure in{" "}
+              <Link href="/account/privacy" prefetch={false} className="text-brand-ink underline font-medium">
+                Privacy &amp; Data Rights
+              </Link>{" "}
+              and review our{" "}
               <Link href="/privacy" className="text-brand-ink underline font-medium">
                 Privacy Policy
               </Link>.

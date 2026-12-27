@@ -16,8 +16,10 @@ import {
   Globe,
   Check,
   Languages,
+  Lock,
 } from "lucide-react";
 import { TranslationDialog } from "@/components/translation/translation-dialog";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -58,29 +60,13 @@ export function InstitutionalHeader() {
   const { user, isAuthenticated, logout } = useAuth();
   const { locale, setLocale, t, textSize, setTextSize } = useTranslation();
 
+  const mobileMenuRef = useModalFocusTrap<HTMLDivElement>(mobileMenuOpen, () =>
+    setMobileMenuOpen(false)
+  );
+
   React.useEffect(() => {
     setMobileMenuOpen(false);
   }, [pathname]);
-
-  React.useEffect(() => {
-    if (mobileMenuOpen) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
-    }
-  }, [mobileMenuOpen]);
-
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && mobileMenuOpen) {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileMenuOpen]);
 
   const roleDashboard = getDashboardForRole(user?.role);
 
@@ -247,6 +233,7 @@ export function InstitutionalHeader() {
             )}
             title={textSize === "normal" ? t.accessibility?.textSizeLarge : t.accessibility?.textSizeNormal}
             aria-label={textSize === "normal" ? t.accessibility?.textSizeLarge : t.accessibility?.textSizeNormal}
+            aria-pressed={textSize === "large"}
           >
             <span>{textSize === "large" ? "A+" : "A"}</span>
           </button>
@@ -372,6 +359,12 @@ export function InstitutionalHeader() {
                     <span>Account Security &amp; MFA</span>
                   </Link>
                 </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/account/privacy" className="flex items-center gap-2 py-2">
+                    <Lock className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+                    <span>Privacy &amp; Data Rights</span>
+                  </Link>
+                </DropdownMenuItem>
                 {(user.role === "worker" || user.role === "vendor") && (
                   <DropdownMenuItem asChild>
                     <Link href="/onboarding" className="flex items-center gap-2 py-2">
@@ -429,7 +422,11 @@ export function InstitutionalHeader() {
           />
 
           <div
+            ref={mobileMenuRef}
             id="mobile-navigation"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Navigation Menu"
             className="lg:hidden relative border-t border-border bg-card p-5 space-y-4 shadow-sovereign-lg z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto"
           >
             {user && (
@@ -480,6 +477,7 @@ export function InstitutionalHeader() {
                       : "bg-card text-brand-ink border-border"
                   )}
                   aria-label={textSize === "normal" ? t.accessibility?.textSizeLarge : t.accessibility?.textSizeNormal}
+                  aria-pressed={textSize === "large"}
                 >
                   {textSize === "large" ? "Text: A+" : "Text: A"}
                 </button>

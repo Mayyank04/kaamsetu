@@ -695,8 +695,8 @@ export default function FindProfessionalsPage() {
               <button
                 type="button"
                 onClick={handleRequestGps}
-                title="Detect my location (Guwahati or Shillong pilot)"
-                aria-label="Detect my location using browser geolocation"
+                title="Check pilot zone locally in your browser (coordinates never leave your device)"
+                aria-label="Detect my location using browser geolocation (checked locally in browser only)"
                 data-testid="btn-detect-gps"
                 className="min-w-[44px] min-h-[44px] rounded-sm border border-border text-brand-ink hover:bg-surface-subtle shrink-0 flex items-center justify-center transition-colors"
               >
@@ -707,6 +707,10 @@ export default function FindProfessionalsPage() {
               </button>
             </div>
           </div>
+
+          <p className="text-[11px] text-ivory/75">
+            Optional location detection runs strictly inside your browser to suggest Guwahati or Shillong filters; GPS coordinates are never sent to or stored on KAAMSETU servers.
+          </p>
 
           {/* Localized category quick matches when typing in Hindi / Assamese / Bengali / English */}
           {matchedLocalizedCategories.length > 0 && (
@@ -1176,10 +1180,10 @@ export default function FindProfessionalsPage() {
                             >
                               {worker.fullName}
                             </Link>
-                            {worker.aadhaarVerified && (
+                            {worker.digiLockerLinked && (
                               <CheckCircle2
                                 className="h-3.5 w-3.5 text-status-success shrink-0"
-                                aria-label="Aadhaar Linked"
+                                aria-label="Institution verified"
                               />
                             )}
                           </div>

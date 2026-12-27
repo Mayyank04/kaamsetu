@@ -43,13 +43,13 @@ export function SovereignCard({ worker, className = "" }: SovereignCardProps) {
         <div className="flex items-start justify-between gap-3 sm:gap-4">
           <div className="space-y-1 min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="text-lg sm:text-xl font-bold tracking-tight text-brand-ink truncate">
+              <p className="text-lg sm:text-xl font-bold tracking-tight text-brand-ink truncate">
                 {worker.fullName}
-              </h3>
-              {worker.aadhaarVerified && (
+              </p>
+              {worker.digiLockerLinked && (
                 <CheckCircle2
                   className="h-4 w-4 text-status-success shrink-0"
-                  aria-label="Aadhaar and DigiLocker Verified"
+                  aria-label="Institution verified credential"
                 />
               )}
             </div>
@@ -80,7 +80,6 @@ export function SovereignCard({ worker, className = "" }: SovereignCardProps) {
 
         {/* Verified Badges Ribbon */}
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          {worker.aadhaarVerified && <TrustBadge type="aadhaar" />}
           {worker.digiLockerLinked && <TrustBadge type="digilocker" />}
           {worker.endorsements.length > 0 && <TrustBadge type="peer_verified" />}
           {worker.voiceDeclarationTranscript && <TrustBadge type="voice_verified" />}
@@ -124,7 +123,7 @@ export function SovereignCard({ worker, className = "" }: SovereignCardProps) {
               Active &amp; Valid
             </span>
             <div className="text-[11px] text-muted-foreground">
-              National Skill Registry Linked
+              KAAMSETU Digital Registry
             </div>
           </div>
         </div>

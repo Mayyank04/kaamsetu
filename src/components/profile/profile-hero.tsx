@@ -186,14 +186,9 @@ export function ProfileHero({
                 {profile.fullName}
               </h1>
               <VerifiedPhoneBadge status={profile.phoneVerificationStatus} size="sm" />
-              {profile.aadhaarVerified && (
-                <Badge variant="verified" className="text-[10px] font-mono">
-                  AADHAAR LINKED
-                </Badge>
-              )}
               {profile.digiLockerLinked && (
                 <Badge variant="verified" className="text-[10px] font-mono">
-                  DIGILOCKER LINKED
+                  INSTITUTION VERIFIED
                 </Badge>
               )}
             </div>

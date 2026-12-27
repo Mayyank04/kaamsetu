@@ -50,9 +50,9 @@ export function InstitutionalFooter() {
 
           {/* Identity Infrastructure */}
           <div className="space-y-3 text-xs">
-            <h4 className="font-bold uppercase tracking-widest text-sand-300">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-sand-300">
               Identity Protocol
-            </h4>
+            </h2>
             <ul className="space-y-1.5 text-ivory/85">
               <li>
                 <Link href="/verify" className={FOOTER_LINK_CLASS}>
@@ -84,9 +84,9 @@ export function InstitutionalFooter() {
 
           {/* For Employers & Contractors */}
           <div className="space-y-3 text-xs">
-            <h4 className="font-bold uppercase tracking-widest text-sand-300">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-sand-300">
               Contractors &amp; Partners
-            </h4>
+            </h2>
             <ul className="space-y-1.5 text-ivory/85">
               <li>
                 <Link href="/explore-professions" className={FOOTER_LINK_CLASS}>
@@ -113,9 +113,9 @@ export function InstitutionalFooter() {
 
           {/* Civic Governance */}
           <div className="space-y-3 text-xs">
-            <h4 className="font-bold uppercase tracking-widest text-sand-300">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-sand-300">
               Governance &amp; Legal
-            </h4>
+            </h2>
             <ul className="space-y-1.5 text-ivory/85">
               <li>
                 <Link href="/" className={FOOTER_LINK_CLASS}>
@@ -145,6 +145,11 @@ export function InstitutionalFooter() {
               <li>
                 <Link href="/privacy" className={FOOTER_LINK_CLASS}>
                   Privacy Policy
+                </Link>
+              </li>
+              <li>
+                <Link href="/account/privacy" prefetch={false} className={FOOTER_LINK_CLASS}>
+                  Privacy &amp; Data Rights
                 </Link>
               </li>
             </ul>

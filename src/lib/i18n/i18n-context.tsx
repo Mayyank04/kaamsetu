@@ -78,9 +78,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       document.documentElement.classList.remove("text-size-large");
     }
 
-    // Set cookie for server rendering awareness
+    // Set cookie for server rendering awareness (include Secure over HTTPS)
     try {
-      document.cookie = `kaamsetu_user_locale=${locale}; path=/; max-age=31536000; SameSite=Lax`;
+      const secureFlag =
+        typeof window !== "undefined" && window.location.protocol === "https:"
+          ? "; Secure"
+          : "";
+      document.cookie = `kaamsetu_user_locale=${locale}; path=/; max-age=31536000; SameSite=Lax${secureFlag}`;
     } catch {
       // Cookie writing failed
     }

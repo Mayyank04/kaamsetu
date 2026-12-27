@@ -5,6 +5,7 @@ import { X, AlertTriangle, CheckCircle2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { DemoBookingDisputeRecord } from "@/lib/demo/local-demo-store";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface CustomerDisputeDialogProps {
   isOpen: boolean;
@@ -41,6 +42,7 @@ export function CustomerDisputeDialog({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [submitted, setSubmitted] = React.useState(false);
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
 
   React.useEffect(() => {
     if (isOpen) {
@@ -88,6 +90,7 @@ export function CustomerDisputeDialog({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"

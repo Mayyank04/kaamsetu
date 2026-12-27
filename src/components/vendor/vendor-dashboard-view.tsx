@@ -206,7 +206,7 @@ export function VendorDashboardView({ initialData }: VendorDashboardViewProps) {
   // ── Full Onboarding / Edit Form View ───────────────────────────────────────
   if (isEditingFull || !vendor) {
     return (
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-12 space-y-6">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 pb-24 sm:pb-12 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-brand-ink tracking-tight">
@@ -235,7 +235,7 @@ export function VendorDashboardView({ initialData }: VendorDashboardViewProps) {
             await refreshDashboard();
           }}
         />
-      </main>
+      </div>
     );
   }
 
@@ -477,7 +477,7 @@ export function VendorDashboardView({ initialData }: VendorDashboardViewProps) {
   ];
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 sm:pb-12 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 sm:pb-12 space-y-6">
       {/* Header Bar */}
       <header className="rounded-md border border-border bg-card p-5 sm:p-6 shadow-sovereign-xs space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -1435,16 +1435,23 @@ export function VendorDashboardView({ initialData }: VendorDashboardViewProps) {
                   </strong>
                 </p>
               </div>
-              <Button asChild variant="outline" className="min-h-[44px]">
-                <Link href="/account/security">
-                  <ShieldCheck className="w-4 h-4 mr-2" aria-hidden="true" />
-                  Manage Password, MFA &amp; Active Sessions
-                </Link>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline" className="min-h-[44px]">
+                  <Link href="/account/security">
+                    <ShieldCheck className="w-4 h-4 mr-2" aria-hidden="true" />
+                    Manage Password, MFA &amp; Active Sessions
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="min-h-[44px]">
+                  <Link href="/account/privacy">
+                    Privacy, Consents &amp; Data Export
+                  </Link>
+                </Button>
+              </div>
             </div>
           </div>
         </section>
       )}
-    </main>
+    </div>
   );
 }

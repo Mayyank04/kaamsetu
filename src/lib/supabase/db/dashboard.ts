@@ -21,6 +21,7 @@ import {
   resolveHonestTrustTier,
 } from "@/lib/worker/trust-tier";
 import { CredentialService } from "@/server/services/credential.service";
+import { sanitizePublicWorkerProfileData } from "@/server/domain/privacy-rules";
 
 function buildCompletionChecklist(params: {
   headline: string;
@@ -523,7 +524,7 @@ export async function getWorkerDashboardData(
         if (!localDemoStore.isWorkerAccountActive(localWp.user_id)) {
           return null as unknown as WorkerDashboardData;
         }
-        return mapLocalWorkerToDashboard(localWp);
+        return await mapLocalWorkerToDashboard(localWp);
       }
     }
 
@@ -586,7 +587,7 @@ export async function getWorkerDashboardData(
       if (sessionUser) {
         const localWp = localDemoStore.findWorkerProfileByUserId(sessionUser.id);
         if (localWp) {
-          return getWorkerDashboardData(localWp.slug);
+          return await mapLocalWorkerToDashboard(localWp);
         }
         return {
           profile: {
@@ -636,6 +637,9 @@ export async function getWorkerDashboardData(
           },
         };
       }
+    }
+    if (targetSlug && matchedFeaturedSlug) {
+      return sanitizePublicWorkerProfileData(defaultDashboardData);
     }
     return defaultDashboardData;
   }
@@ -813,12 +817,12 @@ export async function getWorkerDashboardData(
         if (prof?.account_status && prof.account_status !== "active") {
           return null as unknown as WorkerDashboardData;
         }
-        return await mapWorkerRowToDashboard(slugWorker);
+        return sanitizePublicWorkerProfileData(await mapWorkerRowToDashboard(slugWorker));
       }
 
       // Return matched illustrative profile only if viewing a known featured example slug; otherwise 404
       if (matchedFeaturedSlug) {
-        return defaultDashboardData;
+        return sanitizePublicWorkerProfileData(defaultDashboardData);
       }
       return null as unknown as WorkerDashboardData;
     }
@@ -909,12 +913,30 @@ export async function getWorkerDashboardData(
       };
     }
 
+    if (targetSlug && matchedFeaturedSlug) {
+      return sanitizePublicWorkerProfileData(defaultDashboardData);
+    }
     return defaultDashboardData;
   } catch (err) {
     console.error("Error loading dashboard data:", err);
     if (targetSlug && !matchedFeaturedSlug) {
       return null as unknown as WorkerDashboardData;
     }
+    if (targetSlug && matchedFeaturedSlug) {
+      return sanitizePublicWorkerProfileData(defaultDashboardData);
+    }
     return defaultDashboardData;
   }
+}
+
+/**
+ * Privacy-safe public profile loader used exclusively by public routes (/profile/[slug], /worker/[slug]).
+ * Guarantees bookings (customer phones/addresses), userId, exact pincode, and private analytics are stripped.
+ */
+export async function getPublicWorkerProfileData(
+  slug: string
+): Promise<WorkerDashboardData | null> {
+  const data = await getWorkerDashboardData(slug);
+  if (!data?.profile) return null;
+  return sanitizePublicWorkerProfileData(data);
 }

@@ -63,7 +63,7 @@ Our visual identity is rooted in **Tactile Dignity & Institutional Craftsmanship
 | `status-success` | `--status-success` | `145 61% 20%` (`#14532D`) | `145 55% 64%` | Verified phone, confirmed payouts, active dispatch |
 | `status-warning` | `--status-warning` | `32 81% 29%` (`#854D0E`) | `38 85% 68%` | Sandbox/test verification, pilot boundary notices |
 | `status-info` | `--status-info` | `167 49% 16%` (`#153E35`) | `164 43% 67%` | Informational guidance |
-| `destructive` | `--destructive` | `0 70% 35%` (`#991B1B`) | `0 72% 58%` | Validation errors, revocations, destructive actions |
+| `destructive` | `--destructive` | `0 70% 35%` (`#991B1B`) | `0 78% 66%` | Validation errors, revocations, destructive actions (>= 5.1:1 dark / 8.3:1 light) |
 
 ---
 

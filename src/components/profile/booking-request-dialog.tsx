@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface BookingRequestDialogProps {
   isOpen: boolean;
@@ -73,6 +74,7 @@ export function BookingRequestDialog({
   const [requiresAuth, setRequiresAuth] = React.useState(false);
   const [successReference, setSuccessReference] = React.useState<string | null>(null);
   const [wasIdempotentReplay, setWasIdempotentReplay] = React.useState(false);
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
 
   React.useEffect(() => {
     if (prefilledService) {
@@ -195,6 +197,7 @@ export function BookingRequestDialog({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"

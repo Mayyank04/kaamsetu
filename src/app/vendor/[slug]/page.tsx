@@ -43,7 +43,7 @@ export default async function PublicVendorProfilePage({
   const subcategory = category?.subcategories.find((s) => s.code === vendor.subcategory);
 
   return (
-    <main className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 sm:pb-12 space-y-6">
         <Link
           href="/find-professionals"
@@ -210,6 +210,6 @@ export default async function PublicVendorProfilePage({
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

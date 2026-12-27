@@ -77,7 +77,7 @@ export function SkillsManager({
         return (
           <Badge variant="verified" className="text-[10px] font-mono gap-1">
             <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-            INSTITUTION / DIGILOCKER VERIFIED
+            INSTITUTION VERIFIED
           </Badge>
         );
       case "third_party_verified":

@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Lock } from "lucide-react";
-import { getWorkerDashboardData } from "@/lib/supabase/db/dashboard";
+import { getPublicWorkerProfileData } from "@/lib/supabase/db/dashboard";
 import { PublicProfileContainer } from "@/components/profile/public-profile-container";
 import { Button } from "@/components/ui/button";
 import { buildPublicMetadata } from "@/lib/seo/metadata";
 import { getCanonicalAppUrl } from "@/lib/config/site";
 import { serializeSafeJsonLd } from "@/lib/security/sanitize";
+import { sanitizePublicWorkerProfileData } from "@/server/domain/privacy-rules";
 
 interface ProfilePageProps {
   params: Promise<{ slug: string }>;
@@ -17,7 +18,7 @@ export async function generateMetadata({
   params,
 }: ProfilePageProps): Promise<Metadata> {
   const { slug } = await params;
-  const data = await getWorkerDashboardData(slug);
+  const data = await getPublicWorkerProfileData(slug);
 
   if (!data?.profile || !data.profile.isPublished) {
     return buildPublicMetadata({
@@ -38,7 +39,7 @@ export async function generateMetadata({
 
 export default async function PublicProfilePage({ params }: ProfilePageProps) {
   const { slug } = await params;
-  const data = await getWorkerDashboardData(slug);
+  const data = await getPublicWorkerProfileData(slug);
 
   if (!data?.profile) {
     notFound();
@@ -85,13 +86,16 @@ export default async function PublicProfilePage({ params }: ProfilePageProps) {
     },
   };
 
+  // Privacy defense-in-depth: strip bookings (customer phones/addresses), userId, exact PIN & private analytics before crossing server->client RSC boundary
+  const publicData = sanitizePublicWorkerProfileData(data);
+
   return (
     <div className="min-h-screen bg-background">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeSafeJsonLd(personJsonLd) }}
       />
-      <PublicProfileContainer data={data} />
+      <PublicProfileContainer data={publicData} />
     </div>
   );
 }

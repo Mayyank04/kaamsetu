@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { X, QrCode, ShieldCheck, Download, Copy, Check, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 import QRCode from "qrcode";
 
 interface QRDialogProps {
@@ -24,6 +25,7 @@ export function QRDialog({
 }: QRDialogProps) {
   const [copied, setCopied] = React.useState(false);
   const [qrDataUrl, setQrDataUrl] = React.useState<string>("");
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
 
   React.useEffect(() => {
     if (isOpen && verificationUrl) {
@@ -61,6 +63,7 @@ export function QRDialog({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="qr-dialog-title"

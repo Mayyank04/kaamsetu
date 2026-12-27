@@ -13,6 +13,9 @@ import {
 } from "@/lib/error/handler";
 import { logger } from "@/lib/security/privacy-logger";
 import { validateIdentityExportRateLimit } from "@/lib/security/rate-limiter";
+import { isIsolatedDemoEnvironment } from "@/lib/env";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import { maskPhoneForPrivacySummary } from "@/server/domain/privacy-rules";
 
 export async function GET(req: NextRequest) {
   try {
@@ -33,45 +36,61 @@ export async function GET(req: NextRequest) {
     }
 
     if (!isConfigured.supabase) {
-      if (process.env.NODE_ENV === "production") {
-        throw new AppError("Identity export backend is currently unavailable.", 503, "SERVICE_UNAVAILABLE");
+      const isStrictLiveProd =
+        process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+      if (isStrictLiveProd || !isDemoPersistenceAllowed()) {
+        throw new AppError(
+          "Identity export backend is currently unavailable.",
+          503,
+          "SERVICE_UNAVAILABLE"
+        );
       }
-      const mockDossier = {
+
+      const localWp = localDemoStore.findWorkerProfileByUserId(user.id);
+      if (!localWp) {
+        throw new NotFoundError(
+          "Worker profile not found. Complete worker onboarding before exporting an identity dossier."
+        );
+      }
+
+      const localDossier = {
         workerProfile: {
-          fullName: user.fullName,
-          phoneMasked: "+91 ••••• ••201",
-          trade: "Master Teak Wood Carpenter",
-          nsqfLevel: 4,
-          kaamscore: 740,
-          kaamscoreLevel: 3,
-          city: "Guwahati",
-          state: "Assam",
-          isPublished: true,
+          registryId: localWp.registry_id,
+          fullName: localWp.full_name || user.fullName,
+          phoneMasked: maskPhoneForPrivacySummary(user.phone) || "Masked",
+          trade: localWp.headline || localWp.occupation,
+          kaamscore: localWp.kaamscore,
+          kaamscoreLevel: localWp.kaamscore_level,
+          city: localWp.city,
+          state: localWp.state,
+          isPublished: localWp.is_published,
         },
-        skills: [
-          { name: "Precision Mitre Cut", level: "advanced" },
-          { name: "Modular Cabinet Fitting", level: "master" },
-        ],
-        workRecordsCount: 14,
-        confirmedReviewsCount: 8,
-        averageRating: 4.9,
+        skills: (localWp.skill_records || []).map((s) => ({
+          name: s.name,
+          category: s.category,
+          verificationType: s.verificationType,
+        })),
+        workRecordsCount: (localWp.work_records || []).length,
+        confirmedReviewsCount: (localWp.reviews || []).length,
         exportMetadata: {
           exportedAt: new Date().toISOString(),
           format,
-          issuer: "KAAMSETU Sovereign Skill Trust Infrastructure",
-          standard: "RFC 8785 Canonical JSON & Indian DPDP Act 2023 Sec 12",
+          issuer: "KAAMSETU Digital Skill Identity Platform",
+          isDemoArchive: true,
+          nonGovernmentNotice:
+            "This portable dossier is not a government ID or UIDAI Aadhaar credential.",
         },
       };
 
       const cryptoHash = crypto
         .createHash("sha256")
-        .update(JSON.stringify(mockDossier))
+        .update(JSON.stringify(localDossier))
         .digest("hex");
 
       return createSuccessResponse({
         exportFormat: format,
         cryptographicHash: cryptoHash,
-        dossier: mockDossier,
+        dossier: localDossier,
       });
     }
 

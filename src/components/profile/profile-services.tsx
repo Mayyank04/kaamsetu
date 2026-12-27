@@ -287,9 +287,9 @@ export function ProfileServices({
           >
             <div className="space-y-1.5">
               <div className="flex items-start justify-between gap-2">
-                <h4 className="font-serif font-bold text-sm sm:text-base text-brand-ink">
+                <h3 className="font-serif font-bold text-sm sm:text-base text-brand-ink">
                   {svc.title}
-                </h4>
+                </h3>
                 <span className="font-mono text-xs font-bold text-brand-ink bg-surface-subtle border border-border px-2 py-0.5 rounded-xs shrink-0 tabular-nums">
                   {svc.indicativeRate}
                 </span>

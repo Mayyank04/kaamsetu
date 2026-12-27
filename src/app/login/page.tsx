@@ -21,6 +21,7 @@ function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams.get("redirect") || "";
+  const accountDeletedNotice = searchParams.get("deleted") === "1";
 
   const { refreshSession } = useAuth();
 
@@ -155,32 +156,42 @@ function LoginPageContent() {
       <div className="max-w-md w-full space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xs bg-forest/5 border border-forest/15 text-forest text-xs font-mono">
-            <ShieldCheck className="w-3.5 h-3.5 text-forest" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xs bg-surface-subtle border border-border text-brand-ink text-xs font-mono">
+            <ShieldCheck className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
             <span>KAAMSETU Account Sign In</span>
           </div>
-          <h1 className="font-serif text-3xl font-bold tracking-tight text-forest">
+          <h1 className="font-serif text-3xl font-bold tracking-tight text-brand-ink">
             {mfaChallengeToken ? "Two-Factor Verification" : "Sign In to KAAMSETU"}
           </h1>
-          <p className="text-xs text-charcoal-muted max-w-sm mx-auto leading-relaxed">
+          <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
             {mfaChallengeToken
               ? "Confirm your sign-in using your authenticator app or a saved recovery code."
               : "Sign in to view your skill card, manage bookings, or update your profile."}
           </p>
         </div>
 
+        {accountDeletedNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 rounded-sm bg-status-success-bg border border-status-success/30 text-xs text-status-success leading-relaxed"
+          >
+            Your account has been permanently closed, your public listing unpublished, and all active sessions signed out.
+          </div>
+        )}
+
         {/* Accessible Global Error / Rate-Limit Banner */}
         {errorMessage && (
           <div
             role="alert"
             aria-live="assertive"
-            className="p-3.5 rounded-sm bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 animate-in fade-in"
+            className="p-3.5 rounded-sm bg-destructive/10 border border-destructive/35 text-xs text-destructive flex items-start gap-2.5 animate-in fade-in"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="flex-1 text-[13px] leading-relaxed space-y-1">
               <p>{errorMessage}</p>
               {retryCooldown > 0 && (
-                <p className="font-mono text-xs text-red-700">
+                <p className="font-mono text-xs">
                   Please wait {retryCooldown}s before trying again.
                 </p>
               )}
@@ -189,12 +200,12 @@ function LoginPageContent() {
         )}
 
         {/* Login / MFA Card */}
-        <div className="bg-card rounded-md border border-forest/15 p-4 sm:p-7 shadow-sovereign-sm space-y-5">
+        <div className="bg-card rounded-md border border-border p-4 sm:p-7 shadow-sovereign-sm space-y-5">
           {!mfaChallengeToken ? (
             <form onSubmit={handlePasswordSubmit} className="space-y-4">
               {/* Identifier (Email or Phone) */}
               <div className="space-y-1">
-                <label htmlFor="login-id" className="text-xs font-medium text-charcoal block">
+                <label htmlFor="login-id" className="text-xs font-medium text-foreground block">
                   Email Address or Mobile Number
                 </label>
                 <input
@@ -205,19 +216,19 @@ function LoginPageContent() {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="ramesh@example.com or 9876543210"
-                  className="w-full h-11 px-3 text-sm bg-surface border border-forest/20 rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors"
+                  className="w-full min-h-[44px] px-3 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
                 />
               </div>
 
               {/* Password */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="login-password" className="text-xs font-medium text-charcoal block">
+                  <label htmlFor="login-password" className="text-xs font-medium text-foreground block">
                     Password
                   </label>
                   <Link
                     href="/auth/forgot-password"
-                    className="text-xs font-medium text-forest hover:text-forest-600 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs"
+                    className="text-xs font-medium text-brand-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs py-1"
                   >
                     Forgot password?
                   </Link>
@@ -231,15 +242,15 @@ function LoginPageContent() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full h-11 px-3 pr-10 text-sm bg-surface border border-forest/20 rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors"
+                    className="w-full min-h-[44px] px-3 pr-11 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] flex items-center justify-center text-charcoal-muted hover:text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center text-muted-foreground hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs"
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
                   </button>
                 </div>
               </div>
@@ -248,11 +259,11 @@ function LoginPageContent() {
               <Button
                 type="submit"
                 disabled={isLoading || retryCooldown > 0}
-                className="w-full h-11 bg-forest hover:bg-forest-600 text-ivory text-sm font-semibold rounded-xs shadow-xs transition-colors flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] text-sm font-semibold flex items-center justify-center gap-2"
               >
                 {isLoading ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     <span>Signing In...</span>
                   </>
                 ) : retryCooldown > 0 ? (
@@ -260,7 +271,7 @@ function LoginPageContent() {
                 ) : (
                   <>
                     <span>Sign In</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </>
                 )}
               </Button>
@@ -268,7 +279,7 @@ function LoginPageContent() {
           ) : (
             <form onSubmit={handleMfaSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="login-mfa-code" className="text-xs font-semibold text-charcoal block">
+                <label htmlFor="login-mfa-code" className="text-xs font-semibold text-foreground block">
                   {useRecoveryCode ? "Single-use recovery code" : "6-digit authenticator code"}
                 </label>
                 <input
@@ -287,23 +298,23 @@ function LoginPageContent() {
                     )
                   }
                   placeholder={useRecoveryCode ? "XXXXX-XXXXX" : "000000"}
-                  className="w-full h-11 px-3 text-center font-mono text-base tracking-[0.25em] bg-surface border border-forest/25 rounded-xs text-charcoal placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-forest"
+                  className="w-full min-h-[44px] px-3 text-center font-mono text-base tracking-[0.25em] bg-background border border-border-strong rounded-sm text-foreground placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
 
               <Button
                 type="submit"
                 disabled={isLoading || retryCooldown > 0}
-                className="w-full h-11 bg-forest hover:bg-forest-600 text-ivory text-sm font-semibold rounded-xs shadow-xs flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] text-sm font-semibold flex items-center justify-center gap-2"
               >
                 {isLoading ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     <span>Verifying...</span>
                   </>
                 ) : (
                   <>
-                    <KeyRound className="w-4 h-4 text-sand" />
+                    <KeyRound className="w-4 h-4" aria-hidden="true" />
                     <span>Verify &amp; Sign In</span>
                   </>
                 )}
@@ -317,7 +328,7 @@ function LoginPageContent() {
                     setMfaCode("");
                     setErrorMessage(null);
                   }}
-                  className="text-forest font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs"
+                  className="text-brand-ink font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs min-h-[44px] px-1"
                 >
                   {useRecoveryCode ? "Use authenticator app code" : "Use a recovery code"}
                 </button>
@@ -328,9 +339,9 @@ function LoginPageContent() {
                     setMfaCode("");
                     setErrorMessage(null);
                   }}
-                  className="inline-flex items-center gap-1 text-charcoal-muted hover:text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs"
+                  className="inline-flex items-center gap-1 text-muted-foreground hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs min-h-[44px] px-1"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Back</span>
                 </button>
               </div>
@@ -338,10 +349,10 @@ function LoginPageContent() {
           )}
 
           {/* Create Account Link */}
-          <div className="pt-2 text-center border-t border-forest/10">
-            <p className="text-xs text-charcoal-muted">
+          <div className="pt-2 text-center border-t border-divider">
+            <p className="text-xs text-muted-foreground">
               Don&apos;t have an account?{" "}
-              <Link href="/signup" className="font-semibold text-forest hover:text-forest-600 underline">
+              <Link href="/signup" className="font-semibold text-brand-ink hover:underline">
                 Create Account
               </Link>
             </p>
@@ -356,8 +367,8 @@ export default function LoginPage() {
   return (
     <React.Suspense
       fallback={
-        <div className="min-h-screen bg-background flex items-center justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-forest" />
+        <div className="min-h-screen bg-background flex items-center justify-center" role="status">
+          <Loader2 className="w-6 h-6 animate-spin text-brand-ink" aria-hidden="true" />
         </div>
       }
     >

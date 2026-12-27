@@ -18,6 +18,7 @@ import {
 } from "@/components/onboarding/sovereign-success-card";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 import {
   ShieldCheck,
   ChevronLeft,
@@ -91,6 +92,12 @@ export function OnboardingWizard({
 
   // Direct Account Creation Modal for unauthenticated artisans
   const [showDirectAuthModal, setShowDirectAuthModal] = React.useState(false);
+  const directAuthModalRef = useModalFocusTrap<HTMLDivElement>(showDirectAuthModal, () => {
+    setShowDirectAuthModal(false);
+    setAuthError(null);
+    setAuthPhoneError(null);
+    setAuthOtpError(null);
+  });
   const [authModalMode, setAuthModalMode] = React.useState<"register" | "login">("register");
   const [pendingSubmission, setPendingSubmission] = React.useState<ApprovedProfileSubmission | null>(null);
 
@@ -882,7 +889,13 @@ export function OnboardingWizard({
 
       {/* UNIFIED AUTHENTICATION & PROFILE PERSISTENCE MODAL */}
       {showDirectAuthModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in overflow-y-auto">
+        <div
+          ref={directAuthModalRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="onboarding-auth-modal-title"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in overflow-y-auto"
+        >
           <div className="bg-card w-full max-w-lg rounded-md border border-border p-4 sm:p-6 shadow-sovereign-lg space-y-4 relative my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <button
               type="button"
@@ -893,16 +906,16 @@ export function OnboardingWizard({
                 setAuthOtpError(null);
               }}
               className="absolute right-3 top-3 text-muted-foreground hover:text-brand-ink transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm"
-              aria-label="Close"
+              aria-label="Close registration modal"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
 
             <div className="space-y-1.5 text-center">
               <div className="w-11 h-11 rounded-sm bg-surface-subtle border border-border text-brand-ink mx-auto flex items-center justify-center">
-                <UserCheck className="w-5 h-5" />
+                <UserCheck className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
+              <h3 id="onboarding-auth-modal-title" className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
                 {authModalMode === "register" ? "Save Your Skill Profile" : "Sign In to Save Profile"}
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">

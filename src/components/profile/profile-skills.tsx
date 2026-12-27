@@ -20,7 +20,7 @@ function getSkillBadge(type: SkillVerificationType, t: any) {
     case "digilocker_verified":
       return (
         <Badge variant="verified" className="text-[10px] font-mono shrink-0">
-          INSTITUTION / DIGILOCKER VERIFIED
+          INSTITUTION VERIFIED
         </Badge>
       );
     case "third_party_verified":

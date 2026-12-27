@@ -16,6 +16,8 @@ export function MobileBottomNav() {
   const dashboardHref = React.useMemo(() => {
     if (!isAuthenticated || !user) return "/onboarding";
     switch (user.role) {
+      case "admin":
+        return "/admin/dashboard";
       case "contractor":
         return "/contractor/dashboard";
       case "vendor":
@@ -54,6 +56,7 @@ export function MobileBottomNav() {
       icon: isAuthenticated ? LayoutDashboard : UserCheck,
       active:
         pathname.startsWith("/dashboard") ||
+        pathname.startsWith("/admin") ||
         pathname.startsWith("/vendor") ||
         pathname.startsWith("/contractor") ||
         pathname.startsWith("/institution") ||

@@ -176,6 +176,8 @@ export function runStaticMigrationAndDriftAudit() {
     "admin_governance_audit_logs",
     "platform_feature_flags",
     "admin_dual_approval_requests",
+    "user_consents",
+    "privacy_data_requests",
   ];
   const missingTypeTokens = requiredTypeTokens.filter((tok) => !typesSrc.includes(tok));
   if (missingTypeTokens.length > 0) {
@@ -1518,6 +1520,102 @@ export function runLivePostgresVerification() {
       if (adminModAbuse.status !== 0) throw new Error("Admin abuse report moderation failed: " + adminModAbuse.stderr);
 
       return "Append-only admin audit, mandatory reason check, dual-approval anti-self-approval, feature flags & abuse reports RLS verified";
+    });
+
+    // T19: Phase 19 — Append-only user_consents immutability, privacy_data_requests owner isolation & tightened worker_privacy_settings RLS
+    runTest("T19: Phase 19 consent ledger immutability, privacy_data_requests RLS & worker_privacy_settings isolation", () => {
+      const seed19 = psql(`
+        INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+          ('99191919-1919-1919-1919-191919190001', 'u19a@phone.kaamsetu.internal', '{"full_name":"Privacy Worker A","role":"worker","phone":"+919864190001"}'),
+          ('99191919-1919-1919-1919-191919190002', 'u19b@phone.kaamsetu.internal', '{"full_name":"Privacy Customer B","role":"customer","phone":"+919864190002"}')
+        ON CONFLICT DO NOTHING;
+
+        INSERT INTO public.worker_profiles (id, user_id, registry_id, slug, occupation_id, headline, city, state, pincode, is_published)
+        VALUES (
+          '19191919-1919-1919-1919-191919190010',
+          '99191919-1919-1919-1919-191919190001',
+          'IN-AS-2026-1919-KS',
+          'privacy-worker-a-guwahati',
+          '11111111-1111-1111-1111-111111111101',
+          'Plumber',
+          'Guwahati',
+          'Assam',
+          '781001',
+          true
+        ) ON CONFLICT DO NOTHING;
+
+        INSERT INTO public.worker_privacy_settings (worker_profile_id)
+        VALUES ('19191919-1919-1919-1919-191919190010')
+        ON CONFLICT DO NOTHING;
+      `);
+      if (seed19.status !== 0) throw new Error("T19 seed failed: " + seed19.stderr);
+
+      // 1. User A inserts consent grant & withdrawal; cross-user User B cannot read User A's consents
+      const insConsent = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99191919-1919-1919-1919-191919190001';
+        INSERT INTO public.user_consents (id, user_id, consent_type, consent_version, consent_purpose, granted, action, source_surface)
+        VALUES ('19191919-1919-1919-1919-191919190020', '99191919-1919-1919-1919-191919190001', 'public_directory_listing', '2026.12-phase19', 'Public directory discovery', true, 'granted', 'privacy_center');
+        INSERT INTO public.user_consents (id, user_id, consent_type, consent_version, consent_purpose, granted, action, source_surface, withdrawn_at)
+        VALUES ('19191919-1919-1919-1919-191919190021', '99191919-1919-1919-1919-191919190001', 'public_directory_listing', '2026.12-phase19', 'Public directory discovery', false, 'withdrawn', 'privacy_center', now());
+        COMMIT;
+      `);
+      if (insConsent.status !== 0) throw new Error("User consent insert failed: " + insConsent.stderr);
+
+      // Append-only trigger blocks UPDATE and DELETE on user_consents
+      const updConsent = psql(`UPDATE public.user_consents SET granted = true WHERE id = '19191919-1919-1919-1919-191919190021';`);
+      const delConsent = psql(`DELETE FROM public.user_consents WHERE id = '19191919-1919-1919-1919-191919190021';`);
+      if (updConsent.status === 0 || delConsent.status === 0) {
+        throw new Error("user_consents append-only trigger failed to block UPDATE/DELETE!");
+      }
+
+      const userBReadsConsents = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99191919-1919-1919-1919-191919190002';
+        SELECT count(*) FROM public.user_consents WHERE user_id = '99191919-1919-1919-1919-191919190001';
+        COMMIT;
+      `);
+      if (userBReadsConsents.stdout.trim() !== "0") {
+        throw new Error(`Cross-user consent isolation failed: userB saw ${userBReadsConsents.stdout.trim()} rows`);
+      }
+
+      // 2. privacy_data_requests allows owner insert/select, blocks cross-user read & insert
+      const insReq = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99191919-1919-1919-1919-191919190001';
+        INSERT INTO public.privacy_data_requests (user_id, request_type, status, export_format, export_sha256, completed_at)
+        VALUES ('99191919-1919-1919-1919-191919190001', 'data_export', 'completed', 'json', 'sha256-t19-export', now());
+        COMMIT;
+      `);
+      if (insReq.status !== 0) throw new Error("privacy_data_requests insert failed: " + insReq.stderr);
+
+      const userBReadsReqs = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99191919-1919-1919-1919-191919190002';
+        SELECT count(*) FROM public.privacy_data_requests WHERE user_id = '99191919-1919-1919-1919-191919190001';
+        COMMIT;
+      `);
+      if (userBReadsReqs.stdout.trim() !== "0") {
+        throw new Error(`Cross-user privacy_data_requests isolation failed: userB saw ${userBReadsReqs.stdout.trim()}`);
+      }
+
+      // 3. Tightened worker_privacy_settings RLS prevents User B from reading Worker A's privacy settings
+      const userBReadsPrivacy = psql(`
+        BEGIN;
+        SET LOCAL ROLE authenticated;
+        SET LOCAL "request.jwt.claim.sub" = '99191919-1919-1919-1919-191919190002';
+        SELECT count(*) FROM public.worker_privacy_settings WHERE worker_profile_id = '19191919-1919-1919-1919-191919190010';
+        COMMIT;
+      `);
+      if (userBReadsPrivacy.stdout.trim() !== "0") {
+        throw new Error(`worker_privacy_settings RLS failed: userB saw ${userBReadsPrivacy.stdout.trim()}`);
+      }
+
+      return "Append-only user_consents, privacy_data_requests owner isolation, and tightened worker_privacy_settings RLS verified";
     });
   });
 

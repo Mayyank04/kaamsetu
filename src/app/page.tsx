@@ -607,7 +607,7 @@ export default function HomePage() {
             Honest trust labels, never unearned badges
           </h2>
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-            Brokers frequently take 30% to 45% of a worker&apos;s wage just for an introduction. KAAMSETU charges zero commission on worker wages and keeps your Aadhaar details private with secure digital verification.
+            Brokers frequently take 30% to 45% of a worker&apos;s wage just for an introduction. KAAMSETU charges zero commission on worker wages and keeps your Aadhaar details private with secure digital verification. KAAMSETU is an independent skill platform—not a government portal or UIDAI eKYC service—and never collects or stores raw 12-digit Aadhaar numbers.
           </p>
         </div>
 

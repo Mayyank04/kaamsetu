@@ -20,6 +20,7 @@ import { AvailabilitySettings } from "@/components/dashboard/availability-settin
 import { WorkHistoryView } from "@/components/dashboard/work-history-view";
 import { ReviewsView } from "@/components/dashboard/reviews-view";
 import { ProfileEditorModal } from "@/components/dashboard/profile-editor-modal";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 import {
   IntelligentVoiceAssistant,
   ExtractedVoiceIntent,
@@ -149,6 +150,9 @@ export function WorkerDashboardContainer({
     React.useState<WorkerDashboardTab>("dashboard");
   const [isEditModalOpen, setIsEditModalOpen] = React.useState(false);
   const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = React.useState(false);
+  const voiceModalRef = useModalFocusTrap<HTMLDivElement>(isVoiceAssistantOpen, () =>
+    setIsVoiceAssistantOpen(false)
+  );
   const [isPublishing, setIsPublishing] = React.useState(false);
   const [pendingInvitations, setPendingInvitations] = React.useState<any[]>([]);
   const [openOpportunities, setOpenOpportunities] = React.useState<any[]>([]);
@@ -1958,6 +1962,7 @@ export function WorkerDashboardContainer({
       {/* Voice Assistant Modal */}
       {isVoiceAssistantOpen && (
         <div
+          ref={voiceModalRef}
           role="dialog"
           aria-modal="true"
           aria-label="Voice profile assistant"

@@ -803,6 +803,16 @@ export async function updateAccountLifecycleStatus(params: {
 
       const { error } = await adminClient.from("profiles").update(patch).eq("id", params.targetUserId);
       if (!error) {
+        if (newStatus === "suspended" || newStatus === "deleted") {
+          await adminClient
+            .from("worker_profiles")
+            .update({ is_published: false, updated_at: nowIso })
+            .eq("user_id", params.targetUserId);
+          await adminClient
+            .from("vendors")
+            .update({ is_published: false, updated_at: nowIso })
+            .eq("user_id", params.targetUserId);
+        }
         try {
           await adminClient.auth.admin.updateUserById(params.targetUserId, {
             ban_duration: newStatus === "active" ? "none" : "876000h",
@@ -842,6 +852,9 @@ export async function updateAccountLifecycleStatus(params: {
     if (newStatus === "active") acc.suspended_at = null;
     acc.updated_at = nowIso;
     localDemoStore.saveAccount(acc);
+    if (newStatus === "suspended" || newStatus === "deleted") {
+      localDemoStore.unpublishProfilesForUser(params.targetUserId);
+    }
     updated = true;
   }
 

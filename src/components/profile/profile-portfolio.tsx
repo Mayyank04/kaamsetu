@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Briefcase, Calendar, ExternalLink, X, Quote } from "lucide-react";
 import { DashboardPortfolioItem } from "@/types/dashboard";
 import { useTranslation } from "@/lib/i18n/i18n-context";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface ProfilePortfolioProps {
   portfolio: DashboardPortfolioItem[];
@@ -14,6 +15,9 @@ export function ProfilePortfolio({ portfolio }: ProfilePortfolioProps) {
   const { t } = useTranslation();
   const [activeItem, setActiveItem] =
     React.useState<DashboardPortfolioItem | null>(null);
+  const lightboxRef = useModalFocusTrap<HTMLDivElement>(Boolean(activeItem), () =>
+    setActiveItem(null)
+  );
 
   return (
     <div className="rounded-md bg-card border border-border shadow-sovereign-sm p-5 sm:p-7 space-y-6">
@@ -63,9 +67,9 @@ export function ProfilePortfolio({ portfolio }: ProfilePortfolioProps) {
 
               <div className="p-4 space-y-2 flex-1 flex flex-col justify-between w-full">
                 <div>
-                  <h4 className="font-serif font-bold text-sm text-brand-ink line-clamp-1">
+                  <h3 className="font-serif font-bold text-sm text-brand-ink line-clamp-1">
                     {item.title}
-                  </h4>
+                  </h3>
 
                   {item.projectDate && (
                     <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono mt-1">
@@ -94,6 +98,7 @@ export function ProfilePortfolio({ portfolio }: ProfilePortfolioProps) {
       {/* Project Lightbox Preview Modal */}
       {activeItem && (
         <div
+          ref={lightboxRef}
           role="dialog"
           aria-modal="true"
           aria-labelledby="portfolio-preview-title"

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DashboardWorkerProfile } from "@/types/dashboard";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface ProfileEditorModalProps {
   profile: DashboardWorkerProfile;
@@ -22,6 +23,7 @@ export function ProfileEditorModal({
   onSave,
 }: ProfileEditorModalProps) {
   const [occupation, setOccupation] = React.useState(profile.occupation);
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
   const [headline, setHeadline] = React.useState(profile.headline);
   const [bio, setBio] = React.useState(profile.bio);
   const [yearsExperience, setYearsExperience] = React.useState(
@@ -135,6 +137,7 @@ export function ProfileEditorModal({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-profile-modal-title"

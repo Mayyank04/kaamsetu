@@ -519,6 +519,33 @@ interface PersistedDemoData {
   securityIncidents: Record<string, DemoSecurityIncidentRecord>;
   evidenceRecords: Record<string, DemoEvidenceRecord>;
   operationalRegions: Record<string, DemoOperationalRegionRecord>;
+  userConsents: Array<{
+    id: string;
+    user_id: string;
+    consent_type: string;
+    consent_version: string;
+    consent_purpose: string;
+    granted: boolean;
+    action: "granted" | "withdrawn";
+    source_surface: string;
+    granted_at: string;
+    withdrawn_at: string | null;
+    ip_hash: string | null;
+    context_metadata: Record<string, unknown> | null;
+  }>;
+  privacyDataRequests: Array<{
+    id: string;
+    user_id: string;
+    request_type: "data_export" | "account_deletion" | "consent_withdrawal";
+    status: "requested" | "processing" | "completed" | "rejected";
+    export_format: "json" | "csv" | "html" | null;
+    export_sha256: string | null;
+    retention_basis: string | null;
+    reason: string | null;
+    summary_metadata: Record<string, unknown>;
+    requested_at: string;
+    completed_at: string | null;
+  }>;
   workerAssociationEvents: Record<string, WorkerAssociationEvent>;
   institutions: Record<string, Institution & { user_id?: string | null; accreditation_code?: string | null; city?: string | null; pincode?: string | null; primary_trades?: string[] }>;
   institutionMembers: Record<string, DemoInstitutionMemberRecord>;
@@ -756,6 +783,8 @@ function createEmptyStore(): PersistedDemoData {
     securityIncidents: {},
     evidenceRecords: {},
     operationalRegions: defaultOperationalRegions(),
+    userConsents: [],
+    privacyDataRequests: [],
     workerAssociationEvents: {},
     institutions: {},
     institutionMembers: {},
@@ -817,6 +846,10 @@ function getMemoryContainer(): PersistedDemoData {
           operationalRegions: parsed.operationalRegions && Object.keys(parsed.operationalRegions).length > 0
             ? parsed.operationalRegions
             : defaultOperationalRegions(),
+          userConsents: Array.isArray(parsed.userConsents) ? parsed.userConsents : [],
+          privacyDataRequests: Array.isArray(parsed.privacyDataRequests)
+            ? parsed.privacyDataRequests
+            : [],
           workerAssociationEvents: parsed.workerAssociationEvents || {},
           institutions: parsed.institutions || {},
           institutionMembers: parsed.institutionMembers || {},
@@ -2699,6 +2732,100 @@ export const localDemoStore = {
     store.operationalRegions[reg.id] = reg;
     flushToDisk(store);
     return reg;
+  },
+
+  // --- Phase 19 Privacy, Consent Ledger & Erasure Helpers ---
+
+  appendUserConsent(record: PersistedDemoData["userConsents"][number]) {
+    const store = getMemoryContainer();
+    store.userConsents.push(record);
+    flushToDisk(store);
+    return record;
+  },
+
+  listUserConsents(userId: string): PersistedDemoData["userConsents"] {
+    const store = getMemoryContainer();
+    return store.userConsents
+      .filter((c) => c.user_id === userId)
+      .sort((a, b) => Date.parse(b.granted_at) - Date.parse(a.granted_at));
+  },
+
+  savePrivacyDataRequest(record: PersistedDemoData["privacyDataRequests"][number]) {
+    const store = getMemoryContainer();
+    store.privacyDataRequests.push(record);
+    flushToDisk(store);
+    return record;
+  },
+
+  listPrivacyDataRequests(userId: string): PersistedDemoData["privacyDataRequests"] {
+    const store = getMemoryContainer();
+    return store.privacyDataRequests
+      .filter((r) => r.user_id === userId)
+      .sort((a, b) => Date.parse(b.requested_at) - Date.parse(a.requested_at));
+  },
+
+  unpublishProfilesForUser(userId: string): { workerUnpublished: boolean; vendorUnpublished: boolean } {
+    const store = getMemoryContainer();
+    const nowIso = new Date().toISOString();
+    let workerUnpublished = false;
+    let vendorUnpublished = false;
+    for (const wp of Object.values(store.workerProfiles)) {
+      if (wp.user_id === userId && wp.is_published) {
+        wp.is_published = false;
+        wp.updated_at = nowIso;
+        workerUnpublished = true;
+      }
+    }
+    for (const vp of Object.values(store.vendorProfiles)) {
+      if (vp.userId === userId && vp.isPublished) {
+        vp.isPublished = false;
+        vp.updatedAt = nowIso;
+        vendorUnpublished = true;
+      }
+    }
+    if (workerUnpublished || vendorUnpublished) {
+      flushToDisk(store);
+    }
+    return { workerUnpublished, vendorUnpublished };
+  },
+
+  scrubDeletedAccount(userId: string, anonymizedPhone: string): boolean {
+    const store = getMemoryContainer();
+    const acc = store.accounts[userId];
+    if (!acc) return false;
+    const nowIso = new Date().toISOString();
+    acc.full_name = "Deleted Account";
+    acc.email = null;
+    acc.email_verified = false;
+    acc.phone = anonymizedPhone;
+    acc.account_status = "deleted";
+    acc.deleted_at = nowIso;
+    acc.updated_at = nowIso;
+
+    for (const wp of Object.values(store.workerProfiles)) {
+      if (wp.user_id === userId) {
+        wp.is_published = false;
+        wp.full_name = "Deleted Account";
+        wp.bio = "";
+        wp.avatar_url = null;
+        wp.updated_at = nowIso;
+      }
+    }
+    for (const vp of Object.values(store.vendorProfiles)) {
+      if (vp.userId === userId) {
+        vp.isPublished = false;
+        vp.showPhonePublicly = false;
+        vp.showAddressPublicly = false;
+        vp.businessPhone = "";
+        vp.email = null;
+        vp.ownerName = "Deleted Account";
+        vp.updatedAt = nowIso;
+      }
+    }
+    delete store.onboardingDrafts[userId];
+    delete store.vendorDrafts[userId];
+    flushToDisk(store);
+    return true;
   },
 
   reset(): void {
