@@ -486,24 +486,7 @@ export async function POST(request: NextRequest) {
         console.warn("[REGISTER_CONSENT_AUDIT_WARNING]", consentErr);
       }
 
-      // Scaffolding for contractor organizations
-      if (assignedRole === "contractor") {
-        try {
-          await adminClient.from("contractor_organizations").upsert(
-            {
-              id: crypto.randomUUID(),
-              owner_id: userId,
-              company_name: `${data.fullName} Enterprises`,
-              verification_status: "pending",
-              created_at: nowIso,
-              updated_at: nowIso,
-            },
-            { onConflict: "owner_id" }
-          );
-        } catch (contractorErr) {
-          console.warn("[REGISTER_CONTRACTOR_SCAFFOLD_WARNING]", contractorErr);
-        }
-      }
+      // Contractor organization details are collected during mandatory role onboarding (/onboarding).
       }
     }
 
@@ -561,6 +544,8 @@ export async function POST(request: NextRequest) {
         verification_method: verifiedMethod,
         phone_verified: isPhoneVerified,
         is_demo_account: true,
+        onboarding_completed: false,
+        onboarding_completed_at: null,
         created_at: nowIso,
         updated_at: nowIso,
       };
@@ -613,7 +598,10 @@ export async function POST(request: NextRequest) {
           phone: normalizedPhone,
           phoneVerified: isPhoneVerified,
           phoneVerificationStatus: phoneStatus,
+          onboardingCompleted: false,
         },
+        onboardingRequired: true,
+        onboardingUrl: "/onboarding",
         redirectUrl,
         correlationId,
       },

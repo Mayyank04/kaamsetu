@@ -45,11 +45,24 @@ export function getAllowedOrigins(requestOrigin?: string): Set<string> {
     );
   }
 
+  const isLocalLoopbackRequest = Boolean(
+    requestOrigin &&
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(requestOrigin)
+  );
+
   for (const candidate of candidates) {
     if (!candidate) continue;
     try {
       const parsed = new URL(candidate);
-      if (parsed.protocol === "https:" || (process.env.NODE_ENV !== "production" && parsed.protocol === "http:")) {
+      const isSameLoopback =
+        isLocalLoopbackRequest &&
+        parsed.protocol === "http:" &&
+        parsed.origin.toLowerCase() === requestOrigin!.toLowerCase();
+      if (
+        parsed.protocol === "https:" ||
+        (process.env.NODE_ENV !== "production" && parsed.protocol === "http:") ||
+        isSameLoopback
+      ) {
         allowed.add(parsed.origin.toLowerCase());
       }
     } catch {
@@ -91,7 +104,13 @@ export function validateApiCsrfAndOrigin(request: Pick<NextRequest, "method" | "
     return { allowed: true };
   }
 
-  const requestOrigin = request.nextUrl.origin;
+  const hostHeader = request.headers.get("host")?.toLowerCase();
+  const isLoopbackHost = Boolean(
+    hostHeader && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(hostHeader)
+  );
+  const requestOrigin = isLoopbackHost
+    ? `http://${hostHeader}`
+    : request.nextUrl.origin;
   const originHeader = request.headers.get("origin");
   const refererHeader = request.headers.get("referer");
   const secFetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();

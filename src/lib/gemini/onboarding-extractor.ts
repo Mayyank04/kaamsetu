@@ -66,12 +66,15 @@ async function generateWithTimeout(
     model,
     contents: prompt,
   });
+  // Prevent unhandled rejection if timeout wins the race
+  generatePromise.catch(() => {});
 
   let timer: NodeJS.Timeout;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(new Error(`TIMEOUT: Request to model ${model} exceeded ${timeoutMs}ms limit.`));
     }, timeoutMs);
+    timer.unref?.();
   });
 
   try {
@@ -87,8 +90,8 @@ export async function extractOnboardingProfile(
 ): Promise<OnboardingExtractedProfile> {
   const { transcript, language } = req;
 
-  // If live key is unconfigured, provide deterministic, high-fidelity extraction without fabrication
-  if (!isConfigured.gemini) {
+  // If live key is unconfigured (or explicitly unset in offline tests), use deterministic extraction without fabrication
+  if (!isConfigured.gemini || !process.env.GEMINI_API_KEY) {
     return extractDeterministicFallback(transcript, language);
   }
 

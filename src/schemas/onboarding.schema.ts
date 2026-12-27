@@ -71,7 +71,11 @@ export const onboardingExtractedProfileSchema = z.object({
   servicesOffered: z.array(
     z.object({
       title: z.string(),
-      indicativeRate: z.string().optional(),
+      indicativeRate: z
+        .string()
+        .nullable()
+        .optional()
+        .transform((v) => v ?? undefined),
     })
   ).default([]),
   headline: z.string().min(5),

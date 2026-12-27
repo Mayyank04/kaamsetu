@@ -25,6 +25,9 @@ export default async function InstitutionDashboardPage() {
   if (user.role !== "institution" && user.role !== "admin") {
     redirect(getDashboardPathForRole(user.role));
   }
+  if (user.role !== "admin" && user.onboardingCompleted === false) {
+    redirect("/onboarding");
+  }
 
   const [ownedInstitution, aggregateMetrics] = await Promise.all([
     user.institutionId
@@ -38,12 +41,18 @@ export default async function InstitutionDashboardPage() {
   if (!ownedInstitution) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-lg border border-forest/15 bg-white p-8 text-center">
-          <h1 className="text-xl font-semibold text-forest">Institution Profile Pending</h1>
-          <p className="mt-2 text-sm text-charcoal/70">
-            Your institutional account is not yet linked to an approved training partner record.
-            Contact KAAMSETU partner onboarding to complete institution provisioning.
+        <div className="max-w-md w-full rounded-md border border-border bg-card p-8 text-center space-y-4">
+          <h1 className="text-xl font-semibold text-brand-ink">Institution Profile Pending</h1>
+          <p className="text-sm text-muted-foreground">
+            Your institutional account is not yet linked to a training partner record.
+            Complete your institutional onboarding profile to get started.
           </p>
+          <a
+            href="/onboarding"
+            className="inline-flex h-11 items-center justify-center rounded-sm bg-primary px-5 text-sm font-semibold text-primary-foreground"
+          >
+            Complete Institution Onboarding
+          </a>
         </div>
       </div>
     );

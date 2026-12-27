@@ -1,6 +1,11 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
+import {
   Institution,
   InstitutionalCohort,
   CohortParticipant,
@@ -117,22 +122,37 @@ export async function getInstitutions(district?: string, status?: string): Promi
  * Retrieves a single institution by ID.
  */
 export async function getInstitutionById(id: string): Promise<Institution | null> {
+  if (isDemoPersistenceAllowed()) {
+    const localInst = localDemoStore.findInstitutionById(id);
+    if (localInst) return localInst;
+  }
+
   if (!isConfigured.supabase) {
     return DEMO_INSTITUTIONS.find((i) => i.id === id) || DEMO_INSTITUTIONS[0];
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("institutions")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("institutions")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
 
-  if (error && error.code !== "PGRST116") {
-    throw error;
+    if (error && error.code !== "PGRST116") {
+      if (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(error)) {
+        return localDemoStore.findInstitutionById(id) || DEMO_INSTITUTIONS.find((i) => i.id === id) || null;
+      }
+      throw error;
+    }
+
+    return data || DEMO_INSTITUTIONS.find((i) => i.id === id) || null;
+  } catch (err) {
+    if (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return localDemoStore.findInstitutionById(id) || DEMO_INSTITUTIONS.find((i) => i.id === id) || null;
+    }
+    throw err;
   }
-
-  return data || DEMO_INSTITUTIONS.find((i) => i.id === id) || null;
 }
 
 /**
@@ -194,6 +214,9 @@ export async function getInstitutionCohorts(institutionId: string): Promise<Coho
     .eq("institution_id", institutionId);
 
   if (error) {
+    if (isDemoPersistenceAllowed() && localDemoStore.findInstitutionById(institutionId)) {
+      return [];
+    }
     console.warn("Error fetching cohorts, using fallback fixtures:", error.message);
     return [
       {

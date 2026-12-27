@@ -22,7 +22,10 @@ export interface AuthenticatedUser {
   avatarUrl?: string | null;
   isDemo: boolean;
   accountStatus?: string;
+  isPhoneVerified?: boolean;
   phoneVerificationStatus?: string;
+  onboardingCompleted?: boolean;
+  onboardingCompletedAt?: string | null;
   mfaEnabled?: boolean;
   mfaVerified?: boolean;
   workerProfileId?: string | null;
@@ -112,11 +115,25 @@ export async function getAuthenticatedSession(): Promise<{
 
     if (authUser && !authErr) {
       // Query verified profile from public.profiles to get authoritative database role & account status
-      const { data: profile, error: profileErr } = await supabase
+      let profile: Record<string, any> | null = null;
+      let profileErr: { message?: string; code?: string } | null = null;
+      const primaryQuery = await supabase
         .from("profiles")
-        .select("id, role, full_name, phone, email, email_verified, avatar_url, is_verified, account_status, phone_verification_status, mfa_enabled")
+        .select("id, role, full_name, phone, email, email_verified, avatar_url, is_verified, account_status, phone_verification_status, mfa_enabled, onboarding_completed_at")
         .eq("id", authUser.id)
         .single();
+      profile = primaryQuery.data as Record<string, any> | null;
+      profileErr = primaryQuery.error;
+
+      if (profileErr && (profileErr.code === "PGRST204" || profileErr.message?.includes("onboarding_completed_at"))) {
+        const fallbackQuery = await supabase
+          .from("profiles")
+          .select("id, role, full_name, phone, email, email_verified, avatar_url, is_verified, account_status, phone_verification_status, mfa_enabled")
+          .eq("id", authUser.id)
+          .single();
+        profile = fallbackQuery.data as Record<string, any> | null;
+        profileErr = fallbackQuery.error;
+      }
 
       // FAIL CLOSED: Missing profile or DB query failure must never grant fallback role
       if (profileErr || !profile) {
@@ -186,6 +203,16 @@ export async function getAuthenticatedSession(): Promise<{
         }
       }
 
+      const onboardingCompletedAt = (profile.onboarding_completed_at as string | null | undefined) ?? null;
+      const onboardingCompleted =
+        verifiedRole === "admin" ||
+        Boolean(onboardingCompletedAt) ||
+        (verifiedRole === "worker" && Boolean(workerProfileId)) ||
+        (verifiedRole === "vendor" && Boolean(vendorId)) ||
+        (verifiedRole === "contractor" && Boolean(contractorOrgId)) ||
+        (verifiedRole === "institution" && Boolean(institutionId));
+      const resolvedPhoneStatus = (profile.phone_verification_status as string) || "not_verified";
+
       return {
         user: {
           id: authUser.id,
@@ -198,7 +225,10 @@ export async function getAuthenticatedSession(): Promise<{
           avatarUrl: profile.avatar_url || authUser.user_metadata?.avatar_url || null,
           isDemo: false,
           accountStatus: profile.account_status || "active",
-          phoneVerificationStatus: profile.phone_verification_status || "not_verified",
+          isPhoneVerified: resolvedPhoneStatus === "sms_verified" || resolvedPhoneStatus === "sandbox_verified",
+          phoneVerificationStatus: resolvedPhoneStatus,
+          onboardingCompleted,
+          onboardingCompletedAt,
           mfaEnabled: Boolean(profile.mfa_enabled),
           mfaVerified: false,
           workerProfileId,
@@ -241,15 +271,31 @@ export async function getAuthenticatedSession(): Promise<{
         let contractorOrgId: string | null = null;
         let institutionId: string | null = null;
         let vendorId: string | null = null;
+        let onboardingCompletedAt: string | null = null;
+        let explicitOnboardingCompleted: boolean | undefined = undefined;
 
         if (isConfigured.supabase) {
           try {
             const adminClient = createAdminClient();
-            const { data: profile, error: profileErr } = await adminClient
+            let profile: Record<string, any> | null = null;
+            let profileErr: { message?: string; code?: string } | null = null;
+            const primaryRes = await adminClient
               .from("profiles")
-              .select("id, role, full_name, phone, email, email_verified, avatar_url, account_status, phone_verification_status, mfa_enabled")
+              .select("id, role, full_name, phone, email, email_verified, avatar_url, account_status, phone_verification_status, mfa_enabled, onboarding_completed_at")
               .eq("id", verified.userId)
               .maybeSingle();
+            profile = primaryRes.data as Record<string, any> | null;
+            profileErr = primaryRes.error;
+
+            if (profileErr && (profileErr.code === "PGRST204" || profileErr.message?.includes("onboarding_completed_at"))) {
+              const retryRes = await adminClient
+                .from("profiles")
+                .select("id, role, full_name, phone, email, email_verified, avatar_url, account_status, phone_verification_status, mfa_enabled")
+                .eq("id", verified.userId)
+                .maybeSingle();
+              profile = retryRes.data as Record<string, any> | null;
+              profileErr = retryRes.error;
+            }
 
             if (!profileErr && !profile && !isDemoPersistenceAllowed()) {
               console.warn(`[AUTH_FAIL_CLOSED] Signed session user ${verified.userId} has no public.profiles record.`);
@@ -275,6 +321,10 @@ export async function getAuthenticatedSession(): Promise<{
               accountStatus = profile.account_status || "active";
               phoneVerificationStatus = profile.phone_verification_status || phoneVerificationStatus;
               mfaEnabled = Boolean(profile.mfa_enabled);
+              if (profile.onboarding_completed_at) {
+                onboardingCompletedAt = profile.onboarding_completed_at;
+                explicitOnboardingCompleted = true;
+              }
             }
 
             if (verifiedRole === "worker") {
@@ -337,6 +387,12 @@ export async function getAuthenticatedSession(): Promise<{
             phoneVerificationStatus = demoAcc.phone_verification_status || phoneVerificationStatus;
             mfaEnabled = Boolean(demoAcc.mfa_enabled);
             isDemoAccount = Boolean(demoAcc.is_demo_account);
+            if (typeof demoAcc.onboarding_completed === "boolean") {
+              explicitOnboardingCompleted = demoAcc.onboarding_completed;
+            }
+            if (demoAcc.onboarding_completed_at) {
+              onboardingCompletedAt = demoAcc.onboarding_completed_at;
+            }
           }
           if (!workerProfileId) {
             const demoWp = localDemoStore.findWorkerProfileByUserId(verified.userId);
@@ -345,7 +401,34 @@ export async function getAuthenticatedSession(): Promise<{
               slug = demoWp.slug;
             }
           }
+          if (!vendorId) {
+            const demoVendor = localDemoStore.findVendorProfileByUserId(verified.userId);
+            if (demoVendor) vendorId = demoVendor.id;
+          }
+          if (!contractorOrgId) {
+            const demoOrg = localDemoStore.findContractorOrgByOwnerId(verified.userId);
+            if (demoOrg) contractorOrgId = demoOrg.id;
+          }
+          if (!institutionId) {
+            const demoInst = localDemoStore.findInstitutionByUserId(verified.userId);
+            if (demoInst) institutionId = demoInst.id;
+          }
         }
+
+        const hasRoleEntity =
+          (verifiedRole === "worker" && Boolean(workerProfileId)) ||
+          (verifiedRole === "vendor" && Boolean(vendorId)) ||
+          (verifiedRole === "contractor" && Boolean(contractorOrgId)) ||
+          (verifiedRole === "institution" && Boolean(institutionId)) ||
+          (verifiedRole === "customer" &&
+            Boolean(isDemoPersistenceAllowed() && localDemoStore.findCustomerPreferencesByUserId(verified.userId)));
+
+        const onboardingCompleted =
+          verifiedRole === "admin"
+            ? true
+            : explicitOnboardingCompleted !== undefined
+              ? explicitOnboardingCompleted || hasRoleEntity
+              : Boolean(onboardingCompletedAt) || hasRoleEntity;
 
         return {
           user: {
@@ -359,7 +442,12 @@ export async function getAuthenticatedSession(): Promise<{
             avatarUrl: null,
             isDemo: isDemoAccount,
             accountStatus,
+            isPhoneVerified:
+              phoneVerificationStatus === "sms_verified" ||
+              phoneVerificationStatus === "sandbox_verified",
             phoneVerificationStatus,
+            onboardingCompleted,
+            onboardingCompletedAt,
             mfaEnabled,
             mfaVerified,
             workerProfileId,
@@ -368,7 +456,7 @@ export async function getAuthenticatedSession(): Promise<{
             vendorId,
             slug,
           },
-          isDemo: false,
+          isDemo: isDemoAccount,
         };
       }
     }

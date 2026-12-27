@@ -37,11 +37,16 @@ export function InstitutionDashboardView({
   cohorts,
   aggregateMetrics,
 }: InstitutionDashboardViewProps) {
-  const [selectedCohort, setSelectedCohort] = useState<CohortWithMetrics>(cohorts[0]);
-
-  const consentPercentage = Math.round(
-    (aggregateMetrics.totalConsentedWorkers / aggregateMetrics.totalEnrolledWorkers) * 100
+  const [selectedCohort, setSelectedCohort] = useState<CohortWithMetrics | null>(
+    cohorts[0] ?? null
   );
+
+  const consentPercentage =
+    aggregateMetrics.totalEnrolledWorkers > 0
+      ? Math.round(
+          (aggregateMetrics.totalConsentedWorkers / aggregateMetrics.totalEnrolledWorkers) * 100
+        )
+      : 0;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -71,9 +76,11 @@ export function InstitutionDashboardView({
                   <MapPin className="w-4 h-4 text-forest-600" />
                   {institution.district}, {institution.state}
                 </span>
-                <span className="text-xs text-forest-600">
-                  Contact: {institution.contact_email}
-                </span>
+                {institution.contact_email ? (
+                  <span className="text-xs text-forest-600">
+                    Contact: {institution.contact_email}
+                  </span>
+                ) : null}
               </p>
             </div>
           </div>
@@ -174,9 +181,16 @@ export function InstitutionDashboardView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Cohort Selector / List */}
         <div className="space-y-4">
-          <h2 className="text-lg font-bold text-forest-950">Active Vocational Cohorts</h2>
+          <h2 className="text-lg font-bold text-brand-ink">Active Vocational Cohorts</h2>
           <div className="space-y-3">
-            {cohorts.map((cohort) => {
+            {cohorts.length === 0 ? (
+              <div className="p-5 rounded-md border border-border bg-card text-sm space-y-2">
+                <p className="font-semibold text-foreground">No active cohorts yet</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Your institution profile is registered. Once your first training batch is created, trainee progress and DPDP consent metrics will appear here.
+                </p>
+              </div>
+            ) : cohorts.map((cohort) => {
               const isSelected = selectedCohort?.id === cohort.id;
               const fillPercentage = Math.round((cohort.enrolledCount / cohort.target_capacity) * 100);
 
@@ -228,7 +242,29 @@ export function InstitutionDashboardView({
         </div>
 
         {/* Selected Cohort Detail & Participant Privacy View */}
-        <div className="lg:col-span-2 bg-card rounded-md border border-forest/15 shadow-sovereign-sm p-6 space-y-6">
+        <div className="lg:col-span-2 bg-card rounded-md border border-border shadow-sovereign-sm p-6 space-y-6">
+          {!selectedCohort ? (
+            <div className="py-12 text-center space-y-3">
+              <div className="w-12 h-12 rounded-sm bg-surface-subtle border border-border text-brand-ink mx-auto flex items-center justify-center">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <h3 className="text-lg font-bold text-brand-ink font-serif">
+                Ready for Cohort Verification
+              </h3>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                {institution.name} ({institution.district}, {institution.state}) is onboarded with zero platform commission. No trainee cohorts have been enrolled yet.
+              </p>
+              <div className="pt-2">
+                <Link
+                  href="/onboarding"
+                  className="inline-flex h-10 items-center justify-center rounded-sm border border-border-strong px-4 text-xs font-semibold text-brand-ink hover:bg-surface-subtle"
+                >
+                  Update Institution Details
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-sand-100">
             <div>
               <div className="text-xs uppercase font-bold text-forest-600 tracking-wider">
@@ -348,6 +384,8 @@ export function InstitutionDashboardView({
               </table>
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

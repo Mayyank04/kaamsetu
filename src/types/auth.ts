@@ -20,6 +20,12 @@ export interface UserProfile {
   isPhoneVerified: boolean;
   phoneVerificationStatus?: string;
   isDigiLockerVerified: boolean;
+  onboardingCompleted?: boolean;
+  onboardingCompletedAt?: string | null;
+  workerProfileId?: string | null;
+  contractorOrgId?: string | null;
+  institutionId?: string | null;
+  vendorId?: string | null;
   mfaEnabled?: boolean;
   mfaVerified?: boolean;
   accountStatus?: string;

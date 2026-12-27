@@ -38,8 +38,8 @@ export interface SovereignCardData {
   city: string;
   state: string;
   dailyRateEstimate: {
-    min: number;
-    max: number;
+    min: number | null;
+    max: number | null;
   };
   skills: string[];
   equipmentHandled: string[];
@@ -204,7 +204,9 @@ export function SovereignSuccessCard({
                 )}
                 <span className="inline-flex items-center gap-1.5 bg-forest-900/80 px-2.5 py-1 rounded border border-sand/20">
                   <Layers className="w-3.5 h-3.5 text-sand" />
-                  ₹{cardData.dailyRateEstimate.min} - ₹{cardData.dailyRateEstimate.max} / day
+                  {cardData.dailyRateEstimate?.min && cardData.dailyRateEstimate?.max
+                    ? `₹${cardData.dailyRateEstimate.min} - ₹${cardData.dailyRateEstimate.max} / day`
+                    : "Rate discussed directly"}
                 </span>
               </div>
 

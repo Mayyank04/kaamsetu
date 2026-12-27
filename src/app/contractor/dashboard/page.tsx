@@ -20,6 +20,9 @@ export default async function ContractorDashboardPage() {
   if (user.role !== "contractor" && user.role !== "admin") {
     redirect(getDashboardPathForRole(user.role));
   }
+  if (user.role !== "admin" && user.onboardingCompleted === false) {
+    redirect("/onboarding");
+  }
 
   const dashboardData = await getContractorDashboardData(user.id);
   if (!dashboardData) {

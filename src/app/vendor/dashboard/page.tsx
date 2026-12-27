@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { VendorDashboardView } from "@/components/vendor/vendor-dashboard-view";
 import { getAuthenticatedSession, getDashboardPathForRole } from "@/lib/auth/server";
+import { VendorService } from "@/server/services/vendor.service";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -19,10 +20,21 @@ export default async function VendorDashboardPage() {
   if (user.role !== "vendor" && user.role !== "admin") {
     redirect(getDashboardPathForRole(user.role));
   }
+  if (user.role !== "admin" && user.onboardingCompleted === false) {
+    redirect("/onboarding");
+  }
+
+  let initialVendor = null;
+  try {
+    const result = await VendorService.getProfileForUser(user.id);
+    initialVendor = result.vendor;
+  } catch {
+    initialVendor = null;
+  }
 
   return (
     <div className="min-h-screen bg-background">
-      <VendorDashboardView initialVendor={null} />
+      <VendorDashboardView initialVendor={initialVendor} />
     </div>
   );
 }

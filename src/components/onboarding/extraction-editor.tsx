@@ -76,6 +76,9 @@ export function ExtractionEditor({
   const [dailyRateMax, setDailyRateMax] = React.useState<number | null>(
     (extractedData as any).dailyRateMax ?? null
   );
+  const [isPublished, setIsPublished] = React.useState<boolean>(true);
+  const [consentAccepted, setConsentAccepted] = React.useState<boolean>(true);
+  const [consentError, setConsentError] = React.useState<string | null>(null);
 
   const allStates = React.useMemo(() => GeographicAuthorizationService.getAllStates(), []);
   const availableDistricts = React.useMemo(() => {
@@ -128,6 +131,11 @@ export function ExtractionEditor({
       return;
     }
     setPinError(null);
+    if (!consentAccepted) {
+      setConsentError("Please confirm your craft declaration and privacy settings to continue.");
+      return;
+    }
+    setConsentError(null);
 
     onApprove({
       fullName,
@@ -156,6 +164,7 @@ export function ExtractionEditor({
       bio,
       languages: [language.toUpperCase(), "Hindi"],
       voiceTranscript,
+      isPublished,
       allowNonDispatchProfile: true, // Seamless nationwide worker identity onboarding
     });
   };
@@ -165,11 +174,11 @@ export function ExtractionEditor({
       {/* Missing Fields Notice (Non-invention principle) */}
       {extractedData.missingFields && extractedData.missingFields.length > 0 && (
         <div className="rounded-md bg-sand/20 border border-sand/40 p-4 space-y-2 text-xs">
-          <div className="flex items-center gap-2 text-forest font-bold">
+          <div className="flex items-center gap-2 text-brand-ink font-bold">
             <AlertTriangle className="h-4 w-4 text-sand-800" />
             <span>{i18n.missingFieldsAlert}</span>
           </div>
-          <ul className="list-disc list-inside text-charcoal-muted space-y-0.5 pl-2">
+          <ul className="list-disc list-inside text-muted-foreground space-y-0.5 pl-2">
             {extractedData.missingFields.map((field, idx) => (
               <li key={idx}>{field}</li>
             ))}
@@ -178,18 +187,18 @@ export function ExtractionEditor({
       )}
 
       {/* Main Review Card */}
-      <div className="rounded-md border border-forest/15 bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-forest/10 pb-4">
+      <div className="rounded-md border border-border bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-divider pb-4">
           <div>
-            <h3 className="font-bold text-forest text-lg">
+            <h3 className="font-bold text-brand-ink text-lg">
               {i18n.extractedTitle}
             </h3>
-            <p className="text-xs text-charcoal-muted">
+            <p className="text-xs text-muted-foreground">
               Self-declared trade testimony. Review and edit any field before credential minting.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            <Badge variant="outline" className="text-xs bg-forest/5 text-forest border-forest/20 font-mono py-1">
+            <Badge variant="outline" className="text-xs bg-surface-subtle text-brand-ink border-border-strong font-mono py-1">
               Self-Declared Testimony
             </Badge>
             <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-900 border-amber-300 font-mono py-1">
@@ -199,8 +208,8 @@ export function ExtractionEditor({
         </div>
 
         {/* Profile Identity Type */}
-        <div className="p-3 bg-forest/5 rounded-xs border border-forest/15 space-y-2 text-xs">
-          <label className="font-bold uppercase tracking-wider text-forest block">
+        <div className="p-3 bg-surface-subtle rounded-xs border border-border space-y-2 text-xs">
+          <label className="font-bold uppercase tracking-wider text-brand-ink block">
             Workforce Role Category *
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -209,8 +218,8 @@ export function ExtractionEditor({
               onClick={() => setProfileType("service_professional")}
               className={`p-2.5 rounded-xs border text-left transition-colors cursor-pointer ${
                 profileType === "service_professional"
-                  ? "bg-forest text-ivory border-forest font-bold"
-                  : "bg-card text-charcoal border-forest/20 hover:bg-forest/5"
+                  ? "bg-primary text-primary-foreground border-forest font-bold"
+                  : "bg-card text-foreground border-border-strong hover:bg-surface-subtle"
               }`}
             >
               <div className="font-semibold text-xs">Service Professional</div>
@@ -221,8 +230,8 @@ export function ExtractionEditor({
               onClick={() => setProfileType("goods_vendor")}
               className={`p-2.5 rounded-xs border text-left transition-colors cursor-pointer ${
                 profileType === "goods_vendor"
-                  ? "bg-forest text-ivory border-forest font-bold"
-                  : "bg-card text-charcoal border-forest/20 hover:bg-forest/5"
+                  ? "bg-primary text-primary-foreground border-forest font-bold"
+                  : "bg-card text-foreground border-border-strong hover:bg-surface-subtle"
               }`}
             >
               <div className="font-semibold text-xs">Local Vendor / Merchant</div>
@@ -233,8 +242,8 @@ export function ExtractionEditor({
               onClick={() => setProfileType("hybrid_artisan")}
               className={`p-2.5 rounded-xs border text-left transition-colors cursor-pointer ${
                 profileType === "hybrid_artisan"
-                  ? "bg-forest text-ivory border-forest font-bold"
-                  : "bg-card text-charcoal border-forest/20 hover:bg-forest/5"
+                  ? "bg-primary text-primary-foreground border-forest font-bold"
+                  : "bg-card text-foreground border-border-strong hover:bg-surface-subtle"
               }`}
             >
               <div className="font-semibold text-xs">Hybrid Artisan</div>
@@ -246,12 +255,12 @@ export function ExtractionEditor({
         {/* Vendor Specific Inputs if goods_vendor or hybrid_artisan */}
         {(profileType === "goods_vendor" || profileType === "hybrid_artisan") && (
           <div className="p-3.5 bg-sand/15 rounded-xs border border-sand/40 space-y-3 text-xs">
-            <div className="font-bold text-forest uppercase tracking-wider text-[11px]">
+            <div className="font-bold text-brand-ink uppercase tracking-wider text-[11px]">
               Vendor Stall & Business Setup Details
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="font-semibold text-charcoal block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Business / Stall Name
                 </label>
                 <input
@@ -259,17 +268,17 @@ export function ExtractionEditor({
                   placeholder="e.g. Maa Kamakhya Fresh Greens"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xs border border-forest/20 text-xs text-forest bg-card focus:outline-none focus:border-forest"
+                  className="w-full h-10 px-3 rounded-xs border border-border-strong text-xs text-brand-ink bg-card focus:outline-none focus:border-forest"
                 />
               </div>
               <div>
-                <label className="font-semibold text-charcoal block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Stall Type
                 </label>
                 <select
                   value={stallType}
                   onChange={(e) => setStallType(e.target.value as any)}
-                  className="w-full h-10 px-2 rounded-xs border border-forest/20 text-xs text-forest bg-card focus:outline-none focus:border-forest"
+                  className="w-full h-10 px-2 rounded-xs border border-border-strong text-xs text-brand-ink bg-card focus:outline-none focus:border-forest"
                 >
                   <option value="fixed_stall">Fixed Market Stall</option>
                   <option value="mobile_cart">Mobile Cart / Thela</option>
@@ -280,7 +289,7 @@ export function ExtractionEditor({
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-charcoal block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Operating Hours
                 </label>
                 <input
@@ -288,7 +297,7 @@ export function ExtractionEditor({
                   placeholder="e.g. 06:00 - 13:00, 16:30 - 20:30"
                   value={operatingHours}
                   onChange={(e) => setOperatingHours(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xs border border-forest/20 text-xs text-forest bg-card focus:outline-none focus:border-forest"
+                  className="w-full h-10 px-3 rounded-xs border border-border-strong text-xs text-brand-ink bg-card focus:outline-none focus:border-forest"
                 />
               </div>
             </div>
@@ -298,7 +307,7 @@ export function ExtractionEditor({
         {/* Basic Info Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div>
-            <label className="font-bold uppercase tracking-wider text-charcoal-muted block mb-1">
+            <label className="font-bold uppercase tracking-wider text-muted-foreground block mb-1">
               Full Legal / Trade Name *
             </label>
             <input
@@ -306,12 +315,12 @@ export function ExtractionEditor({
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               required
-              className="w-full h-11 px-3 rounded-xs border border-forest/20 text-sm font-semibold text-forest focus:outline-none focus:border-forest"
+              className="w-full h-11 px-3 rounded-xs border border-border-strong text-sm font-semibold text-brand-ink focus:outline-none focus:border-forest"
             />
           </div>
 
           <div>
-            <label className="font-bold uppercase tracking-wider text-charcoal-muted block mb-1">
+            <label className="font-bold uppercase tracking-wider text-muted-foreground block mb-1">
               Primary Trade / Craft *
             </label>
             <input
@@ -319,12 +328,12 @@ export function ExtractionEditor({
               value={occupation}
               onChange={(e) => setOccupation(e.target.value)}
               required
-              className="w-full h-11 px-3 rounded-xs border border-forest/20 text-sm font-semibold text-forest focus:outline-none focus:border-forest"
+              className="w-full h-11 px-3 rounded-xs border border-border-strong text-sm font-semibold text-brand-ink focus:outline-none focus:border-forest"
             />
           </div>
 
           <div>
-            <label className="font-bold uppercase tracking-wider text-charcoal-muted block mb-1">
+            <label className="font-bold uppercase tracking-wider text-muted-foreground block mb-1">
               Years of Hands-on Experience
             </label>
             <input
@@ -334,13 +343,13 @@ export function ExtractionEditor({
               placeholder="Unreported (Optional)"
               value={yearsExperience ?? ""}
               onChange={(e) => setYearsExperience(e.target.value === "" ? null : Math.max(0, parseInt(e.target.value, 10)))}
-              className="w-full h-11 px-3 rounded-xs border border-forest/20 text-sm font-semibold text-forest focus:outline-none focus:border-forest"
+              className="w-full h-11 px-3 rounded-xs border border-border-strong text-sm font-semibold text-brand-ink focus:outline-none focus:border-forest"
             />
           </div>
 
           {/* Trade Classification Suggestion (Truthful, non-fabricated, editable) */}
           <div>
-            <label className="font-bold uppercase tracking-wider text-charcoal-muted block mb-1">
+            <label className="font-bold uppercase tracking-wider text-muted-foreground block mb-1">
               Trade Classification Suggestion (NCO 2015)
             </label>
             <input
@@ -348,18 +357,18 @@ export function ExtractionEditor({
               value={ncoCode}
               onChange={(e) => setNcoCode(e.target.value)}
               placeholder="e.g. 7411.0100 - Electrical Mechanics & Solar Mounts"
-              className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs font-mono text-forest focus:outline-none focus:border-forest"
+              className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs font-mono text-brand-ink focus:outline-none focus:border-forest"
             />
-            <span className="text-[10px] text-charcoal-muted mt-1 block">
+            <span className="text-[10px] text-muted-foreground mt-1 block">
               Suggested code based on testimony. Not a formal government certification or NSQF diploma.
             </span>
           </div>
         </div>
 
         {/* Operating Location & Live Geographic Validation */}
-        <div className="space-y-4 pt-2 border-t border-forest/10">
+        <div className="space-y-4 pt-2 border-t border-divider">
           <div className="flex items-center justify-between">
-            <label className="font-bold uppercase tracking-wider text-xs text-forest block">
+            <label className="font-bold uppercase tracking-wider text-xs text-brand-ink block">
               Operating Location & PIN Code (All 28 States & 8 UTs) *
             </label>
             <span className="text-[11px] text-forest/70 font-medium">
@@ -370,7 +379,7 @@ export function ExtractionEditor({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 lg:grid-cols-4">
             {/* 1. State / UT Dropdown */}
             <div>
-              <label className="text-[10px] uppercase font-bold text-charcoal-muted block mb-1">State / UT *</label>
+              <label className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">State / UT *</label>
               <select
                 value={state}
                 onChange={(e) => {
@@ -378,7 +387,7 @@ export function ExtractionEditor({
                   setDistrict("");
                 }}
                 required
-                className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs text-forest bg-card focus:outline-none focus:border-forest"
+                className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs text-brand-ink bg-card focus:outline-none focus:border-forest"
               >
                 <option value="">Select State / UT</option>
                 {allStates.map((st) => (
@@ -391,12 +400,12 @@ export function ExtractionEditor({
 
             {/* 2. District Dropdown */}
             <div>
-              <label className="text-[10px] uppercase font-bold text-charcoal-muted block mb-1">District</label>
+              <label className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">District</label>
               {availableDistricts.length > 0 ? (
                 <select
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs text-forest bg-card focus:outline-none focus:border-forest"
+                  className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs text-brand-ink bg-card focus:outline-none focus:border-forest"
                 >
                   <option value="">Select District</option>
                   {availableDistricts.map((d) => (
@@ -411,27 +420,27 @@ export function ExtractionEditor({
                   placeholder="District (e.g. Kamrup)"
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
-                  className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs text-forest focus:outline-none focus:border-forest"
+                  className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs text-brand-ink focus:outline-none focus:border-forest"
                 />
               )}
             </div>
 
             {/* 3. City / Town / Village */}
             <div>
-              <label className="text-[10px] uppercase font-bold text-charcoal-muted block mb-1">City / Town / Village *</label>
+              <label className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">City / Town / Village *</label>
               <input
                 type="text"
                 placeholder="City or Town (e.g. Guwahati)"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 required
-                className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs text-forest focus:outline-none focus:border-forest"
+                className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs text-brand-ink focus:outline-none focus:border-forest"
               />
             </div>
 
             {/* 4. PIN Code */}
             <div>
-              <label className="text-[10px] uppercase font-bold text-charcoal-muted block mb-1">6-Digit PIN *</label>
+              <label className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">6-Digit PIN *</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -444,7 +453,7 @@ export function ExtractionEditor({
                   setPincode(e.target.value.replace(/\D/g, ""));
                   if (pinError) setPinError(null);
                 }}
-                className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs font-mono text-forest focus:outline-none focus:border-forest"
+                className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs font-mono text-brand-ink focus:outline-none focus:border-forest"
               />
             </div>
           </div>
@@ -454,7 +463,7 @@ export function ExtractionEditor({
             <button
               type="button"
               onClick={() => setIsManualLocality(!isManualLocality)}
-              className="text-[11px] text-forest underline hover:text-forest-dark"
+              className="text-[11px] text-brand-ink underline hover:text-forest-dark"
             >
               {isManualLocality ? "− Hide locality or village name" : "+ Add specific village, hamlet, or ward"}
             </button>
@@ -465,19 +474,19 @@ export function ExtractionEditor({
                   placeholder="Village / Locality / Ward Name"
                   value={locality}
                   onChange={(e) => setLocality(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xs border border-forest/20 text-xs text-forest focus:outline-none focus:border-forest"
+                  className="w-full h-9 px-3 rounded-xs border border-border-strong text-xs text-brand-ink focus:outline-none focus:border-forest"
                 />
               </div>
             )}
           </div>
 
           {pinError && (
-            <p className="text-xs text-red-600 font-medium">{pinError}</p>
+            <p className="text-xs text-destructive font-medium">{pinError}</p>
           )}
 
           {/* Incomplete PIN Guidance Notice */}
           {isPinIncomplete && (
-            <div className="p-2.5 rounded-md text-xs border border-forest/15 bg-sand/15 text-forest flex items-center gap-2">
+            <div className="p-2.5 rounded-md text-xs border border-border bg-sand/15 text-brand-ink flex items-center gap-2">
               <Info className="w-4 h-4 text-forest/70 shrink-0" />
               <span>Enter 6-digit Indian PIN code to verify service coverage ({normalizedPin.length}/6 digits).</span>
             </div>
@@ -491,7 +500,7 @@ export function ExtractionEditor({
                   ? "bg-emerald-50 text-emerald-900 border-emerald-200"
                   : geoStatus.status === "NON_DISPATCH_AREA"
                   ? "bg-teal-50 text-teal-900 border-teal-200"
-                  : "bg-sand/30 text-forest border-forest/20"
+                  : "bg-sand/30 text-brand-ink border-border-strong"
               }`}
             >
               {geoStatus.status === "AUTHORIZED" ? (
@@ -506,7 +515,7 @@ export function ExtractionEditor({
                       ? "Active Class B Controlled Rollout Zone"
                       : "Nationwide Sovereign Workforce Registry"}
                   </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-forest/10 font-mono">
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-subtle font-mono">
                     {geoStatus.status === "AUTHORIZED" ? "Full Dispatch & Profile" : "Identity, Profile & Credential Active"}
                   </span>
                 </div>
@@ -521,15 +530,15 @@ export function ExtractionEditor({
         </div>
 
         {/* Daily Rate Expectation (Optional) */}
-        <div className="p-4 rounded-xs bg-forest/5 border border-forest/10 space-y-2 text-xs">
-          <label className="font-bold uppercase tracking-wider text-forest block">
+        <div className="p-4 rounded-xs bg-surface-subtle border border-divider space-y-2 text-xs">
+          <label className="font-bold uppercase tracking-wider text-brand-ink block">
             Estimated Daily Rate Range (₹ / day, Optional)
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <span className="text-[10px] text-charcoal-muted block">Minimum Daily Rate</span>
+              <span className="text-[10px] text-muted-foreground block">Minimum Daily Rate</span>
               <div className="relative mt-1">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-charcoal-muted text-xs">₹</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-xs">₹</span>
                 <input
                   type="number"
                   min="0"
@@ -537,15 +546,15 @@ export function ExtractionEditor({
                   placeholder="Unstated (e.g. 900)"
                   value={dailyRateMin ?? ""}
                   onChange={(e) => setDailyRateMin(e.target.value === "" ? null : Math.max(0, parseInt(e.target.value, 10)))}
-                  className="w-full h-10 pl-7 pr-3 rounded-xs border border-forest/20 text-xs font-mono font-bold text-forest bg-card"
+                  className="w-full h-10 pl-7 pr-3 rounded-xs border border-border-strong text-xs font-mono font-bold text-brand-ink bg-card"
                 />
               </div>
             </div>
 
             <div>
-              <span className="text-[10px] text-charcoal-muted block">Maximum Daily Rate</span>
+              <span className="text-[10px] text-muted-foreground block">Maximum Daily Rate</span>
               <div className="relative mt-1">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-charcoal-muted text-xs">₹</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-xs">₹</span>
                 <input
                   type="number"
                   min={dailyRateMin ?? 0}
@@ -553,7 +562,7 @@ export function ExtractionEditor({
                   placeholder="Unstated (e.g. 1600)"
                   value={dailyRateMax ?? ""}
                   onChange={(e) => setDailyRateMax(e.target.value === "" ? null : Math.max(0, parseInt(e.target.value, 10)))}
-                  className="w-full h-10 pl-7 pr-3 rounded-xs border border-forest/20 text-xs font-mono font-bold text-forest bg-card"
+                  className="w-full h-10 pl-7 pr-3 rounded-xs border border-border-strong text-xs font-mono font-bold text-brand-ink bg-card"
                 />
               </div>
             </div>
@@ -562,7 +571,7 @@ export function ExtractionEditor({
 
         {/* Skills Tag Management */}
         <div className="space-y-3">
-          <label className="font-bold uppercase tracking-wider text-xs text-forest block">
+          <label className="font-bold uppercase tracking-wider text-xs text-brand-ink block">
             {i18n.editSkillsTitle} *
           </label>
 
@@ -570,7 +579,7 @@ export function ExtractionEditor({
             {skills.map((skill, index) => (
               <span
                 key={index}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-forest/5 text-forest border border-forest/15 text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-subtle text-brand-ink border border-border text-xs font-medium"
               >
                 <span>{skill}</span>
                 <button
@@ -591,14 +600,14 @@ export function ExtractionEditor({
               placeholder={i18n.addSkillPlaceholder}
               value={newSkillInput}
               onChange={(e) => setNewSkillInput(e.target.value)}
-              className="flex-1 h-10 px-3 rounded-xs border border-forest/20 text-xs text-forest focus:outline-none focus:border-forest"
+              className="flex-1 h-10 px-3 rounded-xs border border-border-strong text-xs text-brand-ink focus:outline-none focus:border-forest"
             />
             <Button
               type="button"
               onClick={handleAddSkill}
               variant="outline"
               size="sm"
-              className="border-forest/20 text-forest text-xs"
+              className="border-border-strong text-brand-ink text-xs"
             >
               <Plus className="h-3.5 w-3.5 mr-1" />
               {i18n.addSkillBtn}
@@ -609,7 +618,7 @@ export function ExtractionEditor({
         {/* Headline & Bio */}
         <div className="space-y-3">
           <div>
-            <label className="font-bold uppercase tracking-wider text-xs text-forest block mb-1">
+            <label className="font-bold uppercase tracking-wider text-xs text-brand-ink block mb-1">
               Public Trade Headline *
             </label>
             <input
@@ -617,12 +626,12 @@ export function ExtractionEditor({
               value={headline}
               onChange={(e) => setHeadline(e.target.value)}
               required
-              className="w-full h-11 px-3 rounded-xs border border-forest/20 text-xs font-semibold text-forest focus:outline-none focus:border-forest"
+              className="w-full h-11 px-3 rounded-xs border border-border-strong text-xs font-semibold text-brand-ink focus:outline-none focus:border-forest"
             />
           </div>
 
           <div>
-            <label className="font-bold uppercase tracking-wider text-xs text-forest block mb-1">
+            <label className="font-bold uppercase tracking-wider text-xs text-brand-ink block mb-1">
               Artisan Profile Bio & Trade Experience *
             </label>
             <textarea
@@ -630,23 +639,60 @@ export function ExtractionEditor({
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               required
-              className="w-full p-3 rounded-xs border border-forest/20 text-xs text-forest focus:outline-none focus:border-forest leading-relaxed font-sans"
+              className="w-full p-3 rounded-xs border border-border-strong text-xs text-brand-ink focus:outline-none focus:border-forest leading-relaxed font-sans"
             />
           </div>
         </div>
 
+        {/* Privacy Visibility & Consent */}
+        <div className="space-y-3 rounded-sm border border-border bg-surface-elevated p-4 text-xs">
+          <div className="font-bold uppercase tracking-wider text-brand-ink">
+            Privacy & Directory Visibility
+          </div>
+          <label className="flex items-start gap-2.5 cursor-pointer text-foreground">
+            <input
+              type="checkbox"
+              checked={isPublished}
+              onChange={(e) => setIsPublished(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded-xs border-border-strong"
+            />
+            <span>
+              List my skill profile publicly in KAAMSETU search so nearby customers and contractors can discover my work. (Uncheck to keep a private digital card only.)
+            </span>
+          </label>
+          <label className="flex items-start gap-2.5 cursor-pointer text-foreground">
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(e) => {
+                setConsentAccepted(e.target.checked);
+                if (e.target.checked) setConsentError(null);
+              }}
+              className="mt-0.5 w-4 h-4 rounded-xs border-border-strong"
+            />
+            <span>
+              I confirm these craft details are truthful and consent to creating my KAAMSETU digital skill profile.
+            </span>
+          </label>
+          {consentError && (
+            <p role="alert" className="text-xs text-destructive font-medium">
+              {consentError}
+            </p>
+          )}
+        </div>
+
         {/* Submit Actions */}
-        <div className="pt-4 border-t border-forest/10 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-[11px] text-charcoal-muted">
-            By proceeding, you attest to the accuracy of your craft declaration under KAAMSETU&apos;s sovereign trust framework.
+        <div className="pt-4 border-t border-divider flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p className="text-xs text-muted-foreground">
+            Self-declared skills are clearly labeled until endorsed or institutionally verified.
           </p>
 
           <Button
             type="submit"
             disabled={isSubmitting || skills.length === 0}
-            className="w-full sm:w-auto h-11 px-8 bg-forest hover:bg-forest-500 text-ivory font-bold text-xs shadow-sovereign-sm"
+            className="w-full sm:w-auto h-11 px-8 font-bold text-xs shadow-sovereign-sm"
           >
-            {isSubmitting ? "Minting Sovereign Identity..." : i18n.approveBtn}
+            {isSubmitting ? "Saving Skill Profile..." : i18n.approveBtn}
           </Button>
         </div>
       </div>

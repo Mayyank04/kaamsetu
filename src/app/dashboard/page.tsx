@@ -20,6 +20,9 @@ export default async function DashboardPage() {
   if (user.role !== "worker" && user.role !== "admin") {
     redirect(getDashboardPathForRole(user.role));
   }
+  if (user.role !== "admin" && user.onboardingCompleted === false) {
+    redirect("/onboarding");
+  }
 
   const dashboardData = await getWorkerDashboardData(user.slug || undefined);
 

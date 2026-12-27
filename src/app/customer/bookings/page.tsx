@@ -18,6 +18,9 @@ export default async function CustomerBookingsPage() {
   if (!user) {
     redirect("/login?redirect=/customer/bookings");
   }
+  if (user.role !== "admin" && user.onboardingCompleted === false) {
+    redirect("/onboarding");
+  }
 
   const initialBookings = await getCustomerBookings(user.id);
 

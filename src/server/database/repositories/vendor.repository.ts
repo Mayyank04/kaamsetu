@@ -9,6 +9,11 @@ import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import { VendorProfile } from "@/types/vendor";
 import { VendorProfileUpsertInput } from "@/schemas/vendor.schema";
 import { ConfigurationError } from "@/lib/errors/app-error";
+import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 
 assertServerOnly("src/server/database/repositories/vendor.repository");
 
@@ -30,69 +35,92 @@ export class VendorRepository {
       if (this.isStrictProduction()) {
         throw new ConfigurationError("Database backend unavailable in production.");
       }
-      return { vendor: null, notice: "Supabase not configured locally." };
+      const localVendor = isDemoPersistenceAllowed()
+        ? localDemoStore.findVendorProfileByUserId(userId)
+        : null;
+      return {
+        vendor: localVendor,
+        notice: localVendor ? undefined : "Supabase not configured locally.",
+      };
     }
 
-    const supabase = await createServerSupabaseClient();
-    const { data: vendor, error: vendorError } = await supabase
-      .from("vendors")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (!vendorError && vendor) {
-      return { vendor: vendor as unknown as VendorProfile };
+    if (isDemoPersistenceAllowed()) {
+      const localVendor = localDemoStore.findVendorProfileByUserId(userId);
+      if (localVendor) {
+        return { vendor: localVendor };
+      }
     }
 
-    const { data: wp } = await supabase
-      .from("worker_profiles")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
+    try {
+      const supabase = await createServerSupabaseClient();
+      const { data: vendor, error: vendorError } = await supabase
+        .from("vendors")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
 
-    if (!wp) {
-      return { vendor: null };
+      if (!vendorError && vendor) {
+        return { vendor: vendor as unknown as VendorProfile };
+      }
+
+      const { data: wp } = await supabase
+        .from("worker_profiles")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (!wp) {
+        return { vendor: null };
+      }
+
+      const fallbackVendor: VendorProfile = {
+        id: wp.id,
+        userId: wp.user_id,
+        businessName: wp.business_name || wp.headline || "My Local Craft Enterprise",
+        displayName: wp.headline || "Verified Artisan",
+        ownerName: "Business Owner",
+        primaryCategory: "home_repair",
+        secondaryCategories: [],
+        subcategory: "electrician",
+        businessDescription: wp.bio || "",
+        preferredLanguage: "hi",
+        supportedCustomerLanguages: wp.languages || ["hi", "en"],
+        businessPhone: "",
+        contactPreference: (wp.contact_preference as VendorProfile["contactPreference"]) || "phone",
+        businessAddress: wp.locality || wp.city || "",
+        state: wp.state || "Assam",
+        district: wp.district || "",
+        city: wp.city || "Guwahati",
+        locality: wp.locality || "",
+        pincode: wp.pincode || "781001",
+        stallType: (wp.stall_type as VendorProfile["stallType"]) || "fixed_stall",
+        operatingHours: wp.operating_hours || "09:00 AM - 07:00 PM",
+        serviceRadiusKm: wp.service_radius_km || 15,
+        deliveryAvailable: Boolean(wp.delivery_available),
+        productCatalog: (wp.product_catalog as VendorProfile["productCatalog"]) || [],
+        priceModel: "daily",
+        priceRangeMin: wp.daily_rate_min || 800,
+        priceRangeMax: wp.daily_rate_max || 2500,
+        availability: "open_today",
+        yearsInBusiness: wp.years_experience || 5,
+        categoryAttributes: {},
+        verificationStatus: wp.aadhaar_verified ? "institution_verified" : "self_declared",
+        profileCompletion: wp.profile_completion_percentage || 80,
+        isPublished: wp.is_published ?? true,
+        createdAt: wp.created_at || new Date().toISOString(),
+        updatedAt: wp.updated_at || new Date().toISOString(),
+      };
+
+      return { vendor: fallbackVendor };
+    } catch (err) {
+      if (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+        return { vendor: localDemoStore.findVendorProfileByUserId(userId) };
+      }
+      if (!this.isStrictProduction()) {
+        return { vendor: isDemoPersistenceAllowed() ? localDemoStore.findVendorProfileByUserId(userId) : null };
+      }
+      throw err;
     }
-
-    const fallbackVendor: VendorProfile = {
-      id: wp.id,
-      userId: wp.user_id,
-      businessName: wp.business_name || wp.headline || "My Local Craft Enterprise",
-      displayName: wp.headline || "Verified Artisan",
-      ownerName: "Business Owner",
-      primaryCategory: "home_repair",
-      secondaryCategories: [],
-      subcategory: "electrician",
-      businessDescription: wp.bio || "",
-      preferredLanguage: "hi",
-      supportedCustomerLanguages: wp.languages || ["hi", "en"],
-      businessPhone: "",
-      contactPreference: (wp.contact_preference as VendorProfile["contactPreference"]) || "phone",
-      businessAddress: wp.locality || wp.city || "",
-      state: wp.state || "Assam",
-      district: wp.district || "",
-      city: wp.city || "Guwahati",
-      locality: wp.locality || "",
-      pincode: wp.pincode || "781001",
-      stallType: (wp.stall_type as VendorProfile["stallType"]) || "fixed_stall",
-      operatingHours: wp.operating_hours || "09:00 AM - 07:00 PM",
-      serviceRadiusKm: wp.service_radius_km || 15,
-      deliveryAvailable: Boolean(wp.delivery_available),
-      productCatalog: (wp.product_catalog as VendorProfile["productCatalog"]) || [],
-      priceModel: "daily",
-      priceRangeMin: wp.daily_rate_min || 800,
-      priceRangeMax: wp.daily_rate_max || 2500,
-      availability: "open_today",
-      yearsInBusiness: wp.years_experience || 5,
-      categoryAttributes: {},
-      verificationStatus: wp.aadhaar_verified ? "institution_verified" : "self_declared",
-      profileCompletion: wp.profile_completion_percentage || 80,
-      isPublished: wp.is_published ?? true,
-      createdAt: wp.created_at || new Date().toISOString(),
-      updatedAt: wp.updated_at || new Date().toISOString(),
-    };
-
-    return { vendor: fallbackVendor };
   }
 
   public static async upsertByUserId(

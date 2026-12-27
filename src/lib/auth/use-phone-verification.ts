@@ -165,7 +165,11 @@ export function usePhoneVerification(options: UsePhoneVerificationOptions) {
         if (typeof data.retryAfterSeconds === "number" && data.retryAfterSeconds > 0) {
           setResendCooldown(data.retryAfterSeconds);
         }
-        throw new Error(data.message || "Failed to send verification code. Please check your number.");
+        throw new Error(
+          data.message ||
+            data.error?.message ||
+            "Failed to send verification code. Please check your number."
+        );
       }
 
       setNormalizedPhone(phoneCheck.e164);
@@ -211,7 +215,11 @@ export function usePhoneVerification(options: UsePhoneVerificationOptions) {
       });
       const data = await res.json();
       if (!res.ok || !data.success || !data.verificationProof) {
-        throw new Error(data.message || "Invalid verification code. Please check and try again.");
+        throw new Error(
+          data.message ||
+            data.error?.message ||
+            "Invalid verification code. Please check and try again."
+        );
       }
 
       setVerificationProof(data.verificationProof);

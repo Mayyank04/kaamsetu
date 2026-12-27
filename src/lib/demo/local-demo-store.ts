@@ -12,7 +12,41 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import { AppRole, Booking, BookingStatus } from "@/types/database.types";
+import {
+  AppRole,
+  Booking,
+  BookingStatus,
+  ContractorOrganization,
+  Institution,
+} from "@/types/database.types";
+import { VendorProfile } from "@/types/vendor";
+
+export interface DemoOnboardingDraftRecord {
+  user_id: string;
+  role: AppRole;
+  workflow_style: "guided_12_step" | "voice_attestation" | "role_guided";
+  language: string;
+  current_step: number;
+  payload: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DemoCustomerPreferenceRecord {
+  user_id: string;
+  display_name: string;
+  city: string;
+  state: string;
+  district: string;
+  locality: string;
+  pincode: string;
+  preferred_language: string;
+  service_interests: string[];
+  contact_preference: "phone" | "whatsapp" | "in_app";
+  is_dispatch_eligible: boolean;
+  created_at: string;
+  updated_at: string;
+}
 
 export interface DemoRecoveryCodeRecord {
   id: string;
@@ -59,6 +93,9 @@ export interface DemoAccountRecord {
   verification_method: string;
   phone_verified: boolean;
   is_demo_account: boolean;
+  onboarding_completed?: boolean;
+  onboarding_completed_at?: string | null;
+  privacy_preferences?: Record<string, unknown>;
   mfa_enabled?: boolean;
   mfa_encrypted_secret?: string | null;
   mfa_last_verified_step?: number | null;
@@ -113,6 +150,11 @@ export interface DemoWorkerProfileRecord {
 interface PersistedDemoData {
   accounts: Record<string, DemoAccountRecord>;
   workerProfiles: Record<string, DemoWorkerProfileRecord>;
+  vendorProfiles: Record<string, VendorProfile>;
+  contractorOrgs: Record<string, ContractorOrganization>;
+  institutions: Record<string, Institution & { user_id?: string | null; accreditation_code?: string | null; city?: string | null; pincode?: string | null; primary_trades?: string[] }>;
+  customerPreferences: Record<string, DemoCustomerPreferenceRecord>;
+  onboardingDrafts: Record<string, DemoOnboardingDraftRecord>;
   bookings: Record<string, Booking>;
   consumedProofJtis: Record<string, number>;
   sessions: Record<string, DemoSessionRecord>;
@@ -161,6 +203,11 @@ function createEmptyStore(): PersistedDemoData {
   return {
     accounts: {},
     workerProfiles: {},
+    vendorProfiles: {},
+    contractorOrgs: {},
+    institutions: {},
+    customerPreferences: {},
+    onboardingDrafts: {},
     bookings: {},
     consumedProofJtis: {},
     sessions: {},
@@ -178,6 +225,11 @@ function getMemoryContainer(): PersistedDemoData {
         g.__kaamsetu_isolated_demo_store = {
           accounts: parsed.accounts || {},
           workerProfiles: parsed.workerProfiles || {},
+          vendorProfiles: parsed.vendorProfiles || {},
+          contractorOrgs: parsed.contractorOrgs || {},
+          institutions: parsed.institutions || {},
+          customerPreferences: parsed.customerPreferences || {},
+          onboardingDrafts: parsed.onboardingDrafts || {},
           bookings: parsed.bookings || {},
           consumedProofJtis: parsed.consumedProofJtis || {},
           sessions: parsed.sessions || {},
@@ -258,9 +310,161 @@ export const localDemoStore = {
 
   saveWorkerProfile(profile: DemoWorkerProfileRecord): DemoWorkerProfileRecord {
     const store = getMemoryContainer();
-    store.workerProfiles[profile.id] = profile;
+    // Enforce one worker profile per user_id: preserve original id/registry_id/slug on updates
+    const existing = Object.values(store.workerProfiles).find(
+      (wp) => wp.user_id === profile.user_id
+    );
+    const merged: DemoWorkerProfileRecord = existing
+      ? {
+          ...profile,
+          id: existing.id,
+          registry_id: existing.registry_id,
+          slug: existing.slug,
+          created_at: existing.created_at,
+        }
+      : profile;
+    store.workerProfiles[merged.id] = merged;
     flushToDisk(store);
-    return profile;
+    return merged;
+  },
+
+  markAccountOnboardingCompleted(
+    userId: string,
+    privacyPreferences?: Record<string, unknown>
+  ): void {
+    const store = getMemoryContainer();
+    const acc = store.accounts[userId];
+    if (acc) {
+      const nowIso = new Date().toISOString();
+      acc.onboarding_completed = true;
+      acc.onboarding_completed_at = acc.onboarding_completed_at || nowIso;
+      if (privacyPreferences) {
+        acc.privacy_preferences = {
+          ...(acc.privacy_preferences || {}),
+          ...privacyPreferences,
+        };
+      }
+      acc.updated_at = nowIso;
+      flushToDisk(store);
+    }
+  },
+
+  saveOnboardingDraft(draft: DemoOnboardingDraftRecord): DemoOnboardingDraftRecord {
+    const store = getMemoryContainer();
+    const existing = store.onboardingDrafts[draft.user_id];
+    const saved: DemoOnboardingDraftRecord = {
+      ...draft,
+      created_at: existing?.created_at || draft.created_at,
+    };
+    store.onboardingDrafts[draft.user_id] = saved;
+    flushToDisk(store);
+    return saved;
+  },
+
+  getOnboardingDraft(userId: string): DemoOnboardingDraftRecord | null {
+    const store = getMemoryContainer();
+    return store.onboardingDrafts[userId] || null;
+  },
+
+  deleteOnboardingDraft(userId: string): void {
+    const store = getMemoryContainer();
+    if (store.onboardingDrafts[userId]) {
+      delete store.onboardingDrafts[userId];
+      flushToDisk(store);
+    }
+  },
+
+  saveVendorProfile(profile: VendorProfile): VendorProfile {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.vendorProfiles).find(
+      (v) => v.userId === profile.userId
+    );
+    const merged: VendorProfile = existing
+      ? { ...profile, id: existing.id, createdAt: existing.createdAt }
+      : profile;
+    store.vendorProfiles[merged.id] = merged;
+    flushToDisk(store);
+    return merged;
+  },
+
+  findVendorProfileByUserId(userId: string): VendorProfile | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.vendorProfiles).find((v) => v.userId === userId) || null
+    );
+  },
+
+  saveContractorOrg(org: ContractorOrganization): ContractorOrganization {
+    const store = getMemoryContainer();
+    const existing = Object.values(store.contractorOrgs).find(
+      (c) => c.owner_id === org.owner_id
+    );
+    const merged: ContractorOrganization = existing
+      ? { ...org, id: existing.id, created_at: existing.created_at }
+      : org;
+    store.contractorOrgs[merged.id] = merged;
+    flushToDisk(store);
+    return merged;
+  },
+
+  findContractorOrgByOwnerId(ownerId: string): ContractorOrganization | null {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.contractorOrgs).find((c) => c.owner_id === ownerId) || null
+    );
+  },
+
+  saveInstitution(
+    inst: Institution & {
+      user_id?: string | null;
+      accreditation_code?: string | null;
+      city?: string | null;
+      pincode?: string | null;
+      primary_trades?: string[];
+    }
+  ) {
+    const store = getMemoryContainer();
+    const existing = inst.user_id
+      ? Object.values(store.institutions).find((i) => i.user_id === inst.user_id)
+      : store.institutions[inst.id];
+    const merged = existing
+      ? { ...inst, id: existing.id, created_at: existing.created_at }
+      : inst;
+    store.institutions[merged.id] = merged;
+    flushToDisk(store);
+    return merged;
+  },
+
+  findInstitutionByUserId(userId: string) {
+    const store = getMemoryContainer();
+    return (
+      Object.values(store.institutions).find((i) => i.user_id === userId) || null
+    );
+  },
+
+  findInstitutionById(id: string) {
+    const store = getMemoryContainer();
+    return store.institutions[id] || null;
+  },
+
+  saveCustomerPreferences(
+    pref: DemoCustomerPreferenceRecord
+  ): DemoCustomerPreferenceRecord {
+    const store = getMemoryContainer();
+    const existing = store.customerPreferences[pref.user_id];
+    const merged: DemoCustomerPreferenceRecord = existing
+      ? { ...pref, created_at: existing.created_at }
+      : pref;
+    store.customerPreferences[pref.user_id] = merged;
+    flushToDisk(store);
+    return merged;
+  },
+
+  findCustomerPreferencesByUserId(
+    userId: string
+  ): DemoCustomerPreferenceRecord | null {
+    const store = getMemoryContainer();
+    return store.customerPreferences[userId] || null;
   },
 
   findWorkerProfileByUserId(userId: string): DemoWorkerProfileRecord | null {

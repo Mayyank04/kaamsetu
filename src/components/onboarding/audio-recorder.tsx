@@ -220,14 +220,14 @@ export function AudioRecorder({
     <div className="space-y-6 max-w-3xl mx-auto">
       {/* Speech Support Warning if voice recognition unavailable */}
       {!speechSupported && (
-        <div className="rounded-sm bg-sand/20 border border-sand/40 p-4 flex items-start gap-3 text-xs text-charcoal">
-          <AlertCircle className="h-5 w-5 text-sand-800 shrink-0 mt-0.5" />
+        <div className="rounded-sm bg-status-warning-bg border border-status-warning/30 p-4 flex items-start gap-3 text-xs text-status-warning">
+          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <strong className="text-forest block">
+            <strong className="block font-semibold">
               Browser Voice Recognition Not Detected
             </strong>
-            <p className="text-charcoal-muted leading-relaxed">
-              Your browser does not natively expose the Web Speech API. You can type or paste your craft details below, or load realistic sample testimonies to test the AI extractor.
+            <p className="leading-relaxed opacity-90">
+              Your browser does not expose the Web Speech API. Type or paste your craft details below, or load a sample testimony to continue.
             </p>
           </div>
         </div>
@@ -235,12 +235,12 @@ export function AudioRecorder({
 
       {/* Voice Attestation Controls Box */}
       {activeMode === "voice" && speechSupported && (
-        <div className="rounded-md border border-forest/15 bg-card p-4 sm:p-6 shadow-sovereign-sm text-center space-y-6">
+        <div className="rounded-md border border-border bg-card p-4 sm:p-6 shadow-sovereign-sm text-center space-y-6">
           <div className="space-y-2">
-            <span className="text-xs font-bold uppercase tracking-widest text-forest">
+            <span className="text-xs font-bold uppercase tracking-widest text-brand-ink">
               {isRecording ? i18n.recordingActive : i18n.recordPrompt}
             </span>
-            <div className="font-mono text-2xl font-bold text-forest">
+            <div className="font-mono text-2xl font-bold text-brand-ink tabular-nums">
               {formatTimer(recordingSeconds)}
             </div>
           </div>
@@ -278,13 +278,14 @@ export function AudioRecorder({
           )}
 
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
-            <span className="text-charcoal-muted">
+            <span className="text-muted-foreground">
               {isRecording ? "Click square to finish speaking" : "Click mic to speak in your language"}
             </span>
-            <span>•</span>
+            <span aria-hidden="true">•</span>
             <button
+              type="button"
               onClick={() => setActiveMode("text")}
-              className="text-forest hover:underline font-semibold"
+              className="text-brand-ink hover:underline font-semibold min-h-[36px]"
             >
               Switch to text typing
             </button>
@@ -293,15 +294,15 @@ export function AudioRecorder({
       )}
 
       {/* Real-Time Transcript & Review Editor */}
-      <div className="rounded-md border border-forest/15 bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-forest/10 pb-3">
+      <div className="rounded-md border border-border bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-4">
+        <div className="flex items-center justify-between border-b border-divider pb-3">
           <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-forest" />
-            <h3 className="font-bold text-sm text-forest uppercase tracking-wide">
+            <FileText className="h-4 w-4 text-brand-ink" />
+            <h3 className="font-bold text-sm text-brand-ink uppercase tracking-wide">
               {i18n.reviewTranscript}
             </h3>
           </div>
-          <span className="text-[11px] text-charcoal-muted">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {transcript.trim().length} characters
           </span>
         </div>
@@ -311,23 +312,25 @@ export function AudioRecorder({
           onChange={(e) => onChangeTranscript(e.target.value)}
           rows={5}
           placeholder={i18n.placeholderTranscript}
-          className="w-full rounded-sm border border-forest/20 p-4 text-sm text-foreground bg-paper-grid focus:outline-none focus:border-forest focus:ring-1 focus:ring-forest leading-relaxed font-sans"
+          aria-label={i18n.reviewTranscript}
+          className="w-full rounded-sm border border-border-strong p-4 text-sm text-foreground bg-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring leading-relaxed font-sans"
         />
 
         {/* Quick Sample Testimonies Loader for Testing */}
         {i18n.sampleTestimonies && i18n.sampleTestimonies.length > 0 && (
-          <div className="space-y-2 pt-1 border-t border-forest/10">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-muted block">
-              Quick Test Samples ({language.toUpperCase()}):
+          <div className="space-y-2 pt-2 border-t border-divider">
+            <span className="text-xs font-semibold text-muted-foreground block">
+              Example Craft Descriptions ({language.toUpperCase()}):
             </span>
             <div className="flex flex-wrap gap-2">
               {i18n.sampleTestimonies.map((s, idx) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => handleLoadSample(s.text)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xs bg-forest/5 hover:bg-forest/10 text-forest text-xs font-medium border border-forest/10 transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-sm bg-surface-subtle hover:bg-surface-elevated text-brand-ink text-xs font-medium border border-border transition-colors"
                 >
-                  <Play className="h-3 w-3 text-forest" />
+                  <Play className="h-3 w-3 shrink-0" />
                   <span>{s.title}</span>
                 </button>
               ))}
@@ -336,27 +339,28 @@ export function AudioRecorder({
         )}
       </div>
 
-      {/* Action CTA to trigger Gemini Extraction */}
+      {/* Action CTA to trigger Structured Extraction */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-        <p className="text-xs text-charcoal-muted max-w-sm">
-          Gemini strictly structures only what you stated without inventing unstated details.
+        <p className="text-xs text-muted-foreground max-w-sm">
+          We structure only the craft details you state above without inventing experience or credentials.
         </p>
 
         <Button
+          type="button"
           variant="default"
           size="lg"
-          onClick={onAnalyze}
+          onClick={() => onAnalyze()}
           disabled={isAnalyzing || transcript.trim().length < 10}
-          className="bg-forest hover:bg-forest-500 text-ivory font-bold h-12 px-8 w-full sm:w-auto shadow-sm"
+          className="font-bold h-12 px-8 w-full sm:w-auto shadow-sm"
         >
           {isAnalyzing ? (
             <>
-              <RefreshCw className="mr-2 h-4 w-4 animate-spin text-sand" />
-              Analyzing with Gemini AI...
+              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              Extracting Trade Details...
             </>
           ) : (
             <>
-              <FileText className="mr-2 h-4 w-4 text-sand" />
+              <FileText className="mr-2 h-4 w-4" />
               {i18n.analyzeBtn}
             </>
           )}

@@ -1,6 +1,11 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 import {
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
+import {
   ContractorOrganization,
   ContractorWorkforce,
   ContractorProject,
@@ -21,6 +26,11 @@ export type InsertContractorProject = Database["public"]["Tables"]["contractor_p
  * Retrieves the contractor organization owned by the given user.
  */
 export async function getContractorOrganization(ownerId: string): Promise<ContractorOrganization | null> {
+  if (isDemoPersistenceAllowed()) {
+    const localOrg = localDemoStore.findContractorOrgByOwnerId(ownerId);
+    if (localOrg) return localOrg;
+  }
+
   if (!isConfigured.supabase) {
     // Deterministic mock organization for Aarav Mehta (demo persona)
     return {
@@ -40,22 +50,34 @@ export async function getContractorOrganization(ownerId: string): Promise<Contra
     };
   }
 
-  const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase
-    .from("contractor_organizations")
-    .select("*")
-    .eq("owner_id", ownerId)
-    .maybeSingle();
+  try {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("contractor_organizations")
+      .select("*")
+      .eq("owner_id", ownerId)
+      .maybeSingle();
 
-  if (error && error.code !== "PGRST116") {
-    if (error.code === "PGRST205" || error.message.includes("schema cache") || error.message.includes("does not exist")) {
-      return null;
+    if (error && error.code !== "PGRST116") {
+      if (
+        error.code === "PGRST205" ||
+        error.message.includes("schema cache") ||
+        error.message.includes("does not exist") ||
+        (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(error))
+      ) {
+        return null;
+      }
+      console.error("Error fetching contractor organization:", error);
+      throw error;
     }
-    console.error("Error fetching contractor organization:", error);
-    throw error;
-  }
 
-  return data;
+    return data;
+  } catch (err) {
+    if (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+      return localDemoStore.findContractorOrgByOwnerId(ownerId);
+    }
+    throw err;
+  }
 }
 
 /**
@@ -257,7 +279,12 @@ export async function getContractorWorkforce(orgId: string): Promise<WorkforceMe
     .eq("organization_id", orgId);
 
   if (error) {
-    if (error.code === "PGRST205" || error.message.includes("schema cache") || error.message.includes("does not exist")) {
+    if (
+      error.code === "PGRST205" ||
+      error.message.includes("schema cache") ||
+      error.message.includes("does not exist") ||
+      (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(error))
+    ) {
       return [];
     }
     console.error("Error fetching contractor workforce:", error);
@@ -446,7 +473,12 @@ export async function getContractorProjects(orgId: string): Promise<ContractorPr
     .order("created_at", { ascending: false });
 
   if (error) {
-    if (error.code === "PGRST205" || error.message.includes("schema cache") || error.message.includes("does not exist")) {
+    if (
+      error.code === "PGRST205" ||
+      error.message.includes("schema cache") ||
+      error.message.includes("does not exist") ||
+      (isDemoPersistenceAllowed() && isNetworkOrConnectivityError(error))
+    ) {
       return [];
     }
     throw error;
