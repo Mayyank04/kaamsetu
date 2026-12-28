@@ -15,7 +15,7 @@
       ]
     },
     {
-      "source": "/api/(health|auth/health)",
+      "source": "/api/(health|ready|auth/health)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -833,7 +833,12 @@ export async function validatePayoutRateLimit(
  * Strictly fails closed in live production; degrades safely in offline non-prod tests.
  */
 export async function validatePublicUtilityRateLimit(
-  namespace: "api:translate" | "api:translate:detect" | "api:voice:tts" | "api:ai:extract",
+  namespace:
+    | "api:translate"
+    | "api:translate:detect"
+    | "api:voice:tts"
+    | "api:ai:extract"
+    | "api:telemetry:errors",
   clientIp: string = "127.0.0.1",
   maxRequests: number = 30,
   windowSeconds: number = 60

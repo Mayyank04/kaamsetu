@@ -199,15 +199,15 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
         <div className="space-y-1.5 pt-1 flex-1">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
             {isVendor &&
-            professional.productCatalog &&
-            professional.productCatalog.length > 0
+              professional.productCatalog &&
+              professional.productCatalog.length > 0
               ? "Featured Goods & Items"
               : "Specialized Skills"}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {isVendor &&
-            professional.productCatalog &&
-            professional.productCatalog.length > 0 ? (
+              professional.productCatalog &&
+              professional.productCatalog.length > 0 ? (
               professional.productCatalog.slice(0, 3).map((item, i) => (
                 <span
                   key={item.id || i}
@@ -250,19 +250,19 @@ export function ProfessionalCard({ professional }: ProfessionalCardProps) {
         <div className="min-w-0">
           <span className="text-xs text-muted-foreground block">
             {isVendor &&
-            professional.productCatalog &&
-            professional.productCatalog.length > 0
+              professional.productCatalog &&
+              professional.productCatalog.length > 0
               ? "Starting Price"
               : "Estimated Daily Rate"}
           </span>
           <span className="text-xs font-bold text-brand-ink tabular-nums">
             {isVendor &&
-            professional.productCatalog &&
-            professional.productCatalog.length > 0
+              professional.productCatalog &&
+              professional.productCatalog.length > 0
               ? `₹${professional.productCatalog[0].price} / ${professional.productCatalog[0].unit}`
               : professional.dailyRateEstimate &&
-                  professional.dailyRateEstimate.min > 0 &&
-                  professional.dailyRateEstimate.max > 0
+                professional.dailyRateEstimate.min > 0 &&
+                professional.dailyRateEstimate.max > 0
                 ? `${formatINR(professional.dailyRateEstimate.min)} – ${formatINR(professional.dailyRateEstimate.max)}`
                 : "Request quote"}
           </span>

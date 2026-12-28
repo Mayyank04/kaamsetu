@@ -49,6 +49,8 @@ const SUITES = {
     "test/phase-18-admin-governance.test.ts",
     "test/phase-19-privacy-accessibility.test.ts",
     "test/phase-21-api-contracts-security.test.ts",
+    "test/phase-22-production-infrastructure.test.ts",
+    "test/phase-23-controlled-deployment.test.ts",
   ],
   integration: [
     "test/phase-03-database-integrity.test.ts",
