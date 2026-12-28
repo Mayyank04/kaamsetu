@@ -5,6 +5,7 @@
  * with bundled offline shell fallback in ./mobile.
  */
 const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.kaamsetu.cv";
+const allowPreviewHost = process.env.KAAMSETU_ALLOW_PREVIEW_HOST === "true";
 
 const config = {
   appId: "in.kaamsetu.platform",
@@ -17,8 +18,8 @@ const config = {
     allowNavigation: [
       "www.kaamsetu.cv",
       "kaamsetu.cv",
-      "kaamsetu-neon.vercel.app",
       "*.supabase.co",
+      ...(allowPreviewHost ? ["kaamsetu-neon.vercel.app"] : []),
     ],
   },
   android: {

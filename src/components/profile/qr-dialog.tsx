@@ -6,7 +6,7 @@ import Link from "next/link";
 import { X, QrCode, ShieldCheck, Download, Copy, Check, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
-import QRCode from "qrcode";
+import { generateQrDataUrl } from "@/lib/qr/generate";
 
 interface QRDialogProps {
   isOpen: boolean;
@@ -29,15 +29,10 @@ export function QRDialog({
 
   React.useEffect(() => {
     if (isOpen && verificationUrl) {
-      QRCode.toDataURL(verificationUrl, {
-        width: 260,
-        margin: 2,
-        color: {
-          dark: "#153E35",
-          light: "#F7F5F0",
-        },
-      })
-        .then((url) => setQrDataUrl(url))
+      generateQrDataUrl(verificationUrl)
+        .then((url) => {
+          if (url) setQrDataUrl(url);
+        })
         .catch(() => {});
     }
   }, [isOpen, verificationUrl]);

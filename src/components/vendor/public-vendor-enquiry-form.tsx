@@ -11,6 +11,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { CheckCircle2, Send } from "lucide-react";
+import {
+  clearPendingMutationKey,
+  getOrCreatePendingMutationKey,
+  isTransientNetworkFailure,
+} from "@/lib/network/resilient-mutation";
 
 interface PublicVendorEnquiryFormProps {
   vendor: PublicVendorProfileView;
@@ -100,13 +105,29 @@ export function PublicVendorEnquiryForm({ vendor }: PublicVendorEnquiryFormProps
       return;
     }
 
+    const fingerprint = JSON.stringify([
+      vendor.id,
+      enquiryType,
+      serviceOrItemName.trim(),
+      message.trim(),
+      locationPincode.trim(),
+    ]);
+    const idempotencyKey = getOrCreatePendingMutationKey("venq", fingerprint);
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      toast.error(
+        "You appear to be offline. Your enquiry key is preserved — retry once reconnected with zero duplicates."
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const res = await fetch("/api/vendor/enquiries", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": `venq-${vendor.id}-${Date.now()}`,
+          "Idempotency-Key": idempotencyKey,
         },
         body: JSON.stringify({
           vendorId: vendor.id,
@@ -119,14 +140,24 @@ export function PublicVendorEnquiryForm({ vendor }: PublicVendorEnquiryFormProps
           locationAddress: locationAddress.trim() || undefined,
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (!isTransientNetworkFailure(null, res.status)) {
+          clearPendingMutationKey("venq", fingerprint);
+        }
         throw new Error(json.error?.message || json.error || "Could not send enquiry.");
       }
+      clearPendingMutationKey("venq", fingerprint);
       setSubmittedRef(json.data?.enquiry?.enquiryReference || "SUBMITTED");
       toast.success("Enquiry sent to the business owner.");
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Failed to submit enquiry.");
+      if (isTransientNetworkFailure(err)) {
+        toast.error(
+          "Connection dropped. Retry when online — the same request key will prevent duplicate enquiries."
+        );
+      } else {
+        toast.error(err instanceof Error ? err.message : "Failed to submit enquiry.");
+      }
     } finally {
       setIsSubmitting(false);
     }

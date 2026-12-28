@@ -68,6 +68,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   productionBrowserSourceMaps: false,
+  env: {
+    NEXT_PUBLIC_APP_RELEASE:
+      process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ||
+      process.env.NEXT_PUBLIC_APP_RELEASE ||
+      "v2-p20",
+  },
   images: {
     formats: ["image/avif", "image/webp"],
     remotePatterns: [
@@ -117,7 +123,48 @@ const nextConfig: NextConfig = {
           },
         ],
       },
-      // 4. Default global security headers for all application routes
+      // 4. Service Worker must never be HTTP-cached across releases
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Service-Worker-Allowed",
+            value: "/",
+          },
+        ],
+      },
+      // 5. Auth & role-private SSR routes must never enter shared/proxy caches
+      ...[
+        "/login",
+        "/signup",
+        "/auth/:path*",
+        "/dashboard/:path*",
+        "/admin/:path*",
+        "/account/:path*",
+        "/contractor/:path*",
+        "/institution/:path*",
+        "/customer/:path*",
+        "/vendor/dashboard/:path*",
+        "/vendor/settings/:path*",
+        "/bookings/:path*",
+      ].map((source) => ({
+        source,
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-store, max-age=0, must-revalidate",
+          },
+          {
+            key: "Vary",
+            value: "Cookie",
+          },
+        ],
+      })),
+      // 6. Default global security headers for all application routes
       {
         source: "/:path*",
         headers: securityHeaders,

@@ -28,8 +28,11 @@ const plusJakarta = localFont({
   ],
   variable: "--font-jakarta",
   display: "swap",
+  preload: true,
 });
 
+// Regional Indic fonts remain locally self-hosted with swap fallback and load on demand
+// (preload: false prevents ~640 KB of unused script font preloads blocking Slow 3G LCP).
 const notoDevanagari = localFont({
   src: [
     { path: "../fonts/noto-sans-devanagari-devanagari-400-normal.woff2", weight: "400", style: "normal" },
@@ -39,6 +42,7 @@ const notoDevanagari = localFont({
   ],
   variable: "--font-devanagari",
   display: "swap",
+  preload: false,
 });
 
 const notoBengali = localFont({
@@ -50,6 +54,7 @@ const notoBengali = localFont({
   ],
   variable: "--font-bengali",
   display: "swap",
+  preload: false,
 });
 
 const notoTamil = localFont({
@@ -61,6 +66,7 @@ const notoTamil = localFont({
   ],
   variable: "--font-tamil",
   display: "swap",
+  preload: false,
 });
 
 const notoTelugu = localFont({
@@ -72,6 +78,7 @@ const notoTelugu = localFont({
   ],
   variable: "--font-telugu",
   display: "swap",
+  preload: false,
 });
 
 const canonicalUrl = getCanonicalAppUrl();
@@ -120,8 +127,11 @@ export const metadata: Metadata = {
     images: [`${canonicalUrl}/opengraph-image`],
   },
   icons: {
-    icon: "/favicon.ico",
-    apple: "/icons/icon-512.svg",
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icons/icon-192.png",
   },
   manifest: "/manifest.json",
   appleWebApp: {

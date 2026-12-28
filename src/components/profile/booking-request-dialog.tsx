@@ -15,6 +15,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  clearPendingMutationKey,
+  generateIdempotencyKey,
+  getOrCreatePendingMutationKey,
+  isTransientNetworkFailure,
+} from "@/lib/network/resilient-mutation";
 import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface BookingRequestDialogProps {
@@ -33,13 +39,6 @@ const TIME_SLOTS = [
   { value: "14:00", label: "Afternoon (2:00 PM – 4:00 PM)" },
   { value: "16:30", label: "Evening (4:30 PM – 6:30 PM)" },
 ] as const;
-
-function makeIdempotencyKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `bk-idem-${crypto.randomUUID()}`;
-  }
-  return `bk-idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 export function BookingRequestDialog({
   isOpen,
@@ -66,11 +65,12 @@ export function BookingRequestDialog({
     String(dailyRateEstimate && dailyRateEstimate > 0 ? dailyRateEstimate : 1500)
   );
 
-  // Stable idempotency key per distinct booking attempt prevents duplicates on retries/double-clicks
-  const idempotencyKeyRef = React.useRef<string>(makeIdempotencyKey());
+  // Stable idempotency key per distinct booking attempt prevents duplicates on retries/double-clicks/offline drops
+  const idempotencyKeyRef = React.useRef<string>(generateIdempotencyKey("bk-idem"));
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [errorCode, setErrorCode] = React.useState<string | null>(null);
+  const [isTransientError, setIsTransientError] = React.useState(false);
   const [requiresAuth, setRequiresAuth] = React.useState(false);
   const [successReference, setSuccessReference] = React.useState<string | null>(null);
   const [wasIdempotentReplay, setWasIdempotentReplay] = React.useState(false);
@@ -84,10 +84,11 @@ export function BookingRequestDialog({
 
   React.useEffect(() => {
     if (isOpen) {
-      // Fresh attempt whenever dialog opens cleanly
-      idempotencyKeyRef.current = makeIdempotencyKey();
+      // Fresh fallback ref whenever dialog opens; handleSubmit resolves any pending offline key by payload fingerprint
+      idempotencyKeyRef.current = generateIdempotencyKey("bk-idem");
       setError(null);
       setErrorCode(null);
+      setIsTransientError(false);
       setRequiresAuth(false);
       setSuccessReference(null);
       setWasIdempotentReplay(false);
@@ -109,6 +110,7 @@ export function BookingRequestDialog({
     if (isSubmitting) return;
     setError(null);
     setErrorCode(null);
+    setIsTransientError(false);
     setRequiresAuth(false);
 
     if (!/^[1-9][0-9]{5}$/.test(locationPincode.trim())) {
@@ -124,6 +126,25 @@ export function BookingRequestDialog({
     }
 
     const { startIso, endIso } = buildScheduledTimestamps();
+    const fingerprint = JSON.stringify([
+      workerProfileId,
+      serviceTitle.trim(),
+      locationPincode.trim(),
+      scheduledDate,
+      timeSlot,
+      parsedEstimate,
+    ]);
+    const activeIdempotencyKey = getOrCreatePendingMutationKey("bk-idem", fingerprint);
+    idempotencyKeyRef.current = activeIdempotencyKey;
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setIsTransientError(true);
+      setError(
+        "You are currently offline. Your request key is preserved — click Send Booking Request once reconnected to submit without creating a duplicate."
+      );
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -131,7 +152,7 @@ export function BookingRequestDialog({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyKeyRef.current,
+          "Idempotency-Key": activeIdempotencyKey,
         },
         body: JSON.stringify({
           worker_profile_id: workerProfileId,
@@ -145,7 +166,7 @@ export function BookingRequestDialog({
           scheduled_end: endIso,
           estimated_cost: parsedEstimate,
           platform_commission_amount: 0,
-          idempotency_key: idempotencyKeyRef.current,
+          idempotency_key: activeIdempotencyKey,
         }),
       });
 
@@ -159,6 +180,7 @@ export function BookingRequestDialog({
       }
 
       if (res.status === 409 && json.code === "DUPLICATE_BOOKING" && json.bookingReference) {
+        clearPendingMutationKey("bk-idem", fingerprint);
         setSuccessReference(json.bookingReference);
         setWasIdempotentReplay(true);
         return;
@@ -166,9 +188,14 @@ export function BookingRequestDialog({
 
       if (!res.ok || !json.success) {
         setErrorCode(json.code || null);
-        // Rotate idempotency key on conflict errors if user changes schedule/inputs
-        if (json.code === "IDEMPOTENCY_CONFLICT" || json.code === "WORKER_SLOT_CONFLICT") {
-          idempotencyKeyRef.current = makeIdempotencyKey();
+        if (isTransientNetworkFailure(null, res.status)) {
+          setIsTransientError(true);
+        } else {
+          // Clear persisted key on terminal validation/conflict errors so a modified payload gets a clean key
+          clearPendingMutationKey("bk-idem", fingerprint);
+          if (json.code === "IDEMPOTENCY_CONFLICT" || json.code === "WORKER_SLOT_CONFLICT") {
+            idempotencyKeyRef.current = generateIdempotencyKey("bk-idem");
+          }
         }
         throw new Error(
           json.error?.message ||
@@ -178,11 +205,20 @@ export function BookingRequestDialog({
         );
       }
 
+      clearPendingMutationKey("bk-idem", fingerprint);
       setSuccessReference(json.data?.booking_reference || "BK-CONFIRMED");
       setWasIdempotentReplay(Boolean(json.meta?.idempotentReplay));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not send booking request.";
-      setError(msg);
+      const transient = isTransientNetworkFailure(err);
+      if (transient) {
+        setIsTransientError(true);
+        setError(
+          "Connection dropped before confirmation. Your request details are preserved — retry once online and no duplicate booking will be created."
+        );
+      } else {
+        const msg = err instanceof Error ? err.message : "Could not send booking request.";
+        setError(msg);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -299,10 +335,10 @@ export function BookingRequestDialog({
                     </Link>
                   </div>
                 )}
-                {errorCode === "DATABASE_UNAVAILABLE" && (
+                {(errorCode === "DATABASE_UNAVAILABLE" || isTransientError) && (
                   <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                     <RefreshCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    Safe retry enabled: clicking Send Request again uses the same idempotency key so no duplicate booking is created.
+                    Safe retry enabled: clicking Send Booking Request again reuses the same idempotency key so no duplicate booking is created.
                   </p>
                 )}
               </div>
@@ -323,7 +359,7 @@ export function BookingRequestDialog({
                         type="button"
                         onClick={() => {
                           setServiceTitle(svc);
-                          idempotencyKeyRef.current = makeIdempotencyKey();
+                          idempotencyKeyRef.current = generateIdempotencyKey("bk-idem");
                         }}
                         className={`min-h-[38px] px-3 py-1.5 rounded-sm border text-xs font-medium transition-colors ${
                           active
@@ -383,7 +419,7 @@ export function BookingRequestDialog({
                   value={scheduledDate}
                   onChange={(e) => {
                     setScheduledDate(e.target.value);
-                    idempotencyKeyRef.current = makeIdempotencyKey();
+                    idempotencyKeyRef.current = generateIdempotencyKey("bk-idem");
                   }}
                   required
                   className="text-sm h-11"
@@ -399,7 +435,7 @@ export function BookingRequestDialog({
                   value={timeSlot}
                   onChange={(e) => {
                     setTimeSlot(e.target.value);
-                    idempotencyKeyRef.current = makeIdempotencyKey();
+                    idempotencyKeyRef.current = generateIdempotencyKey("bk-idem");
                   }}
                   className="w-full h-11 px-3 rounded-sm border border-border-strong bg-card text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >

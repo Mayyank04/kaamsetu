@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   WorkerDashboardData,
   DashboardSkill,
@@ -19,12 +20,24 @@ import { JobRequests } from "@/components/dashboard/job-requests";
 import { AvailabilitySettings } from "@/components/dashboard/availability-settings";
 import { WorkHistoryView } from "@/components/dashboard/work-history-view";
 import { ReviewsView } from "@/components/dashboard/reviews-view";
-import { ProfileEditorModal } from "@/components/dashboard/profile-editor-modal";
 import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
-import {
-  IntelligentVoiceAssistant,
-  ExtractedVoiceIntent,
-} from "@/components/voice/intelligent-voice-assistant";
+import type { ExtractedVoiceIntent } from "@/components/voice/intelligent-voice-assistant";
+
+const ProfileEditorModal = dynamic(
+  () =>
+    import("@/components/dashboard/profile-editor-modal").then(
+      (mod) => mod.ProfileEditorModal
+    ),
+  { ssr: false }
+);
+
+const IntelligentVoiceAssistant = dynamic(
+  () =>
+    import("@/components/voice/intelligent-voice-assistant").then(
+      (mod) => mod.IntelligentVoiceAssistant
+    ),
+  { ssr: false }
+);
 import {
   LayoutDashboard,
   User,
@@ -1951,13 +1964,15 @@ export function WorkerDashboardContainer({
         )}
       </div>
 
-      {/* Edit Profile & Photo Modal */}
-      <ProfileEditorModal
-        profile={data.profile}
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        onSave={handleSaveProfile}
-      />
+      {/* Edit Profile & Photo Modal (mounted lazily on open) */}
+      {isEditModalOpen && (
+        <ProfileEditorModal
+          profile={data.profile}
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          onSave={handleSaveProfile}
+        />
+      )}
 
       {/* Voice Assistant Modal */}
       {isVoiceAssistantOpen && (

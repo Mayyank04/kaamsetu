@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   Mic,
@@ -18,8 +19,16 @@ import {
   Languages,
   Lock,
 } from "lucide-react";
-import { TranslationDialog } from "@/components/translation/translation-dialog";
 import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
+
+// Code-split modal translator out of the root layout's initial JS bundle
+const TranslationDialog = dynamic(
+  () =>
+    import("@/components/translation/translation-dialog").then(
+      (mod) => mod.TranslationDialog
+    ),
+  { ssr: false }
+);
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -594,11 +603,13 @@ export function InstitutionalHeader() {
         </>
       )}
 
-      <TranslationDialog
-        isOpen={isTranslationDialogOpen}
-        onClose={() => setIsTranslationDialogOpen(false)}
-        title="Universal Content & Spoken Translator"
-      />
+      {isTranslationDialogOpen && (
+        <TranslationDialog
+          isOpen={isTranslationDialogOpen}
+          onClose={() => setIsTranslationDialogOpen(false)}
+          title="Universal Content & Spoken Translator"
+        />
+      )}
     </header>
   );
 }

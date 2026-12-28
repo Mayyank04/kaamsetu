@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Search,
   ShieldCheck,
@@ -29,11 +30,16 @@ import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorizati
 import { SUPPORTED_LOCALES_METADATA } from "@/lib/i18n/translations";
 import { useTranslation } from "@/lib/i18n/i18n-context";
 import { resolveHonestTrustTier } from "@/lib/worker/trust-tier";
-import {
-  IntelligentVoiceAssistant,
-  ExtractedVoiceIntent,
-} from "@/components/voice/intelligent-voice-assistant";
+import type { ExtractedVoiceIntent } from "@/components/voice/intelligent-voice-assistant";
 import type { MarketplaceSortOption } from "@/schemas/marketplace.schema";
+
+const IntelligentVoiceAssistant = dynamic(
+  () =>
+    import("@/components/voice/intelligent-voice-assistant").then(
+      (mod) => mod.IntelligentVoiceAssistant
+    ),
+  { ssr: false }
+);
 
 const EXPLORE_PAGE_SIZE = 12;
 

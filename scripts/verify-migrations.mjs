@@ -1617,6 +1617,45 @@ export function runLivePostgresVerification() {
 
       return "Append-only user_consents, privacy_data_requests owner isolation, and tightened worker_privacy_settings RLS verified";
     });
+
+    // T20: Phase 20 Performance Hot-Path Composite & Covering Indexes (Migration 60)
+    runTest("T20: Phase 20 hot-path composite & covering indexes exist on Postgres catalog", () => {
+      const idxRes = psql(`
+        SELECT indexname
+        FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND indexname IN (
+            'idx_cohort_participants_cohort_metrics',
+            'idx_institutional_assessments_inst_status_created',
+            'idx_vendor_enquiries_vendor_status_created',
+            'idx_user_notifications_user_created_desc',
+            'idx_subscription_orders_org_status_created',
+            'idx_worker_profiles_pub_city_cat_score'
+          )
+        ORDER BY indexname;
+      `);
+      if (idxRes.status !== 0) {
+        throw new Error("pg_indexes lookup failed: " + idxRes.stderr);
+      }
+      const found = idxRes.stdout
+        .trim()
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const expected = [
+        "idx_cohort_participants_cohort_metrics",
+        "idx_institutional_assessments_inst_status_created",
+        "idx_subscription_orders_org_status_created",
+        "idx_user_notifications_user_created_desc",
+        "idx_vendor_enquiries_vendor_status_created",
+      ];
+      for (const name of expected) {
+        if (!found.includes(name)) {
+          throw new Error(`Missing expected Phase 20 index: ${name} (found: ${found.join(", ")})`);
+        }
+      }
+      return `${found.length} hot-path composite indexes active (${found.join(", ")})`;
+    });
   });
 
   // ---------------------------------------------------------------------------

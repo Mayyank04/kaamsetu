@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import { WifiOff, RotateCcw, Home, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,13 +30,11 @@ export default function OfflinePage() {
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="min-h-[44px] text-sm font-semibold"
-          >
-            <RotateCcw className="mr-2 w-4 h-4" aria-hidden="true" />
-            Retry Connection
+          <Button asChild className="min-h-[44px] text-sm font-semibold">
+            <a href="">
+              <RotateCcw className="mr-2 w-4 h-4" aria-hidden="true" />
+              Retry Connection
+            </a>
           </Button>
 
           <Button variant="outline" asChild className="min-h-[44px] text-sm">

@@ -1150,23 +1150,42 @@ export async function getInstitutionCohorts(institutionId: string): Promise<Coho
 
     if (error) throw error;
 
-    const results: CohortWithMetrics[] = [];
-    for (const c of cohorts || []) {
-      const { data: participants, error: pErr } = await admin
-        .from("cohort_participants")
-        .select("consent_for_institution, training_completed, credential_issued")
-        .eq("cohort_id", c.id);
-      if (pErr) throw pErr;
+    const cohortList = cohorts || [];
+    if (cohortList.length === 0) return [];
 
-      results.push({
-        ...c,
-        enrolledCount: participants?.length || 0,
-        consentedCount: participants?.filter((p) => p.consent_for_institution).length || 0,
-        completedCount: participants?.filter((p) => p.training_completed).length || 0,
-        credentialsIssuedCount: participants?.filter((p) => p.credential_issued).length || 0,
-        institutionName: (c as any).institutions?.name,
-      });
+    // Batched participant metrics fetch (eliminates N+1 per-cohort round trips)
+    const cohortIds = cohortList.map((c) => c.id);
+    const { data: allParticipants, error: pErr } = await admin
+      .from("cohort_participants")
+      .select("cohort_id, consent_for_institution, training_completed, credential_issued")
+      .in("cohort_id", cohortIds);
+    if (pErr) throw pErr;
+
+    const byCohort = new Map<
+      string,
+      Array<{
+        consent_for_institution: boolean | null;
+        training_completed: boolean | null;
+        credential_issued: boolean | null;
+      }>
+    >();
+    for (const p of allParticipants || []) {
+      const bucket = byCohort.get(p.cohort_id);
+      if (bucket) bucket.push(p);
+      else byCohort.set(p.cohort_id, [p]);
     }
+
+    const results: CohortWithMetrics[] = cohortList.map((c) => {
+      const participants = byCohort.get(c.id) || [];
+      return {
+        ...c,
+        enrolledCount: participants.length,
+        consentedCount: participants.filter((p) => p.consent_for_institution).length,
+        completedCount: participants.filter((p) => p.training_completed).length,
+        credentialsIssuedCount: participants.filter((p) => p.credential_issued).length,
+        institutionName: (c as any).institutions?.name,
+      };
+    });
     return results;
   } catch (err) {
     if (!isStrictLiveProduction() && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {

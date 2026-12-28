@@ -86,6 +86,10 @@ export async function middleware(request: NextRequest) {
     for (const [key, value] of Object.entries(corsHeaders)) {
       apiResponse.headers.set(key, value);
     }
+    if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/admin/") || pathname.startsWith("/api/privacy/")) {
+      apiResponse.headers.set("Cache-Control", "private, no-store, max-age=0, must-revalidate");
+      apiResponse.headers.set("Vary", "Cookie");
+    }
     return apiResponse;
   }
 
@@ -148,11 +152,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL(getDashboardForRole(trustedRole), request.url));
   }
 
-  // 5. Attach dynamic nonce-based CSP and Cross-Origin Isolation headers
+  // 5. Attach dynamic nonce-based CSP, Cross-Origin Isolation & private non-cache headers for authenticated/protected HTML
   supabaseResponse.headers.set("Content-Security-Policy", cspHeader);
   supabaseResponse.headers.set("x-nonce", nonce);
   supabaseResponse.headers.set("Cross-Origin-Opener-Policy", "same-origin");
   supabaseResponse.headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  if (isProtected || user || isAuthRoute) {
+    supabaseResponse.headers.set(
+      "Cache-Control",
+      "private, no-store, max-age=0, must-revalidate"
+    );
+    supabaseResponse.headers.set("Vary", "Cookie");
+  }
 
   return supabaseResponse;
 }

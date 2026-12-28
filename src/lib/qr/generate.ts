@@ -1,11 +1,10 @@
-import QRCode from "qrcode";
-
 /**
  * Generates an authentic, camera-scannable QR code data URL.
- * Scannable by any standard iOS / Android smartphone camera.
+ * Dynamically imports `qrcode` on demand so initial page JS stays lean across discovery routes.
  */
 export async function generateQrDataUrl(text: string): Promise<string> {
   try {
+    const QRCode = (await import("qrcode")).default;
     return await QRCode.toDataURL(text, {
       width: 280,
       margin: 2,
@@ -17,7 +16,6 @@ export async function generateQrDataUrl(text: string): Promise<string> {
     });
   } catch (err) {
     console.error("QR Code generation error:", err);
-    // Return SVG fallback string if canvas encoding fails
     return "";
   }
 }
