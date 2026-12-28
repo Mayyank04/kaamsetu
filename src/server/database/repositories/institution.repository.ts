@@ -3,6 +3,7 @@
  * Encapsulates database access for training institutes, cohorts, and participants.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   getInstitutions,
   getInstitutionById,
@@ -10,6 +11,8 @@ import {
   getCohortParticipants,
 } from "@/lib/supabase/db/institutions";
 import { CohortWithMetrics, ParticipantWithWorkerDetail } from "@/types/institution";
+
+assertServerOnly("src/server/database/repositories/institution.repository");
 import { Institution } from "@/types/database.types";
 import { NotFoundError } from "@/lib/errors/app-error";
 

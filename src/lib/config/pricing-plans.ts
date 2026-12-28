@@ -1,9 +1,19 @@
 /**
  * KAAMSETU Dynamic Pricing Engine & Feature Configuration
  *
- * Implements configuration-based pricing experiments, annual discount logic,
- * tax calculation (18% GST), and trial period parameters without requiring code rewrites.
+ * Implements configuration-based pricing, annual discount logic, and exact
+ * integer minor-unit (paise) 18% GST tax calculation (CGST+SGST intra-state Assam 18,
+ * IGST inter-state) without floating-point drift.
  */
+
+import {
+  calculateMinorUnitGstBreakdown,
+  DEFAULT_PLATFORM_STATE_CODE,
+  DEFAULT_SAC_CODE,
+  formatInrFromPaise,
+  paiseToRupees,
+  rupeesToPaise,
+} from "@/lib/billing/currency-math";
 
 export type SubscriptionTier = "starter" | "pro" | "business";
 export type BillingCycle = "monthly" | "annual";
@@ -16,6 +26,8 @@ export interface PricingPlanConfig {
   maxRosterWorkers: number;
   priceMonthlyInr: number;
   priceAnnualInr: number; // 2 months free discount embedded
+  priceMonthlyPaise: number;
+  priceAnnualPaise: number;
   trialDays: number;
   features: string[];
   complianceFeatures: string[];
@@ -31,8 +43,24 @@ export interface OrderBillingBreakdown {
   taxableAmount: number;
   gstRate: number; // 0.18
   gstAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
   totalAmount: number;
-  currency: string;
+  // Exact integer minor units (paise: 1 INR = 100 paise)
+  baseAmountPaise: number;
+  discountAmountPaise: number;
+  taxableAmountPaise: number;
+  gstAmountPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  totalAmountPaise: number;
+  contractorStateCode: string;
+  platformStateCode: string;
+  isInterstate: boolean;
+  sacCode: string;
+  currency: "INR";
   renewalDescription: string;
 }
 
@@ -43,6 +71,8 @@ export const PRICING_PLANS: Record<SubscriptionTier, PricingPlanConfig> = {
     maxRosterWorkers: 5,
     priceMonthlyInr: 0,
     priceAnnualInr: 0,
+    priceMonthlyPaise: 0,
+    priceAnnualPaise: 0,
     trialDays: 0,
     isSelfServe: true,
     supportSla: "Standard Email (48 hr SLA)",
@@ -64,6 +94,8 @@ export const PRICING_PLANS: Record<SubscriptionTier, PricingPlanConfig> = {
     maxRosterWorkers: 25,
     priceMonthlyInr: 999,
     priceAnnualInr: 9990, // Saves ₹1,998 (2 months free)
+    priceMonthlyPaise: 99900,
+    priceAnnualPaise: 999000,
     trialDays: 14,
     isSelfServe: true,
     supportSla: "Priority WhatsApp & Phone Dispatch (4 hr SLA)",
@@ -87,6 +119,8 @@ export const PRICING_PLANS: Record<SubscriptionTier, PricingPlanConfig> = {
     maxRosterWorkers: 100,
     priceMonthlyInr: 2999,
     priceAnnualInr: 29990, // Saves ₹5,998 (2 months free)
+    priceMonthlyPaise: 299900,
+    priceAnnualPaise: 2999000,
     trialDays: 14,
     isSelfServe: true,
     supportSla: "Dedicated Enterprise Account Manager (1 hr SLA)",
@@ -106,12 +140,13 @@ export const PRICING_PLANS: Record<SubscriptionTier, PricingPlanConfig> = {
 };
 
 /**
- * Calculates complete, tax-compliant invoice breakdown.
- * Enforces 18% GST (Goods and Services Tax, India).
+ * Calculates complete, tax-compliant invoice breakdown in exact integer paise.
+ * Enforces 18% GST (Goods and Services Tax, India, SAC 998313).
  */
 export function calculateBillingBreakdown(
   tier: SubscriptionTier,
-  cycle: BillingCycle = "monthly"
+  cycle: BillingCycle = "monthly",
+  contractorStateCode: string = DEFAULT_PLATFORM_STATE_CODE
 ): OrderBillingBreakdown {
   const plan = PRICING_PLANS[tier];
   if (!plan) {
@@ -119,30 +154,53 @@ export function calculateBillingBreakdown(
   }
 
   const isAnnual = cycle === "annual";
-  const rawBase = isAnnual ? plan.priceAnnualInr : plan.priceMonthlyInr;
+  const baseAmountPaise = isAnnual
+    ? plan.priceAnnualPaise ?? rupeesToPaise(plan.priceAnnualInr)
+    : plan.priceMonthlyPaise ?? rupeesToPaise(plan.priceMonthlyInr);
 
-  // Annual discount savings (e.g. 12 * 999 - 9990 = 1998 discount)
-  const fullYearNoDiscount = plan.priceMonthlyInr * 12;
-  const discountAmount = isAnnual && plan.priceMonthlyInr > 0 ? fullYearNoDiscount - plan.priceAnnualInr : 0;
+  // Annual discount savings (e.g. 12 * 99900 - 999000 = 199800 paise = ₹1,998)
+  const fullYearNoDiscountPaise = plan.priceMonthlyPaise * 12;
+  const discountAmountPaise =
+    isAnnual && plan.priceMonthlyPaise > 0
+      ? fullYearNoDiscountPaise - plan.priceAnnualPaise
+      : 0;
 
-  const taxableAmount = rawBase;
-  const gstRate = 0.18;
-  const gstAmount = Math.round(taxableAmount * gstRate * 100) / 100;
-  const totalAmount = Math.round((taxableAmount + gstAmount) * 100) / 100;
+  const gst = calculateMinorUnitGstBreakdown({
+    baseAmountPaise,
+    contractorStateCode,
+    platformStateCode: DEFAULT_PLATFORM_STATE_CODE,
+    sacCode: DEFAULT_SAC_CODE,
+  });
 
+  const formattedTotal = formatInrFromPaise(gst.totalAmountPaise);
   const renewalDescription = isAnnual
-    ? `Billed annually at ₹${totalAmount.toLocaleString("en-IN")} (incl. 18% GST). Renews automatically after 365 days.`
-    : `Billed monthly at ₹${totalAmount.toLocaleString("en-IN")} (incl. 18% GST). Renews automatically every 30 days.`;
+    ? `Billed annually at ${formattedTotal} (incl. 18% GST). Renews after 365 days.`
+    : `Billed monthly at ${formattedTotal} (incl. 18% GST). Renews every 30 days.`;
 
   return {
     tier,
     billingCycle: cycle,
-    baseAmount: rawBase,
-    discountAmount,
-    taxableAmount,
-    gstRate,
-    gstAmount,
-    totalAmount,
+    baseAmount: gst.baseAmount,
+    discountAmount: paiseToRupees(discountAmountPaise),
+    taxableAmount: gst.baseAmount,
+    gstRate: 0.18,
+    gstAmount: gst.gstAmount,
+    cgstAmount: gst.cgstAmount,
+    sgstAmount: gst.sgstAmount,
+    igstAmount: gst.igstAmount,
+    totalAmount: gst.totalAmount,
+    baseAmountPaise: gst.baseAmountPaise,
+    discountAmountPaise,
+    taxableAmountPaise: gst.baseAmountPaise,
+    gstAmountPaise: gst.gstAmountPaise,
+    cgstPaise: gst.cgstPaise,
+    sgstPaise: gst.sgstPaise,
+    igstPaise: gst.igstPaise,
+    totalAmountPaise: gst.totalAmountPaise,
+    contractorStateCode: gst.contractorStateCode,
+    platformStateCode: gst.platformStateCode,
+    isInterstate: gst.isInterstate,
+    sacCode: gst.sacCode,
     currency: "INR",
     renewalDescription,
   };

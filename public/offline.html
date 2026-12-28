@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#153E35" />
+  <title>Offline | KAAMSETU</title>
+  <style>
+    :root {
+      --bg: #F7F5F0;
+      --card: #FFFFFF;
+      --elevated: #FCFBF7;
+      --subtle: #ECF3F0;
+      --ink: #171D1A;
+      --brand: #153E35;
+      --muted: #4C5652;
+      --border: #D2DDD9;
+      --sand: #E8C999;
+      --btn-fg: #F7F5F0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0D1714;
+        --card: #13221D;
+        --elevated: #192924;
+        --subtle: #20322C;
+        --ink: #F4F1EA;
+        --brand: #88CEBC;
+        --muted: #B0C1BA;
+        --border: #2C413A;
+        --sand: #E8C999;
+        --btn-fg: #0A1512;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 4px;
+      background: #153E35;
+      color: #E8C999;
+      font-weight: 800;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-name {
+      font-weight: 800;
+      font-size: 15px;
+      color: var(--brand);
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .card {
+      max-width: 440px;
+      width: 100%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 28px 22px;
+      text-align: center;
+    }
+    .icon-box {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 18px;
+      border-radius: 4px;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      color: var(--brand);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      line-height: 1.25;
+      color: var(--brand);
+    }
+    p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .assurance {
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 4px;
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    .assurance-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--brand);
+      margin-bottom: 4px;
+    }
+    .assurance p {
+      font-size: 12px;
+    }
+    .actions {
+      margin-top: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    .btn {
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 1 1 150px;
+    }
+    .btn-primary {
+      background: var(--brand);
+      color: var(--btn-fg);
+      border: 1px solid var(--brand);
+    }
+    .btn-outline {
+      background: var(--card);
+      color: var(--brand);
+      border: 1px solid var(--border);
+    }
+    .btn:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="mark" aria-hidden="true">KS</div>
+    <div>
+      <div class="brand-name">KAAMSETU</div>
+      <div class="brand-sub">Skill Identity &amp; Recognition</div>
+    </div>
+  </header>
+  <main>
+    <section class="card" role="status" aria-live="polite">
+      <div class="icon-box" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="2" y1="2" x2="22" y2="22"></line>
+          <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+          <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+          <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+          <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+          <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+          <line x1="12" y1="20" x2="12.01" y2="20"></line>
+        </svg>
+      </div>
+      <h1>You appear to be offline</h1>
+      <p>KAAMSETU cannot reach the network right now. Any onboarding draft or pending form key saved on this device stays stored locally until your connection returns.</p>
+      <div class="assurance">
+        <div class="assurance-title">Zero duplicate submissions on reconnect</div>
+        <p>Once mobile data or Wi-Fi returns, retry this page to continue safely without creating duplicate bookings or enquiries.</p>
+      </div>
+      <div class="actions">
+        <a href="" class="btn btn-primary">Retry Connection</a>
+        <a href="/" class="btn btn-outline">Return Home</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

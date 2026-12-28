@@ -3,7 +3,10 @@
  * Coordinates artisan payout confirmations, zero wage deductions, and immutable financial ledgers.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { ValidationError } from "@/lib/errors/app-error";
+
+assertServerOnly("src/server/services/payout.service");
 import { evaluatePayoutProvenance, PayoutConfirmationRecord } from "@/lib/worker/worker-outcome-service";
 
 export interface PayoutDisbursementInput {

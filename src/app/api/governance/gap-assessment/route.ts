@@ -12,6 +12,6 @@ export async function GET() {
       report,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
   }
 }

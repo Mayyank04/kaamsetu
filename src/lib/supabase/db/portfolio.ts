@@ -1,6 +1,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { PortfolioItem, Database } from "@/types/database.types";
-import { isConfigured } from "@/lib/env";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
+import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
 
 export type InsertPortfolio = Database["public"]["Tables"]["portfolio"]["Insert"];
 
@@ -8,21 +9,25 @@ export type InsertPortfolio = Database["public"]["Tables"]["portfolio"]["Insert"
  * Fetch portfolio items for a worker.
  */
 export async function getWorkerPortfolio(workerProfileId: string): Promise<PortfolioItem[]> {
+  if (isDemoPersistenceAllowed()) {
+    const localWp = localDemoStore.findWorkerProfileBySlugOrId(workerProfileId);
+    if (localWp) {
+      return (localWp.portfolio_items || []).map((p) => ({
+        id: p.id,
+        worker_profile_id: p.workerProfileId,
+        title: p.title,
+        description: p.description,
+        image_url: p.imageUrl,
+        project_date: p.projectDate,
+        category: p.category,
+        client_testimony: p.clientTestimony,
+        created_at: p.createdAt,
+      }));
+    }
+  }
+
   if (!isConfigured.supabase) {
-    return [
-      {
-        id: "port-demo-1",
-        worker_profile_id: workerProfileId,
-        title: "85kW Commercial Solar Installation",
-        description: "Zero electrical faults recorded during grid synchronization by DISCOM engineers.",
-        image_url:
-          "https://images.unsplash.com/photo-1621905251918-48416bd8575a?auto=format&fit=crop&w=800&q=80",
-        project_date: "2025-09-15",
-        category: "Commercial Solar",
-        client_testimony: "Flawless execution by Rameshwar and team.",
-        created_at: new Date().toISOString(),
-      },
-    ];
+    return [];
   }
 
   const supabase = await createServerSupabaseClient();
@@ -47,8 +52,14 @@ export async function getWorkerPortfolio(workerProfileId: string): Promise<Portf
 export async function addPortfolioItem(
   item: InsertPortfolio
 ): Promise<PortfolioItem> {
+  const isStrictLiveProduction =
+    process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+
   if (!isConfigured.supabase) {
-    return {
+    if (isStrictLiveProduction) {
+      throw new Error("Database service unavailable.");
+    }
+    const created: PortfolioItem = {
       id: `port-demo-${Date.now()}`,
       worker_profile_id: item.worker_profile_id,
       title: item.title,
@@ -59,6 +70,20 @@ export async function addPortfolioItem(
       client_testimony: item.client_testimony || null,
       created_at: new Date().toISOString(),
     };
+    if (isDemoPersistenceAllowed()) {
+      localDemoStore.addWorkerPortfolioItem(item.worker_profile_id, {
+        id: created.id,
+        workerProfileId: created.worker_profile_id,
+        title: created.title,
+        description: created.description,
+        imageUrl: created.image_url,
+        category: created.category,
+        projectDate: created.project_date,
+        clientTestimony: created.client_testimony,
+        createdAt: created.created_at,
+      });
+    }
+    return created;
   }
 
   const supabase = await createServerSupabaseClient();
@@ -81,6 +106,12 @@ export async function addPortfolioItem(
  * Protected by RLS: caller must own the worker profile.
  */
 export async function deletePortfolioItem(portfolioId: string): Promise<boolean> {
+  if (isDemoPersistenceAllowed()) {
+    if (localDemoStore.deleteWorkerPortfolioItem(portfolioId)) {
+      return true;
+    }
+  }
+
   if (!isConfigured.supabase) {
     return true;
   }

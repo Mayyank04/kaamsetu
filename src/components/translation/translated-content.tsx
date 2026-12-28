@@ -16,6 +16,7 @@ import { useTranslation } from "@/lib/i18n/i18n-context";
 import { ALL_TRANSLATION_CAPABILITIES } from "@/lib/translation/registry";
 import { TranslationContentType } from "@/lib/translation/types";
 import { LanguagePairSelector } from "./language-pair-selector";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface TranslatedContentProps {
   content: string;
@@ -51,6 +52,9 @@ export function TranslatedContent({
   const [copied, setCopied] = React.useState(false);
   const [showFeedbackModal, setShowFeedbackModal] = React.useState(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = React.useState(false);
+  const feedbackDialogRef = useModalFocusTrap<HTMLDivElement>(showFeedbackModal, () =>
+    setShowFeedbackModal(false)
+  );
 
   const performTranslation = async (target: string) => {
     setIsTranslating(true);
@@ -121,23 +125,25 @@ export function TranslatedContent({
       {/* Content Render Area */}
       <div
         className={`relative ${
-          !showOriginal && translatedText ? "bg-ivory/60 p-3 rounded border border-forest/15" : ""
+          !showOriginal && translatedText
+            ? "bg-surface-elevated p-3 rounded-sm border border-border"
+            : ""
         }`}
       >
         {/* Active Translation Indicator Bar */}
         {!showOriginal && translatedText && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-forest/10 text-xs">
-            <div className="flex items-center gap-1.5 text-forest font-semibold">
-              <span className="text-[11px] uppercase tracking-wider text-charcoal-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-divider text-xs">
+            <div className="flex items-center gap-1.5 text-brand-ink font-semibold">
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground">
                 {isPartial ? "Lexicon Match:" : isFallback ? "Corpus Match:" : "Translated:"}
               </span>
               <span>{sourceCap.name}</span>
-              <span className="text-forest/40">→</span>
-              <span className="text-forest underline underline-offset-2">
+              <span className="text-muted-foreground">→</span>
+              <span className="text-brand-ink underline underline-offset-2">
                 {targetCap.name} ({targetCap.nativeName})
               </span>
               {(isFallback || isPartial) && (
-                <span className="ml-1 text-[10px] px-1.5 py-0.2 bg-amber-100 text-amber-800 rounded border border-amber-300 font-normal">
+                <span className="ml-1 text-[10px] px-1.5 py-0.5 bg-status-warning-bg text-status-warning rounded-xs border border-status-warning/30 font-normal">
                   {isPartial ? "Partial Approximation" : "Offline Lexicon"}
                 </span>
               )}
@@ -147,7 +153,7 @@ export function TranslatedContent({
               <button
                 type="button"
                 onClick={() => setShowOriginal(true)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-forest hover:bg-forest/10 rounded transition-colors"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-brand-ink hover:bg-surface-subtle rounded-xs transition-colors"
                 title="View original un-translated text"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -157,17 +163,17 @@ export function TranslatedContent({
               <button
                 type="button"
                 onClick={handleCopy}
-                className="p-1 text-charcoal-muted hover:text-forest rounded transition-colors"
+                className="p-1.5 text-muted-foreground hover:text-brand-ink rounded-xs transition-colors"
                 title="Copy text"
                 aria-label="Copy text"
               >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? <Check className="w-3.5 h-3.5 text-status-success" /> : <Copy className="w-3.5 h-3.5" />}
               </button>
 
               <button
                 type="button"
                 onClick={handleSpeech}
-                className="p-1 text-charcoal-muted hover:text-forest rounded transition-colors"
+                className="p-1.5 text-muted-foreground hover:text-brand-ink rounded-xs transition-colors"
                 title="Listen to translation"
                 aria-label="Listen to translation"
               >
@@ -187,8 +193,8 @@ export function TranslatedContent({
 
         {/* Disclaimer for safety/trade contexts */}
         {!showOriginal && disclaimer && (
-          <div className="mt-2.5 flex items-start gap-1.5 text-[11px] text-charcoal-muted/90 bg-card/60 p-2 rounded border border-forest/10">
-            <Info className="w-3.5 h-3.5 shrink-0 text-forest/70 mt-0.5" />
+          <div className="mt-2.5 flex items-start gap-1.5 text-[11px] text-muted-foreground bg-surface-subtle p-2 rounded-xs border border-border">
+            <Info className="w-3.5 h-3.5 shrink-0 text-brand-ink mt-0.5" />
             <span>{disclaimer}</span>
           </div>
         )}
@@ -197,17 +203,17 @@ export function TranslatedContent({
       {/* Action / Trigger Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
         {showOriginal ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => performTranslation(targetLang)}
               disabled={isTranslating}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded bg-forest/5 border border-forest/20 hover:border-forest text-forest hover:bg-forest/10 transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xs bg-surface-subtle border border-border hover:border-border-strong text-brand-ink transition-colors"
             >
               {isTranslating ? (
-                <Loader2 className="w-3 h-3 animate-spin text-forest" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-ink" />
               ) : (
-                <Languages className="w-3 h-3 text-forest/80" />
+                <Languages className="w-3.5 h-3.5 text-brand-ink" />
               )}
               <span>Translate to {targetCap.name}</span>
             </button>
@@ -222,8 +228,8 @@ export function TranslatedContent({
             />
           </div>
         ) : (
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-charcoal-muted">Switch language:</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">Switch language:</span>
             <LanguagePairSelector
               sourceLanguage={detectedSource || "auto"}
               targetLanguage={targetLang}
@@ -240,7 +246,7 @@ export function TranslatedContent({
           <button
             type="button"
             onClick={() => setShowFeedbackModal(true)}
-            className="text-[11px] text-charcoal-muted hover:text-forest underline underline-offset-2 flex items-center gap-1"
+            className="text-[11px] text-muted-foreground hover:text-brand-ink underline underline-offset-2 flex items-center gap-1"
           >
             <MessageSquareWarning className="w-3 h-3" />
             <span>Report Translation</span>
@@ -265,9 +271,15 @@ export function TranslatedContent({
 
       {/* Report Feedback Modal */}
       {showFeedbackModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md bg-card rounded-md border border-forest/20 shadow-sovereign-lg p-5 space-y-4">
-            <h4 className="font-serif font-bold text-base text-forest">Report Translation Quality</h4>
+        <div
+          ref={feedbackDialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="report-translation-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="w-full max-w-md bg-card rounded-md border border-border-strong shadow-sovereign-lg p-5 space-y-4">
+            <h4 id="report-translation-modal-title" className="font-serif font-bold text-base text-brand-ink">Report Translation Quality</h4>
             <p className="text-xs text-charcoal-muted">
               Help us improve workforce vernacular communication for {sourceCap.name} → {targetCap.name}.
             </p>

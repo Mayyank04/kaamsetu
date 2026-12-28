@@ -7,32 +7,62 @@ import {
   Cpu,
   Users,
   ShieldCheck,
-  CheckCircle2,
   ArrowRight,
-  Sliders,
   FileCheck2,
   Lock,
-  Layers,
   HelpCircle,
+  QrCode,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import { Slider } from "@/components/ui/slider";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "@/components/ui/table";
 import { KaamScoreGauge } from "@/components/identity/kaamscore-gauge";
 import { toast } from "sonner";
 
+const COMPARISON_ROWS = [
+  {
+    dimension: "Skill proof",
+    traditional: "Unverified verbal claims and physical presence only",
+    kaamsetu: "Structured profile, voice record, peer endorsements, and scannable QR card",
+  },
+  {
+    dimension: "Middleman cut",
+    traditional: "30% to 45% daily wage deducted by local brokers",
+    kaamsetu: "₹0.00 platform commission; 100% of wages paid directly to the worker",
+  },
+  {
+    dimension: "Portability across cities",
+    traditional: "Reputation resets to zero whenever a worker relocates",
+    kaamsetu: "Portable Registry ID & public verification link across all 36 States & UTs",
+  },
+  {
+    dimension: "Language accessibility",
+    traditional: "English-heavy portals exclude non-English craftspeople",
+    kaamsetu: "Voice onboarding and real-time translation across 39 Indian languages",
+  },
+];
+
 export default function HowItWorksPage() {
-  // Interactive Simulator state
   const [spokenAudio, setSpokenAudio] = React.useState(140);
   const [aiDomain, setAiDomain] = React.useState(142);
   const [peerEndorse, setPeerEndorse] = React.useState(185);
   const [completedTenures, setCompletedTenures] = React.useState(230);
-  const [digiLocker, setDigiLocker] = React.useState(135);
+  const [institutionalProof, setInstitutionalProof] = React.useState(135);
 
-  const calculatedTotal = spokenAudio + aiDomain + peerEndorse + completedTenures + digiLocker;
+  const calculatedTotal =
+    spokenAudio + aiDomain + peerEndorse + completedTenures + institutionalProof;
 
-  // Voice Test Simulator state
   const [sampleAudioText, setSampleAudioText] = React.useState(
-    "Namaste, main Mohammed Rafiq. 16 saal se Pune MIDC mein heavy diesel truck overhaul aur electric vehicle battery retrofitting ka kaam kar raha hoon. 6 logon ki team lead karta hoon Bosch diagnostics tools ke saath."
+    "Namaste, main Mohammed Rafiq. 16 saal se heavy diesel truck overhaul aur electric vehicle battery retrofitting ka kaam kar raha hoon. 6 logon ki team lead karta hoon Bosch diagnostics tools ke saath."
   );
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [extractedResult, setExtractedResult] = React.useState<Record<string, unknown> | null>(null);
@@ -51,11 +81,13 @@ export default function HowItWorksPage() {
       const data = await res.json();
       if (data.success) {
         setExtractedResult(data.data);
-        toast.success("AI Extracted Structured Craft Profile", {
-          description: `Identified ${data.data.primaryTrade} (${data.data.yearsOfExperience} yrs experience).`,
+        toast.success("Structured craft draft extracted", {
+          description: `Suggested trade: ${data.data.primaryTrade} (${data.data.yearsOfExperience} yrs stated). Review and edit before saving.`,
         });
       } else {
-        toast.error("Extraction error: " + (data.error?.message || "Failed"));
+        toast.error("Extraction failed", {
+          description: data.error?.message || "Please check your text and try again.",
+        });
       }
     } catch {
       toast.error("Could not connect to skill extraction API.");
@@ -65,426 +97,417 @@ export default function HowItWorksPage() {
   };
 
   return (
-    <div className="space-y-24 pb-24">
+    <div className="space-y-16 sm:space-y-20 pb-20">
       {/* 1. Page Header */}
-      <section className="relative overflow-hidden border-b border-forest/15 bg-card pt-16 pb-20">
-        <div className="absolute inset-0 bg-paper-grid opacity-35 pointer-events-none" />
-
-        <div className="container relative mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl text-center space-y-6">
-          <Badge variant="outline" className="text-xs bg-forest/5 text-forest border-forest/20">
-            Verification Protocol
-          </Badge>
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-forest leading-[1.15]">
-            How Skill Verification Works
+      <section className="border-b border-border bg-card pt-12 pb-14 sm:pt-16 sm:pb-18">
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-4xl space-y-5">
+          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-brand-ink leading-[1.14]">
+            How KAAMSETU skill identity and verification work
           </h1>
-          <p className="text-lg sm:text-xl text-charcoal-muted leading-relaxed font-normal max-w-2xl mx-auto">
-            Combining voice self-declarations, peer references, and DigiLocker identity integration to give informal craftsmanship verifiable professional recognition.
+          <p className="text-base sm:text-lg text-muted-foreground leading-relaxed max-w-3xl">
+            From speaking your trade in your mother tongue to sharing a scannable QR skill card, every stage separates self-declared claims from phone, peer, and institutional proof.
           </p>
+          <div className="flex flex-wrap gap-3 pt-1">
+            <Button asChild size="lg">
+              <Link href="/onboarding">
+                <Mic className="mr-2 h-4 w-4 text-sand dark:text-primary-foreground" aria-hidden="true" />
+                Start Your Profile
+              </Link>
+            </Button>
+            <Button variant="outline" size="lg" asChild>
+              <Link href="/verify">
+                <QrCode className="mr-2 h-4 w-4" aria-hidden="true" />
+                Verify a Skill Card
+              </Link>
+            </Button>
+          </div>
         </div>
       </section>
 
-      {/* 2. The 4 Structural Phases */}
-      <section className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-16">
-        {/* Phase 1 */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+      {/* 2. The 4 Clear Stages */}
+      <section className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-14">
+        {/* Stage 1 */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
           <div className="md:col-span-5 space-y-3">
-            <span className="font-mono text-sm font-bold text-sand-800 uppercase tracking-widest">
-              Phase 01 • Voice Attestation
+            <span className="font-mono text-xs font-bold text-sand-800 dark:text-sand-300 uppercase tracking-widest">
+              Stage 1 · Voice or Text Draft
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-forest">
-              Voice-First Self-Declaration
+            <h2 className="text-2xl sm:text-3xl font-bold text-brand-ink">
+              Voice-first self-declaration in 39 languages
             </h2>
-            <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
-              Instead of navigating complicated government portal drop-downs in English,
-              the worker holds down a mic button on any basic smartphone and speaks in their
-              mother tongue or regional dialect.
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Instead of wrestling with long English web forms, a craftsperson speaks or types their trade, tools, and years of experience in their own language and edits every field before publishing.
             </p>
-            <div className="pt-1 flex flex-wrap gap-2 text-xs font-semibold text-forest">
-              <span className="px-2.5 py-1 rounded-xs bg-forest/5 border border-forest/10">12+ Dialects</span>
-              <span className="px-2.5 py-1 rounded-xs bg-forest/5 border border-forest/10">Acoustic Anti-Spoof</span>
+            <div className="pt-1 flex flex-wrap gap-2">
+              <Badge variant="outline">39 Indian Languages</Badge>
+              <Badge variant="provisional">Self-Declared Until Corroborated</Badge>
             </div>
           </div>
 
-          <div className="md:col-span-7 rounded-md border border-forest/15 bg-card p-6 shadow-sovereign-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-forest/10 pb-3">
-              <span className="text-xs font-bold uppercase text-forest">Live Voice Simulator</span>
-              <Badge variant="sand">Gemini 2.5 Flash</Badge>
+          <div className="md:col-span-7 rounded-md border border-border bg-card p-5 sm:p-6 shadow-sovereign-sm space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-divider pb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-brand-ink">
+                Interactive Draft Extraction Preview
+              </span>
+              <Badge variant="sand">Review &amp; Edit Required</Badge>
             </div>
 
-            <textarea
+            <Textarea
+              aria-label="Sample spoken craft description"
               value={sampleAudioText}
               onChange={(e) => setSampleAudioText(e.target.value)}
               rows={3}
-              className="w-full text-xs p-3 rounded-xs border border-forest/20 focus:outline-none focus:border-forest bg-paper-grid font-sans"
             />
 
-            <div className="flex justify-between items-center pt-1">
-              <span className="text-[11px] text-charcoal-muted">
-                Edit text above to simulate custom spoken claim
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-muted-foreground">
+                Edit the sample statement above to preview draft trade extraction.
               </span>
               <Button
+                type="button"
                 variant="default"
-                size="sm"
                 onClick={handleRunVoiceExtraction}
                 disabled={isProcessing}
-                className="bg-forest hover:bg-forest-500 text-ivory text-xs"
+                className="min-h-[44px] text-xs shrink-0"
               >
-                <FileCheck2 className="mr-1.5 h-3.5 w-3.5 text-sand" />
-                {isProcessing ? "Analyzing..." : "Test AI Extraction"}
+                <FileCheck2 className="mr-1.5 h-4 w-4 text-sand dark:text-primary-foreground" aria-hidden="true" />
+                {isProcessing ? "Extracting..." : "Preview Skill Draft"}
               </Button>
             </div>
 
             {extractedResult && (
-              <div className="p-3 rounded-xs bg-forest/5 border border-forest/15 text-xs space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="font-bold text-forest">
+              <div className="p-4 rounded-sm bg-surface-elevated border border-border text-xs space-y-2">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <span className="font-bold text-brand-ink">
                     {String(extractedResult.primaryTrade)}
                   </span>
-                  <span className="text-[10px] font-semibold text-sage">
-                    {Number(extractedResult.yearsOfExperience)} Years Exp
-                  </span>
+                  <Badge variant="provisional">
+                    {Number(extractedResult.yearsOfExperience)} yrs stated · Review required
+                  </Badge>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {Array.isArray(extractedResult.equipmentHandled) &&
-                    extractedResult.equipmentHandled.map((tool, i) => (
-                      <span key={i} className="px-2 py-0.5 rounded-xs bg-card border border-forest/10 text-[10px] text-forest">
-                        {String(tool)}
-                      </span>
-                    ))}
-                </div>
+                {Array.isArray(extractedResult.equipmentHandled) &&
+                  extractedResult.equipmentHandled.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {extractedResult.equipmentHandled.map((tool, i) => (
+                        <span
+                          key={i}
+                          className="px-2 py-0.5 rounded-xs bg-card border border-border text-xs text-brand-ink"
+                        >
+                          {String(tool)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Phase 2 */}
+        {/* Stage 2 */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-          <div className="md:col-span-7 order-2 md:order-1 rounded-md border border-forest/15 bg-card p-6 shadow-sovereign-sm space-y-4">
-            <div className="text-xs font-mono text-forest space-y-2 bg-forest/5 p-4 rounded-xs border border-forest/10">
-              <div className="flex justify-between text-charcoal-muted border-b border-forest/10 pb-2">
-                <span>ONTOLOGY NORMALIZATION</span>
-                <span className="text-forest font-bold">NSQF LEVEL 4</span>
+          <div className="md:col-span-7 order-2 md:order-1 rounded-md border border-border bg-card p-5 sm:p-6 shadow-sovereign-sm">
+            <div className="text-xs font-mono text-foreground space-y-2.5 bg-surface-subtle p-4 rounded-sm border border-border">
+              <div className="flex justify-between text-muted-foreground border-b border-divider pb-2">
+                <span>OCCUPATION CLASSIFICATION</span>
+                <span className="text-brand-ink font-bold">NCO / NSQF ALIGNED</span>
               </div>
-              <div>Input: &quot;Pichhle 14 saalon se teakwood furniture aur modular kitchen assembly...&quot;</div>
-              <div className="text-forest font-bold">↳ Mapped Trade: Master Teak Wood Carpenter & Joiner (QP-CON/Q0104)</div>
-              <div>↳ Core Competencies: Precision Mitering, Pocket Hole Joinery, Concealed Hinges</div>
-              <div>↳ Equipment Confirmed: Bosch GKS 190, Makita Router, DeWalt Laser</div>
+              <div className="text-muted-foreground">
+                Input: &quot;14 years of teakwood furniture and modular kitchen joinery...&quot;
+              </div>
+              <div className="text-brand-ink font-bold">
+                Suggested Trade: Teak Wood Carpenter &amp; Joiner (QP-CON/Q0104)
+              </div>
+              <div>Core Skills: Precision Mitering, Pocket Hole Joinery, Concealed Hinges</div>
+              <div>Tools Listed: Circular Saw, Router, Laser Level</div>
             </div>
           </div>
 
           <div className="md:col-span-5 order-1 md:order-2 space-y-3">
-            <span className="font-mono text-sm font-bold text-sand-800 uppercase tracking-widest">
-              Phase 02 • Skill Normalization
+            <span className="font-mono text-xs font-bold text-sand-800 dark:text-sand-300 uppercase tracking-widest">
+              Stage 2 · Structured Classification
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-forest">
-              NSDC & NSQF Ontology Mapping
+            <h2 className="text-2xl sm:text-3xl font-bold text-brand-ink">
+              Standardized trade taxonomy
             </h2>
-            <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
-              Spoken words are cross-referenced with National Skill Qualification Framework (NSQF)
-              qualification packs. Informal jargon is mapped into industry-standard technical competencies.
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Spoken descriptions are mapped to clear trade categories and NCO/NSQF qualification packs so homeowners and contractors can search accurately by skill rather than guessing spellings.
             </p>
           </div>
         </div>
 
-        {/* Phase 3 */}
+        {/* Stage 3 */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
           <div className="md:col-span-5 space-y-3">
-            <span className="font-mono text-sm font-bold text-sand-800 uppercase tracking-widest">
-              Phase 03 • Dual Attestation
+            <span className="font-mono text-xs font-bold text-sand-800 dark:text-sand-300 uppercase tracking-widest">
+              Stage 3 · Phone &amp; Peer Signals
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-forest">
-              Peer Endorsement & Client Proof
+            <h2 className="text-2xl sm:text-3xl font-bold text-brand-ink">
+              OTP phone checks and peer endorsements
             </h2>
-            <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
-              Resumes can lie; peer craftspeople cannot. Other certified workers in the same geographic
-              circle stake their own KAAMSCORE reputation when vouching for a colleague&apos;s technical skill.
-            </p>
-            <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
-              When projects finish, licensed site supervisors or homeowners digitally sign off on punctuality and craftsmanship.
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              One normalized phone number maps to one KAAMSETU account. SMS OTP verification proves access to the listed phone number (never claiming a background check). Completed bookings and supervisor references build documented credibility over time.
             </p>
           </div>
 
-          <div className="md:col-span-7 rounded-md border border-forest/15 bg-card p-6 shadow-sovereign-sm space-y-3 text-xs">
-            <div className="flex items-center justify-between border-b border-forest/10 pb-2 font-bold text-forest">
-              <span>CRYPTOGRAPHIC REPUTATION GRAPH</span>
-              <span className="text-sage">ACTIVE MESH</span>
+          <div className="md:col-span-7 rounded-md border border-border bg-card p-5 sm:p-6 shadow-sovereign-sm space-y-3 text-xs">
+            <div className="flex items-center justify-between border-b border-divider pb-2.5 font-bold text-brand-ink">
+              <span>EXAMPLE CORROBORATION SIGNALS</span>
+              <Badge variant="outline">Illustrative</Badge>
             </div>
 
-            <div className="p-3 rounded-xs bg-sand/15 border border-sand/30 space-y-1">
-              <div className="flex justify-between font-bold text-forest">
-                <span>Vouch by Satish Verma (Level 4 Site Supervisor)</span>
-                <span className="font-mono text-[10px]">IN-HR-2025-1029-KS</span>
+            <div className="p-3.5 rounded-sm bg-surface-elevated border border-border space-y-1">
+              <div className="flex flex-wrap justify-between gap-2 font-bold text-brand-ink">
+                <span>Site Supervisor Reference</span>
+                <span className="font-mono text-[11px] text-muted-foreground">Peer Endorsed</span>
               </div>
-              <p className="text-charcoal-muted">
-                &quot;Verified 18 months continuous tenure on DLF Phase 5 luxury towers. Zero electrical callbacks.&quot;
+              <p className="text-muted-foreground leading-relaxed">
+                Other registered craftspeople and site supervisors can vouch for specific work tenures they directly observed.
               </p>
             </div>
 
-            <div className="p-3 rounded-xs bg-forest/5 border border-forest/10 space-y-1">
-              <div className="flex justify-between font-bold text-forest">
-                <span>Client Sign-off: DLF Luxury Estates</span>
-                <span className="font-mono text-[10px]">GSTIN Verified Attestation</span>
+            <div className="p-3.5 rounded-sm bg-surface-elevated border border-border space-y-1">
+              <div className="flex flex-wrap justify-between gap-2 font-bold text-brand-ink">
+                <span>Training Institute Attestation</span>
+                <span className="font-mono text-[11px] text-muted-foreground">Institution Verified</span>
               </div>
-              <p className="text-charcoal-muted">
-                Project completion certificate hash anchored to DigiLocker registry.
+              <p className="text-muted-foreground leading-relaxed">
+                Authorized vocational training institutes can record completed cohorts and issue verifiable skill entries for trainees.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Phase 4 */}
+        {/* Stage 4 */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-          <div className="md:col-span-7 order-2 md:order-1 rounded-md border border-forest/15 bg-card p-6 shadow-sovereign-sm space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-xs bg-forest/5 border border-forest/10 space-y-2 text-center">
-                <ShieldCheck className="h-8 w-8 text-forest mx-auto" />
-                <span className="text-xs font-bold text-forest block">DigiLocker Document</span>
-                <span className="text-[10px] text-charcoal-muted block">
-                  Officially issued digital identity document with Ministry logo
-                </span>
+          <div className="md:col-span-7 order-2 md:order-1 rounded-md border border-border bg-card p-5 sm:p-6 shadow-sovereign-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="p-4 rounded-sm bg-surface-elevated border border-border space-y-2">
+                <ShieldCheck className="h-6 w-6 text-brand-ink" aria-hidden="true" />
+                <div className="text-sm font-bold text-brand-ink">Signed QR Skill Card</div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Every published card carries a Registry ID and cryptographic signature verified at <span className="font-mono">/verify</span>.
+                </p>
               </div>
 
-              <div className="p-4 rounded-xs bg-forest/5 border border-forest/10 space-y-2 text-center">
-                <Lock className="h-8 w-8 text-forest mx-auto" />
-                <span className="text-xs font-bold text-forest block">Offline QR Verification</span>
-                <span className="text-[10px] text-charcoal-muted block">
-                  Scannable on remote job sites without active internet connection
-                </span>
+              <div className="p-4 rounded-sm bg-surface-elevated border border-border space-y-2">
+                <Lock className="h-6 w-6 text-brand-ink" aria-hidden="true" />
+                <div className="text-sm font-bold text-brand-ink">Instant Revocation &amp; Privacy</div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Workers can pause public visibility anytime; suspended, expired, or revoked credentials display unmistakable status warnings.
+                </p>
               </div>
             </div>
           </div>
 
           <div className="md:col-span-5 order-1 md:order-2 space-y-3">
-            <span className="font-mono text-sm font-bold text-sand-800 uppercase tracking-widest">
-              Phase 04 • Sovereign Issuance
+            <span className="font-mono text-xs font-bold text-sand-800 dark:text-sand-300 uppercase tracking-widest">
+              Stage 4 · Portable Credential
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-forest">
-              KAAMSCORE™ & DigiLocker Minting
+            <h2 className="text-2xl sm:text-3xl font-bold text-brand-ink">
+              Shareable skill card and public lookup
             </h2>
-            <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed">
-              All 5 signals feed into the deterministic KAAMSCORE algorithm (300 to 900 scale).
-              The worker receives a digital identity card ready to share on WhatsApp, print physically,
-              or present for bank credit.
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Workers can share their profile link over WhatsApp, show the QR code on-site, or print a physical card. Anyone can inspect the status without creating an account.
             </p>
           </div>
         </div>
       </section>
 
-      {/* 3. Interactive KAAMSCORE Calculator */}
-      <section className="border-y border-forest/15 bg-card py-20">
-        <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-12">
-          <div className="text-center max-w-3xl mx-auto space-y-3">
-            <Badge variant="sovereign">Interactive Simulator</Badge>
-            <h2 className="text-3xl font-bold tracking-tight text-forest">
-              Calculate the KAAMSCORE™ Index
+      {/* 3. Interactive KAAMSCORE Estimator */}
+      <section className="border-y border-border bg-surface-elevated py-16">
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-8">
+          <div className="max-w-2xl space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-brand-ink">
+              Explore how KAAMSCORE™ signals combine
             </h2>
-            <p className="text-sm text-charcoal-muted">
-              Adjust the 5 verification sliders below to observe how the sovereign trust score recalculates in real-time.
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Move the five controls below to see how an illustrative KAAMSCORE (300–900 scale) responds as more corroborated signals are added. This simulator is educational and does not guarantee loans or employment.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center bg-card p-4 sm:p-6 lg:p-8 rounded-md border border-forest/15 shadow-sovereign-sm">
-            {/* Sliders */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center bg-card p-5 sm:p-8 rounded-md border border-border shadow-sovereign-sm">
             <div className="lg:col-span-7 space-y-5">
               <div>
-                <div className="flex justify-between text-xs font-semibold text-forest mb-1.5">
-                  <span>1. Spoken Audio Claim Depth</span>
-                  <span>{spokenAudio} / 150</span>
+                <div className="flex justify-between text-xs font-semibold text-brand-ink mb-1">
+                  <span>1. Spoken craft detail</span>
+                  <span className="font-mono tabular-nums">{spokenAudio} / 150</span>
                 </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="150"
-                  value={spokenAudio}
-                  onChange={(e) => setSpokenAudio(Number(e.target.value))}
-                  className="w-full accent-forest"
+                <Slider
+                  value={[spokenAudio]}
+                  min={50}
+                  max={150}
+                  step={5}
+                  aria-label="Spoken craft detail score"
+                  onValueChange={([v]) => setSpokenAudio(v)}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs font-semibold text-forest mb-1.5">
-                  <span>2. Gemini Domain Skill Extraction</span>
-                  <span>{aiDomain} / 150</span>
+                <div className="flex justify-between text-xs font-semibold text-brand-ink mb-1">
+                  <span>2. Structured trade &amp; tool clarity</span>
+                  <span className="font-mono tabular-nums">{aiDomain} / 150</span>
                 </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="150"
-                  value={aiDomain}
-                  onChange={(e) => setAiDomain(Number(e.target.value))}
-                  className="w-full accent-forest"
+                <Slider
+                  value={[aiDomain]}
+                  min={50}
+                  max={150}
+                  step={5}
+                  aria-label="Structured trade clarity score"
+                  onValueChange={([v]) => setAiDomain(v)}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs font-semibold text-forest mb-1.5">
-                  <span>3. Peer Guild Endorsements</span>
-                  <span>{peerEndorse} / 200</span>
+                <div className="flex justify-between text-xs font-semibold text-brand-ink mb-1">
+                  <span>3. Peer &amp; supervisor endorsements</span>
+                  <span className="font-mono tabular-nums">{peerEndorse} / 200</span>
                 </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="200"
-                  value={peerEndorse}
-                  onChange={(e) => setPeerEndorse(Number(e.target.value))}
-                  className="w-full accent-forest"
+                <Slider
+                  value={[peerEndorse]}
+                  min={50}
+                  max={200}
+                  step={5}
+                  aria-label="Peer endorsements score"
+                  onValueChange={([v]) => setPeerEndorse(v)}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs font-semibold text-forest mb-1.5">
-                  <span>4. Verified Project Tenures</span>
-                  <span>{completedTenures} / 250</span>
+                <div className="flex justify-between text-xs font-semibold text-brand-ink mb-1">
+                  <span>4. Completed work records</span>
+                  <span className="font-mono tabular-nums">{completedTenures} / 250</span>
                 </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="250"
-                  value={completedTenures}
-                  onChange={(e) => setCompletedTenures(Number(e.target.value))}
-                  className="w-full accent-forest"
+                <Slider
+                  value={[completedTenures]}
+                  min={50}
+                  max={250}
+                  step={5}
+                  aria-label="Completed work records score"
+                  onValueChange={([v]) => setCompletedTenures(v)}
                 />
               </div>
 
               <div>
-                <div className="flex justify-between text-xs font-semibold text-forest mb-1.5">
-                  <span>5. Sovereign DigiLocker Verification</span>
-                  <span>{digiLocker} / 150</span>
+                <div className="flex justify-between text-xs font-semibold text-brand-ink mb-1">
+                  <span>5. Institutional &amp; identity verification</span>
+                  <span className="font-mono tabular-nums">{institutionalProof} / 150</span>
                 </div>
-                <input
-                  type="range"
-                  min="50"
-                  max="150"
-                  value={digiLocker}
-                  onChange={(e) => setDigiLocker(Number(e.target.value))}
-                  className="w-full accent-forest"
+                <Slider
+                  value={[institutionalProof]}
+                  min={50}
+                  max={150}
+                  step={5}
+                  aria-label="Institutional verification score"
+                  onValueChange={([v]) => setInstitutionalProof(v)}
                 />
               </div>
             </div>
 
-            {/* Gauge Output */}
-            <div className="lg:col-span-5 flex flex-col items-center justify-center p-6 bg-forest/5 rounded-sm border border-forest/10">
+            <div className="lg:col-span-5 flex flex-col items-center justify-center p-6 bg-surface-subtle rounded-sm border border-border">
               <KaamScoreGauge score={calculatedTotal} size="lg" showBreakdown />
-              <p className="text-[11px] text-charcoal-muted text-center mt-3 max-w-xs">
-                Scores above 820 unlock Sovereign Master status with pre-approved working capital loan eligibility.
+              <p className="text-xs text-muted-foreground text-center mt-4 max-w-xs leading-relaxed">
+                Illustrative composite signal across five documented trust pillars. Individual verification badges remain visible separately on every profile.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. Comparison Table: Traditional vs KAAMSETU */}
-      <section className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-8">
-        <div className="text-center space-y-2">
-          <Badge variant="outline" className="text-xs bg-forest/5 text-forest border-forest/20">
-            Comparison
-          </Badge>
-          <h2 className="text-3xl font-bold text-forest">
-            Traditional Informal Hiring vs. KAAMSETU
+      {/* 4. Comparison Table */}
+      <section className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-6">
+        <div className="space-y-1.5 max-w-2xl">
+          <h2 className="text-2xl sm:text-3xl font-bold text-brand-ink">
+            Traditional informal hiring vs. KAAMSETU
           </h2>
+          <p className="text-sm text-muted-foreground">
+            How structured digital identity changes everyday hiring for workers and customers.
+          </p>
         </div>
 
-        <div className="overflow-x-auto rounded-md border border-forest/15 bg-card shadow-xs">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-forest/15 bg-forest text-ivory">
-                <th className="p-4 font-bold text-xs uppercase tracking-wider">Dimension</th>
-                <th className="p-4 font-bold text-xs uppercase tracking-wider text-sand-300">Traditional Informal Work</th>
-                <th className="p-4 font-bold text-xs uppercase tracking-wider text-sand">KAAMSETU Sovereign Trust</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-forest/10 text-charcoal">
-              <tr>
-                <td className="p-4 font-bold text-forest">Skill Proof</td>
-                <td className="p-4 text-charcoal-muted">Unverified verbal claims and physical presence only</td>
-                <td className="p-4 font-semibold text-forest">DigiLocker-verified audio claim & NSDC qualification pack</td>
-              </tr>
-              <tr>
-                <td className="p-4 font-bold text-forest">Middleman Deduction</td>
-                <td className="p-4 text-charcoal-muted">30% to 45% daily wage deducted by middlemen</td>
-                <td className="p-4 font-semibold text-forest">0% middleman fees; direct contractor-to-worker payment</td>
-              </tr>
-              <tr>
-                <td className="p-4 font-bold text-forest">Reputation Portability</td>
-                <td className="p-4 text-charcoal-muted">Resets to zero when moving to a new city</td>
-                <td className="p-4 font-semibold text-forest">Nationwide portable QR identity valid in all 28 states</td>
-              </tr>
-              <tr>
-                <td className="p-4 font-bold text-forest">Credit Access</td>
-                <td className="p-4 text-charcoal-muted">Informal loan sharks charging 36% to 60% per year</td>
-                <td className="p-4 font-semibold text-forest">KAAMSCORE-backed micro-loans at prime banking rates</td>
-              </tr>
-            </tbody>
-          </table>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Dimension</TableHead>
+              <TableHead>Traditional Informal Hiring</TableHead>
+              <TableHead>KAAMSETU Platform</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {COMPARISON_ROWS.map((row) => (
+              <TableRow key={row.dimension}>
+                <TableCell className="font-bold text-brand-ink">{row.dimension}</TableCell>
+                <TableCell className="text-muted-foreground">{row.traditional}</TableCell>
+                <TableCell className="font-semibold text-foreground">{row.kaamsetu}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </section>
+
+      {/* 5. Frequently Asked Questions */}
+      <section className="container mx-auto px-4 sm:px-6 lg:px-8 max-w-5xl space-y-6">
+        <div className="space-y-1.5 max-w-2xl">
+          <h2 className="text-2xl sm:text-3xl font-bold text-brand-ink">
+            Verification questions
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Clear answers about scoring, zero commission, and rollout scope.
+          </p>
         </div>
 
-        {/* 6. Frequently Asked Questions */}
-        <div className="space-y-6 pt-12 border-t border-forest/15">
-          <div className="space-y-2 text-center max-w-xl mx-auto">
-            <Badge variant="outline" className="text-xs bg-forest/5 text-forest border-forest/20">
-              Common Questions
-            </Badge>
-            <h2 className="text-2xl sm:text-3xl font-bold text-forest">
-              Frequently Asked Questions
-            </h2>
-            <p className="text-xs sm:text-sm text-charcoal-muted">
-              Everything you need to know about verification, pricing, and platform governance.
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-md border border-border bg-card p-5 space-y-2">
+            <h3 className="font-bold text-brand-ink text-sm flex items-center gap-2">
+              <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>How does KAAMSETU document craft without degrees?</span>
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Workers record skills by voice or text in 39 languages, verify mobile access via OTP, collect peer references from completed jobs, and optionally link training institute records.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl mx-auto text-left">
-            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
-              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
-                <HelpCircle className="w-4 h-4 text-forest shrink-0" />
-                How does KAAMSETU verify craft without degrees?
-              </h3>
-              <p className="text-xs text-charcoal-muted leading-relaxed">
-                KAAMSETU uses a 4-phase verification protocol: 1) Voice attestation in your native language, 2) Algorithmic skill classification, 3) Peer reference endorsements from prior clients or site supervisors, and 4) Optional DigiLocker identity and vocational certificate linkage.
-              </p>
-            </div>
+          <div className="rounded-md border border-border bg-card p-5 space-y-2">
+            <h3 className="font-bold text-brand-ink text-sm flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Does KAAMSETU charge commission on wages?</span>
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              No. Platform commission on artisan earnings is permanently ₹0.00. Workers keep 100% of the compensation agreed with customers and contractors.
+            </p>
+          </div>
 
-            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
-              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-forest shrink-0" />
-                Does KAAMSETU charge commission on wages?
-              </h3>
-              <p className="text-xs text-charcoal-muted leading-relaxed">
-                No. A permanent constitutional invariant of KAAMSETU is platform_commission_amount = ₹0.00. 100% of agreed compensation is paid directly between the client and the artisan.
-              </p>
-            </div>
+          <div className="rounded-md border border-border bg-card p-5 space-y-2">
+            <h3 className="font-bold text-brand-ink text-sm flex items-center gap-2">
+              <Cpu className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>What is KAAMSCORE?</span>
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              KAAMSCORE summarizes documented trade detail, completed work records, peer endorsements, and verified credentials on a transparent 300–900 scale alongside individual badges.
+            </p>
+          </div>
 
-            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
-              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
-                <Cpu className="w-4 h-4 text-forest shrink-0" />
-                What is KAAMSCORE?
-              </h3>
-              <p className="text-xs text-charcoal-muted leading-relaxed">
-                KAAMSCORE is a multi-dimensional reputation score (out of 1000) reflecting verified tenure, peer recommendations, voice attestation precision, and validated identity credentials.
-              </p>
-            </div>
-
-            <div className="rounded-md border border-forest/15 bg-card p-5 space-y-2">
-              <h3 className="font-bold text-forest text-sm flex items-center gap-2">
-                <Users className="w-4 h-4 text-forest shrink-0" />
-                Where is KAAMSETU currently operating?
-              </h3>
-              <p className="text-xs text-charcoal-muted leading-relaxed">
-                Digital skill profile generation and search is available nationwide across all 36 States and Union Territories. Active commercial dispatch and pilot services are authorized in Guwahati Urban and Shillong Urban under CLASS_B_CONTROLLED_ROLLOUT.
-              </p>
-            </div>
+          <div className="rounded-md border border-border bg-card p-5 space-y-2">
+            <h3 className="font-bold text-brand-ink text-sm flex items-center gap-2">
+              <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Where is KAAMSETU currently operating?</span>
+            </h3>
+            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              Skill profiles and search work nationwide across all 36 States and Union Territories. Direct booking dispatch runs in Guwahati Urban and Shillong Urban under Class B Controlled Rollout.
+            </p>
           </div>
         </div>
 
-        <div className="pt-6 flex flex-col sm:flex-row justify-center gap-4">
-          <Button variant="default" size="lg" asChild className="bg-forest hover:bg-forest-500 text-ivory">
+        <div className="pt-4 flex flex-col sm:flex-row justify-center gap-3">
+          <Button variant="default" size="lg" asChild>
             <Link href="/onboarding">
-              <Mic className="mr-2 h-4 w-4 text-sand" />
-              Create Your Identity
+              <Mic className="mr-2 h-4 w-4 text-sand dark:text-primary-foreground" aria-hidden="true" />
+              Create Your Skill Profile
             </Link>
           </Button>
-          <Button variant="outline" size="lg" asChild className="border-forest/20 text-forest">
-            <Link href="/explore">
-              Browse Verified Craftspeople
+          <Button variant="outline" size="lg" asChild>
+            <Link href="/find-professionals">
+              Find Professionals
+              <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
             </Link>
           </Button>
         </div>

@@ -290,21 +290,47 @@ CREATE INDEX IF NOT EXISTS idx_custom_localities_state_dist ON public.custom_loc
 -- 13. SERVICE COVERAGE AREAS (Class B Controlled Rollout Boundary)
 CREATE TABLE IF NOT EXISTS public.service_coverage_areas (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  zone_code TEXT UNIQUE,
+  zone_name TEXT,
   state TEXT NOT NULL,
-  district TEXT NOT NULL,
-  city TEXT NOT NULL,
-  pincode_prefix TEXT NOT NULL,
+  district TEXT,
+  city TEXT,
+  pincode_prefix TEXT,
   is_dispatch_active BOOLEAN NOT NULL DEFAULT FALSE,
-  operating_tier TEXT NOT NULL DEFAULT 'CLASS_B_CONTROLLED_ROLLOUT',
+  operating_tier TEXT NOT NULL DEFAULT 'pilot_verified',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Seed Class B Rollout Zones (Guwahati & Shillong)
-INSERT INTO public.service_coverage_areas (state, district, city, pincode_prefix, is_dispatch_active, operating_tier)
-VALUES
-  ('Assam', 'Kamrup Metropolitan', 'Guwahati', '781', true, 'CLASS_B_CONTROLLED_ROLLOUT'),
-  ('Meghalaya', 'East Khasi Hills', 'Shillong', '793', true, 'CLASS_B_CONTROLLED_ROLLOUT')
-ON CONFLICT DO NOTHING;
+ALTER TABLE public.service_coverage_areas
+  ADD COLUMN IF NOT EXISTS district TEXT,
+  ADD COLUMN IF NOT EXISTS city TEXT,
+  ADD COLUMN IF NOT EXISTS pincode_prefix TEXT,
+  ADD COLUMN IF NOT EXISTS is_dispatch_active BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Seed Class B Rollout Zones (Guwahati & Shillong) compatible with Phase 42 zone_code schema
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'service_coverage_areas' AND column_name = 'zone_code'
+  ) THEN
+    INSERT INTO public.service_coverage_areas (zone_code, zone_name, state, district, city, pincode_prefix, is_dispatch_active, operating_tier)
+    VALUES
+      ('ZONE-AS-01', 'Guwahati Urban Cluster', 'Assam', 'Kamrup Metropolitan', 'Guwahati', '781', true, 'pilot_verified'),
+      ('ZONE-ML-01', 'Shillong Urban Cluster', 'Meghalaya', 'East Khasi Hills', 'Shillong', '793', true, 'pilot_verified')
+    ON CONFLICT (zone_code) DO UPDATE SET
+      district = EXCLUDED.district,
+      city = EXCLUDED.city,
+      pincode_prefix = EXCLUDED.pincode_prefix,
+      is_dispatch_active = EXCLUDED.is_dispatch_active;
+  ELSE
+    INSERT INTO public.service_coverage_areas (state, district, city, pincode_prefix, is_dispatch_active, operating_tier)
+    VALUES
+      ('Assam', 'Kamrup Metropolitan', 'Guwahati', '781', true, 'pilot_verified'),
+      ('Meghalaya', 'East Khasi Hills', 'Shillong', '793', true, 'pilot_verified')
+    ON CONFLICT DO NOTHING;
+  END IF;
+END $$;
 
 -- 14. ROW LEVEL SECURITY (RLS) POLICIES
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -315,14 +341,12 @@ ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.contractor_jobs ENABLE ROW LEVEL SECURITY;
 
--- Profiles: Users can view and edit their own profiles
+-- Profiles: Users can view and edit ONLY their own private profiles (no public PII exposure)
 DROP POLICY IF EXISTS "profiles_owner_access" ON public.profiles;
 CREATE POLICY "profiles_owner_access" ON public.profiles
   FOR ALL USING (auth.uid() = id);
 
 DROP POLICY IF EXISTS "profiles_public_read" ON public.profiles;
-CREATE POLICY "profiles_public_read" ON public.profiles
-  FOR SELECT USING (true);
 
 -- Worker Profiles: Public can view published profiles; Owners can manage
 DROP POLICY IF EXISTS "worker_profiles_public_read" ON public.worker_profiles;

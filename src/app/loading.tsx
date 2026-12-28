@@ -1,21 +1,35 @@
-import { Shield } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
   return (
-    <div className="min-h-[60vh] flex flex-col items-center justify-center p-6 space-y-4">
-      <div className="relative flex items-center justify-center">
-        <div className="h-16 w-16 rounded-full border-2 border-forest/15 border-t-forest animate-spin" />
-        <div className="absolute flex h-8 w-8 items-center justify-center rounded-xs bg-forest text-sand font-bold text-xs">
-          <Shield className="h-4 w-4 text-sand animate-pulse" />
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className="container mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8"
+    >
+      <span className="sr-only">Loading page content...</span>
+      <div className="rounded-md border border-border bg-card p-6 sm:p-8 space-y-4 shadow-sovereign-sm">
+        <Skeleton className="h-8 w-2/3 max-w-md rounded-xs" />
+        <Skeleton className="h-4 w-full max-w-2xl rounded-xs" />
+        <Skeleton className="h-4 w-4/5 max-w-xl rounded-xs" />
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Skeleton className="h-11 w-44 rounded-sm" />
+          <Skeleton className="h-11 w-40 rounded-sm" />
         </div>
       </div>
-      <div className="text-center space-y-1">
-        <p className="text-xs font-bold uppercase tracking-widest text-forest">
-          Synchronizing Sovereign Registry
-        </p>
-        <p className="text-[11px] text-charcoal-muted">
-          Loading verified workforce credentials...
-        </p>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {Array.from({ length: 3 }).map((_, idx) => (
+          <div
+            key={idx}
+            className="rounded-md border border-border bg-card p-6 space-y-3 shadow-sovereign-sm"
+          >
+            <Skeleton className="h-5 w-1/2 rounded-xs" />
+            <Skeleton className="h-4 w-full rounded-xs" />
+            <Skeleton className="h-4 w-5/6 rounded-xs" />
+          </div>
+        ))}
       </div>
     </div>
   );

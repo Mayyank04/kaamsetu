@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { directRegistrationSchema } from "@/schemas/auth.schema";
 import { validatePasswordStrength } from "@/lib/auth/password";
-import { signSessionToken, consumePhoneVerificationProofAsync } from "@/lib/auth/otp-service";
+import { consumePhoneVerificationProofAsync } from "@/lib/auth/otp-service";
 import { validateIndianMobile } from "@/lib/utilities/phone";
 import { checkPersistentRegistrationRateLimit } from "@/lib/security/auth-rate-limiter";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -28,19 +28,23 @@ import {
   hashDemoPassword,
   localDemoStore,
 } from "@/lib/demo/local-demo-store";
+import { createTrackedSession } from "@/server/auth/session-store";
+import { setSessionCookie, extractClientIp } from "@/server/auth/cookie";
 import { AppRole } from "@/types/database.types";
 import * as crypto from "crypto";
 
 // Isolated memory store strictly for offline/unit test execution
 const localFallbackAccounts = new Map<string, any>();
+// In-flight concurrency guard per normalized E.164 phone number
+const inFlightPhoneRegistrations = new Set<string>();
 
 export async function POST(request: NextRequest) {
   const correlationId = `reg-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+  let lockedPhone: string | null = null;
 
   try {
     // 1. Extract client IP and enforce registration rate limiting
-    const forwardedFor = request.headers.get("x-forwarded-for");
-    const clientIp = forwardedFor ? forwardedFor.split(",")[0].trim() : "127.0.0.1";
+    const clientIp = extractClientIp(request);
 
     const rateCheck = await checkPersistentRegistrationRateLimit(clientIp);
     if (!rateCheck.allowed) {
@@ -129,8 +133,27 @@ export async function POST(request: NextRequest) {
     const legacyClean10 = indianCheck.valid ? indianCheck.clean10 : normalizedPhone;
     const optionalEmail = data.email ? data.email.toLowerCase().trim() : null;
 
-    // 4b. Cryptographically verify server-issued OTP proof (atomic & serverless-safe)
-    const proofResult = await consumePhoneVerificationProofAsync(data.verificationProof, normalizedPhone);
+    // 4a. Reject concurrent duplicate registration bursts for the same normalized E.164 phone
+    if (inFlightPhoneRegistrations.has(normalizedPhone)) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "CONCURRENT_REGISTRATION",
+          message: "A registration for this mobile number is already in progress. Please wait a moment.",
+          correlationId,
+        },
+        { status: 409 }
+      );
+    }
+    inFlightPhoneRegistrations.add(normalizedPhone);
+    lockedPhone = normalizedPhone;
+
+    // 4b. Cryptographically verify server-issued OTP proof bound to phone, registration intent & role
+    const proofResult = await consumePhoneVerificationProofAsync(
+      data.verificationProof,
+      normalizedPhone,
+      { expectedIntent: "registration", expectedRole: assignedRole }
+    );
     if (!proofResult.valid) {
       return NextResponse.json(
         {
@@ -211,13 +234,25 @@ export async function POST(request: NextRequest) {
 
       if (!usedLocalDemoFallback) {
 
-      // Check for duplicate phone across canonical E.164 and legacy 10-digit representations
-      const { data: existingPhone, error: phoneLookupErr } = await adminClient
+      // Check for duplicate phone across canonical phone_e164 and legacy phone columns
+      const phoneCandidates = Array.from(new Set([normalizedPhone, legacyClean10]));
+      let { data: existingPhone, error: phoneLookupErr } = await adminClient
         .from("profiles")
         .select("id")
-        .in("phone", Array.from(new Set([normalizedPhone, legacyClean10])))
+        .in("phone_e164", phoneCandidates)
         .limit(1)
         .maybeSingle();
+
+      if (!existingPhone && !phoneLookupErr) {
+        const legacyPhoneLookup = await adminClient
+          .from("profiles")
+          .select("id")
+          .in("phone", phoneCandidates)
+          .limit(1)
+          .maybeSingle();
+        existingPhone = legacyPhoneLookup.data;
+        phoneLookupErr = legacyPhoneLookup.error;
+      }
 
       if (phoneLookupErr && (phoneLookupErr.code === "PGRST205" || phoneLookupErr.message?.includes("schema cache"))) {
         return NextResponse.json(
@@ -451,24 +486,7 @@ export async function POST(request: NextRequest) {
         console.warn("[REGISTER_CONSENT_AUDIT_WARNING]", consentErr);
       }
 
-      // Scaffolding for contractor organizations
-      if (assignedRole === "contractor") {
-        try {
-          await adminClient.from("contractor_organizations").upsert(
-            {
-              id: crypto.randomUUID(),
-              owner_id: userId,
-              company_name: `${data.fullName} Enterprises`,
-              verification_status: "pending",
-              created_at: nowIso,
-              updated_at: nowIso,
-            },
-            { onConflict: "owner_id" }
-          );
-        } catch (contractorErr) {
-          console.warn("[REGISTER_CONTRACTOR_SCAFFOLD_WARNING]", contractorErr);
-        }
-      }
+      // Contractor organization details are collected during mandatory role onboarding (/onboarding).
       }
     }
 
@@ -526,6 +544,8 @@ export async function POST(request: NextRequest) {
         verification_method: verifiedMethod,
         phone_verified: isPhoneVerified,
         is_demo_account: true,
+        onboarding_completed: false,
+        onboarding_completed_at: null,
         created_at: nowIso,
         updated_at: nowIso,
       };
@@ -536,8 +556,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 6. Issue cryptographically signed session token
-    const sessionToken = signSessionToken({
+    // 6. Issue fresh server-tracked session (rotates away any prior cookie to prevent session fixation)
+    const { sessionId, sessionToken } = await createTrackedSession({
       userId,
       email: optionalEmail,
       phone: normalizedPhone,
@@ -546,7 +566,8 @@ export async function POST(request: NextRequest) {
       phoneVerified: isPhoneVerified,
       phoneVerificationStatus: phoneStatus,
       verificationMethod: verifiedMethod,
-      accountStatus: "active",
+      mfaVerified: false,
+      request,
     });
 
     // 7. Destination URL based on role: workers go straight to /onboarding
@@ -569,6 +590,7 @@ export async function POST(request: NextRequest) {
         message: "Account created successfully.",
         user: {
           id: userId,
+          sessionId,
           email: optionalEmail,
           emailVerified: false,
           fullName: data.fullName,
@@ -576,7 +598,10 @@ export async function POST(request: NextRequest) {
           phone: normalizedPhone,
           phoneVerified: isPhoneVerified,
           phoneVerificationStatus: phoneStatus,
+          onboardingCompleted: false,
         },
+        onboardingRequired: true,
+        onboardingUrl: "/onboarding",
         redirectUrl,
         correlationId,
       },
@@ -584,16 +609,7 @@ export async function POST(request: NextRequest) {
     );
 
     // 8. Set secure HttpOnly session cookie across root path
-    const isSecureOrigin =
-      process.env.NODE_ENV === "production" &&
-      (request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:");
-    response.cookies.set("kaamsetu_session", sessionToken, {
-      httpOnly: true,
-      secure: isSecureOrigin,
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 14, // 14 days
-      path: "/",
-    });
+    setSessionCookie(response, sessionToken, request, assignedRole);
 
     return response;
   } catch (err: unknown) {
@@ -607,6 +623,10 @@ export async function POST(request: NextRequest) {
       },
       { status: 500 }
     );
+  } finally {
+    if (lockedPhone) {
+      inFlightPhoneRegistrations.delete(lockedPhone);
+    }
   }
 }
 

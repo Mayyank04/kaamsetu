@@ -1,7 +1,10 @@
+import { assertServerOnly } from "@/server/guard/server-only";
 import { createClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
 import { ConfigurationError } from "@/lib/errors/app-error";
 import { resilientSupabaseFetch } from "@/lib/supabase/resilient-fetch";
+
+assertServerOnly("src/lib/supabase/admin");
 
 /**
  * Service role client with elevated permissions.

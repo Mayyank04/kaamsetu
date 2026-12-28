@@ -1,30 +1,35 @@
 import { NextRequest } from "next/server";
 import { requireContractor } from "@/lib/auth/server";
-import { getContractorOrganization } from "@/lib/supabase/db/contractors";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import {
+  resolveContractorAccess,
+  listOrganizationOpportunities,
+  createOrganizationOpportunity,
+} from "@/lib/supabase/db/contractors";
+import { hasContractorPermission } from "@/server/domain/contractor-rules";
+import { createOpportunitySchema } from "@/schemas/contractor.schema";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+  AuthorizationError,
+  NotFoundError,
+} from "@/lib/error/handler";
 
 export async function GET() {
   try {
     const user = await requireContractor();
-    const org = await getContractorOrganization(user.id);
-    if (!org) {
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
       return createSuccessResponse({ opportunities: [] });
     }
 
-    const supabase = await createServerSupabaseClient();
-    const { data: opps, error } = await supabase
-      .from("workforce_opportunities")
-      .select("*, worker_opportunity_applications(*, worker_profiles(*, profiles(*)))")
-      .eq("organization_id", org.id)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      throw error;
+    if (!hasContractorPermission(access.memberRole, "opportunities:read")) {
+      throw new AuthorizationError("You do not have permission to view opportunities.");
     }
 
-    return createSuccessResponse({ opportunities: opps || [] });
-  } catch (err: any) {
+    const opportunities = await listOrganizationOpportunities(access.organization.id);
+    return createSuccessResponse({ opportunities });
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -32,57 +37,86 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireContractor();
-    const org = await getContractorOrganization(user.id);
-    if (!org) {
-      return handleApiError(new Error("Contractor organization required"));
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
+      throw new NotFoundError("Contractor organization");
     }
 
-    const body = await req.json();
-    const {
-      regionId,
-      title,
-      tradeCategory,
-      requiredSkills,
-      locationDistrict,
-      locationPincode,
-      expectedDurationDays,
-      dailyWageMin,
-      dailyWageMax,
-      paymentTerms,
-    } = body;
+    if (!hasContractorPermission(access.memberRole, "opportunities:write")) {
+      throw new AuthorizationError("Your organization role does not permit posting opportunities.");
+    }
 
-    if (!regionId || !title || !tradeCategory || !locationDistrict) {
-      return handleApiError(
-        new Error("Region ID, Title, Trade Category, and Location District are required.")
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      throw new ValidationError("Request payload must be a JSON object.");
+    }
+
+    const normalized = {
+      ...body,
+      requiredSkills: Array.isArray(body.requiredSkills)
+        ? body.requiredSkills
+        : typeof body.requiredSkills === "string"
+          ? body.requiredSkills
+              .split(",")
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+          : [],
+      expectedDurationDays:
+        body.expectedDurationDays !== undefined && body.expectedDurationDays !== null && body.expectedDurationDays !== ""
+          ? Number(body.expectedDurationDays)
+          : undefined,
+      dailyWageMin:
+        body.dailyWageMin !== undefined && body.dailyWageMin !== null && body.dailyWageMin !== ""
+          ? Number(body.dailyWageMin)
+          : null,
+      dailyWageMax:
+        body.dailyWageMax !== undefined && body.dailyWageMax !== null && body.dailyWageMax !== ""
+          ? Number(body.dailyWageMax)
+          : null,
+      locationPincode:
+        typeof body.locationPincode === "string" && body.locationPincode.trim().length > 0
+          ? body.locationPincode.trim()
+          : null,
+    };
+
+    const parsed = createOpportunitySchema.safeParse(normalized);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message || "Invalid opportunity details.",
+        parsed.error.issues
       );
     }
 
-    const supabase = await createServerSupabaseClient();
-    const { data, error } = await supabase
-      .from("workforce_opportunities")
-      .insert({
-        organization_id: org.id,
-        region_id: regionId,
-        title,
-        trade_category: tradeCategory,
-        required_skills: requiredSkills || [],
-        location_district: locationDistrict,
-        location_pincode: locationPincode || null,
-        expected_duration_days: expectedDurationDays || 7,
-        daily_wage_range_min: dailyWageMin || null,
-        daily_wage_range_max: dailyWageMax || null,
-        payment_terms: paymentTerms || "Direct weekly transfer by contractor",
-        status: "open",
-      })
-      .select()
-      .single();
-
-    if (error) {
-      throw error;
+    if (
+      parsed.data.dailyWageMin !== null &&
+      parsed.data.dailyWageMin !== undefined &&
+      parsed.data.dailyWageMax !== null &&
+      parsed.data.dailyWageMax !== undefined &&
+      parsed.data.dailyWageMin > parsed.data.dailyWageMax
+    ) {
+      throw new ValidationError("Minimum daily wage cannot exceed maximum daily wage.");
     }
 
-    return createSuccessResponse({ opportunity: data });
-  } catch (err: any) {
+    const opportunity = await createOrganizationOpportunity({
+      organizationId: access.organization.id,
+      regionId: parsed.data.regionId,
+      title: parsed.data.title,
+      tradeCategory: parsed.data.tradeCategory,
+      requiredSkills: parsed.data.requiredSkills,
+      locationDistrict: parsed.data.locationDistrict,
+      locationPincode: parsed.data.locationPincode,
+      expectedDurationDays: parsed.data.expectedDurationDays,
+      dailyWageMin: parsed.data.dailyWageMin,
+      dailyWageMax: parsed.data.dailyWageMax,
+      paymentTerms: parsed.data.paymentTerms,
+    });
+
+    return createSuccessResponse(
+      { opportunity },
+      { message: "Trade opportunity published. Skilled workers can apply with explicit consent." },
+      201
+    );
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }

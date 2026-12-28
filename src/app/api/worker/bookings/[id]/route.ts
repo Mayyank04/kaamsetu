@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateBookingStatus } from "@/lib/supabase/db/bookings";
-import { BookingStatus } from "@/types/database.types";
-import { handleApiError, createSuccessResponse, NotFoundError } from "@/lib/error/handler";
-import { requireWorker, AuthError } from "@/lib/auth/server";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
+import { BookingService } from "@/server/services/booking.service";
+import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { AppError } from "@/lib/errors/app-error";
+import { requireWorker } from "@/lib/auth/server";
 import { z } from "zod";
 
-const bookingStatusSchema = z.object({
+const workerBookingStatusSchema = z.object({
   status: z.enum(["confirmed", "in_progress", "completed", "cancelled"]),
-  cancellation_reason: z.string().optional(),
+  cancellation_reason: z.string().trim().max(500).optional(),
+  final_cost: z.number().nonnegative().max(5_000_000).optional(),
 });
 
 export async function PATCH(
@@ -20,52 +19,32 @@ export async function PATCH(
     const user = await requireWorker();
     const { id } = await context.params;
     const json = await request.json();
-    const { status, cancellation_reason } = bookingStatusSchema.parse(json);
+    const { status, cancellation_reason, final_cost } =
+      workerBookingStatusSchema.parse(json);
 
-    if (isConfigured.supabase) {
-      const supabase = await createServerSupabaseClient();
-      const { data: booking, error: fetchErr } = await supabase
-        .from("bookings")
-        .select(`
-          id,
-          status,
-          worker_profile:worker_profiles(user_id)
-        `)
-        .eq("id", id)
-        .maybeSingle();
-
-      if (fetchErr) {
-        throw fetchErr;
-      }
-
-      if (!booking) {
-        throw new NotFoundError("Booking record not found.");
-      }
-
-      const assignedUserId = (booking as any)?.worker_profile?.user_id;
-      if (assignedUserId !== user.id && user.role !== "admin") {
-        throw new AuthError("Forbidden: You are not the assigned worker for this booking.", 403);
-      }
-
-      const currentStatus = booking.status as BookingStatus;
-      if (currentStatus === "completed" || currentStatus === "cancelled") {
-        return NextResponse.json(
-          { success: false, message: `Cannot change status of a ${currentStatus} booking.` },
-          { status: 400 }
-        );
-      }
-    }
-
-    const updated = await updateBookingStatus(
-      id,
-      status as BookingStatus,
-      cancellation_reason
-    );
+    const updated = await BookingService.transitionStatus(id, status, {
+      userId: user.id,
+      actorRole: user.role,
+      actorWorkerProfileId: user.workerProfileId,
+      cancellationReason: cancellation_reason,
+      finalCost: final_cost,
+    });
 
     return createSuccessResponse(updated, {
       message: `Booking status updated to ${status}.`,
     });
   } catch (error) {
+    if (error instanceof AppError) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: error.code,
+          message: error.message,
+          error: error.message,
+        },
+        { status: error.statusCode }
+      );
+    }
     return handleApiError(error);
   }
 }

@@ -23,7 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshSession = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/auth/me");
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.user) {
@@ -53,7 +53,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     setIsLoading(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        try {
+          navigator.serviceWorker.controller?.postMessage({
+            type: "CLEAR_AUTH_CACHES",
+          });
+        } catch {
+          // Non-fatal if SW controller is unavailable
+        }
+      }
+      if (typeof window !== "undefined") {
+        try {
+          for (let i = window.sessionStorage.length - 1; i >= 0; i -= 1) {
+            const k = window.sessionStorage.key(i);
+            if (k && k.startsWith("kaamsetu_pending_mutation:")) {
+              window.sessionStorage.removeItem(k);
+            }
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
+      }
       setUser(null);
       setIsDemo(false);
       window.location.href = "/";

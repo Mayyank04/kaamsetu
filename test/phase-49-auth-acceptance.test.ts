@@ -301,7 +301,7 @@ describe("PHASE 49: AUTHENTICATION ACCEPTANCE & ROLE ROUTING", () => {
   // ==========================================================================
   describe("4. Logout & Cookie Revocation", () => {
     test("4.1 POST /api/auth/logout clears session cookies with maxAge: 0", async () => {
-      const logoutRes = await logoutHandler();
+      const logoutRes = await logoutHandler(new NextRequest("http://localhost:3000/api/auth/logout", { method: "POST" }));
       const logoutJson = await logoutRes.json();
 
       assert.strictEqual(logoutRes.status, 200);

@@ -1,5 +1,6 @@
-import { NextRequest } from "next/server";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { NextRequest, NextResponse } from "next/server";
+import { AuthError } from "@/lib/auth/server";
+import { handleApiError, ValidationError } from "@/lib/error/handler";
 import {
   verifyInstitutionalCredentialByIdentifier,
   validatePartnerApiKey,
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
       const token = authHeader.replace("Bearer ", "").trim();
       const authResult = await validatePartnerApiKey(token);
       if (!authResult.isValid) {
-        return handleApiError(new Error(`Unauthorized: ${authResult.reason}`));
+        throw new AuthError("Unauthorized: Invalid or expired partner API key.", 401);
       }
       partnerInfo = {
         keyName: authResult.keyRecord?.key_name,
@@ -23,22 +24,31 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    const body = await req.json();
-    const identifier = body.credentialIdentifier || body.identifier;
+    const body = await req.json().catch(() => null);
+    const identifier = body?.credentialIdentifier || body?.identifier;
 
-    if (!identifier) {
-      return handleApiError(new Error("credentialIdentifier is required"));
+    if (!identifier || typeof identifier !== "string" || !identifier.trim()) {
+      throw new ValidationError("credentialIdentifier is required.");
     }
 
     const verification = await verifyInstitutionalCredentialByIdentifier(identifier);
 
-    return createSuccessResponse({
-      verification,
-      partnerContext: partnerInfo,
-      protocolVersion: "2.0",
-      timestamp: new Date().toISOString(),
-    });
-  } catch (err: any) {
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          verification,
+          partnerContext: partnerInfo,
+          protocolVersion: "2.1",
+          timestamp: new Date().toISOString(),
+        },
+      },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      }
+    );
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -46,18 +56,27 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const identifier = req.nextUrl.searchParams.get("identifier");
-    if (!identifier) {
-      return handleApiError(new Error("Query parameter 'identifier' is required"));
+    if (!identifier || !identifier.trim()) {
+      throw new ValidationError("Query parameter 'identifier' is required.");
     }
 
     const verification = await verifyInstitutionalCredentialByIdentifier(identifier);
 
-    return createSuccessResponse({
-      verification,
-      protocolVersion: "2.0",
-      timestamp: new Date().toISOString(),
-    });
-  } catch (err: any) {
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          verification,
+          protocolVersion: "2.1",
+          timestamp: new Date().toISOString(),
+        },
+      },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      }
+    );
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }

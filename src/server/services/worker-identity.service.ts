@@ -3,11 +3,14 @@
  * Orchestrates worker profile lookups, visibility controls, and trust score computation.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { WorkerRepository } from "../database/repositories/worker.repository";
 import { WorkerProfile } from "@/types/database.types";
 import { WorkerProfileWithRelations, WorkerFilterParams } from "@/lib/supabase/db/profiles";
-import { ValidationError, NotFoundError } from "@/lib/errors/app-error";
+import { ValidationError } from "@/lib/errors/app-error";
 import { calculateKaamScore, ScoreInputs, KaamScoreBreakdown } from "@/lib/scoring/kaamscore";
+
+assertServerOnly("src/server/services/worker-identity.service");
 
 export class WorkerIdentityService {
   /**

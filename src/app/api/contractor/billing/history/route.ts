@@ -1,19 +1,34 @@
-import { NextRequest } from "next/server";
 import { requireContractor } from "@/lib/auth/server";
-import { getContractorOrganization } from "@/lib/supabase/db/contractors";
-import { getOrganizationBillingHistory } from "@/lib/billing/payment-service";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { resolveContractorAccess } from "@/lib/supabase/db/contractors";
+import { hasContractorPermission } from "@/server/domain/contractor-rules";
+import {
+  getOrganizationBillingHistory,
+  getPaymentGatewayStatus,
+} from "@/lib/billing/payment-service";
+import {
+  handleApiError,
+  createSuccessResponse,
+  AuthorizationError,
+} from "@/lib/error/handler";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     const user = await requireContractor();
-    const org = await getContractorOrganization(user.id);
-    if (!org) {
-      return createSuccessResponse([]);
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
+      return createSuccessResponse([], {
+        gatewayStatus: getPaymentGatewayStatus(),
+      });
     }
 
-    const history = await getOrganizationBillingHistory(org.id);
-    return createSuccessResponse(history);
+    if (!hasContractorPermission(access.memberRole, "billing:read")) {
+      throw new AuthorizationError("Only organization owners and managers can view billing history.");
+    }
+
+    const history = await getOrganizationBillingHistory(access.organization.id);
+    return createSuccessResponse(history, {
+      gatewayStatus: getPaymentGatewayStatus(),
+    });
   } catch (error) {
     return handleApiError(error);
   }

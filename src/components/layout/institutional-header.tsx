@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   Mic,
@@ -12,11 +13,23 @@ import {
   LogOut,
   ChevronDown,
   LayoutDashboard,
+  ShieldCheck,
   Globe,
   Check,
   Languages,
+  Lock,
 } from "lucide-react";
-import { TranslationDialog } from "@/components/translation/translation-dialog";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
+
+// Code-split modal translator out of the root layout's initial JS bundle
+const TranslationDialog = dynamic(
+  () =>
+    import("@/components/translation/translation-dialog").then(
+      (mod) => mod.TranslationDialog
+    ),
+  { ssr: false }
+);
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -34,6 +47,8 @@ import { SUPPORTED_LOCALES_METADATA } from "@/lib/i18n/translations";
 
 function getDashboardForRole(role?: string | null) {
   switch (role) {
+    case "admin":
+      return { href: "/admin/dashboard", label: "Admin Console" };
     case "contractor":
       return { href: "/contractor/dashboard", label: "Contractor Workspace" };
     case "vendor":
@@ -54,29 +69,13 @@ export function InstitutionalHeader() {
   const { user, isAuthenticated, logout } = useAuth();
   const { locale, setLocale, t, textSize, setTextSize } = useTranslation();
 
+  const mobileMenuRef = useModalFocusTrap<HTMLDivElement>(mobileMenuOpen, () =>
+    setMobileMenuOpen(false)
+  );
+
   React.useEffect(() => {
     setMobileMenuOpen(false);
   }, [pathname]);
-
-  React.useEffect(() => {
-    if (mobileMenuOpen) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
-    }
-  }, [mobileMenuOpen]);
-
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && mobileMenuOpen) {
-        setMobileMenuOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileMenuOpen]);
 
   const roleDashboard = getDashboardForRole(user?.role);
 
@@ -94,6 +93,16 @@ export function InstitutionalHeader() {
   }, [t, isAuthenticated, user, roleDashboard]);
 
   const partnerLinks = [
+    {
+      href: "/verify",
+      label: "Verify a Skill Card",
+      desc: "Check any Registry ID or QR card status",
+    },
+    {
+      href: "/explore-professions",
+      label: "Explore Professions",
+      desc: "Browse all recognized craft & repair trades",
+    },
     {
       href: "/vendor/dashboard",
       label: t.header?.vendorHub || "Local Vendors & Shops",
@@ -116,10 +125,12 @@ export function InstitutionalHeader() {
     },
   ];
 
+  const activeLocaleMeta = SUPPORTED_LOCALES_METADATA.find((m) => m.code === locale);
+
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-forest/15 bg-ivory safe-area-top">
+    <header className="sticky top-0 z-50 w-full border-b border-border surface-glass-nav safe-area-top">
       {/* Top Status Bar */}
-      <div className="bg-forest text-ivory text-xs py-1.5 px-4 hidden sm:block border-b border-forest-500/20">
+      <div className="bg-forest text-ivory text-xs py-1.5 px-4 hidden sm:block border-b border-forest-500/25">
         <div className="container mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0 truncate">
             <span className="font-semibold text-sand-300 shrink-0">
@@ -138,40 +149,44 @@ export function InstitutionalHeader() {
         </div>
       </div>
 
-      <div className="container mx-auto flex h-16 sm:h-18 items-center justify-between px-4 sm:px-6 lg:px-4 xl:px-6 2xl:px-8 gap-2.5 xl:gap-3">
+      <div className="container mx-auto flex h-16 sm:h-18 items-center justify-between px-3 sm:px-6 lg:px-4 xl:px-6 2xl:px-8 gap-2 xl:gap-3">
         {/* Brand Logo */}
-        <Link href="/" className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-sm">
-          <div className="flex h-10 w-10 items-center justify-center rounded-sm bg-forest text-sand font-extrabold text-sm border border-forest-700">
+        <Link
+          href="/"
+          className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm py-1"
+        >
+          <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-sm bg-forest text-sand font-extrabold text-sm border border-forest-700">
             KS
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-lg sm:text-xl font-bold tracking-tight text-forest leading-none">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="text-base sm:text-lg xl:text-xl font-bold tracking-tight text-brand-ink leading-none">
                 KAAMSETU
               </span>
-              <span className="hidden xs:inline-block text-xs font-semibold text-sand-800 px-1.5 py-0.5 rounded-xs bg-sand/30 border border-sand/40 leading-none">
+              <span className="hidden xl:inline-block text-xs font-semibold text-sand-800 dark:text-sand-200 px-1.5 py-0.5 rounded-xs bg-sand/30 dark:bg-sand/15 border border-sand/40 leading-none">
                 कामसेतु
               </span>
             </div>
-            <p className="text-[11px] font-semibold text-charcoal-muted leading-tight mt-0.5">
+            <p className="text-[10px] sm:text-[11px] font-semibold text-muted-foreground leading-tight mt-0.5 truncate lg:hidden xl:block">
               Skill Identity &amp; Recognition
             </p>
           </div>
         </Link>
 
         {/* Desktop Navigation Links */}
-        <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-3.5 xl:gap-4 2xl:gap-6 text-sm font-semibold text-charcoal">
+        <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-3 xl:gap-4 2xl:gap-6 text-[13px] xl:text-sm font-semibold text-foreground">
           {primaryNavLinks.map((link) => {
             const isActive = pathname === link.href;
             return (
               <Link
                 key={link.href}
                 href={link.href}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "transition-colors relative py-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest rounded-xs",
+                  "transition-colors relative py-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs",
                   isActive
-                    ? "text-forest font-bold after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-forest"
-                    : "text-charcoal-muted hover:text-forest"
+                    ? "text-brand-ink font-bold after:absolute after:bottom-0 after:left-0 after:right-0 after:h-0.5 after:bg-brand-ink"
+                    : "text-muted-foreground hover:text-brand-ink"
                 )}
               >
                 {link.label}
@@ -185,26 +200,26 @@ export function InstitutionalHeader() {
                 <button
                   type="button"
                   className={cn(
-                    "flex items-center gap-1 transition-colors relative py-1.5 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-forest rounded-xs",
+                    "flex items-center gap-1 transition-colors relative py-2 outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring rounded-xs whitespace-nowrap",
                     partnerLinks.some((p) => pathname === p.href)
-                      ? "text-forest font-bold"
-                      : "text-charcoal-muted hover:text-forest"
+                      ? "text-brand-ink font-bold"
+                      : "text-muted-foreground hover:text-brand-ink"
                   )}
                 >
                   <span>Partners</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                  <ChevronDown className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="w-64 p-2 shadow-sovereign-md">
-                <DropdownMenuLabel className="text-xs font-bold text-charcoal-muted px-2 py-1">
+                <DropdownMenuLabel className="text-xs font-bold text-muted-foreground px-2 py-1">
                   Partner &amp; Community Portals
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {partnerLinks.map((p) => (
-                  <DropdownMenuItem key={p.href} asChild className="cursor-pointer py-2 px-2.5 rounded-xs">
-                    <Link href={p.href} className="flex flex-col gap-0.5">
-                      <span className="font-bold text-xs text-forest">{p.label}</span>
-                      <span className="text-xs text-charcoal-muted">{p.desc}</span>
+                  <DropdownMenuItem key={p.href} asChild className="cursor-pointer py-2 px-2.5 rounded-sm">
+                    <Link href={p.href} prefetch={false} className="flex flex-col items-start gap-0.5">
+                      <span className="font-bold text-xs text-brand-ink">{p.label}</span>
+                      <span className="text-xs text-muted-foreground">{p.desc}</span>
                     </Link>
                   </DropdownMenuItem>
                 ))}
@@ -214,40 +229,47 @@ export function InstitutionalHeader() {
         </nav>
 
         {/* Right Actions & User Menu */}
-        <div className="hidden md:flex items-center gap-1.5 xl:gap-2 2xl:gap-2.5 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 xl:gap-2 shrink-0">
           {/* Accessibility: Text Size Toggle */}
           <button
             type="button"
             onClick={() => setTextSize(textSize === "normal" ? "large" : "normal")}
             className={cn(
-              "min-h-[40px] px-2 sm:px-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest",
+              "min-h-[44px] min-w-[44px] px-2.5 rounded-sm border text-xs font-bold transition-colors cursor-pointer md:inline-flex lg:hidden xl:inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               textSize === "large"
-                ? "border-forest bg-forest text-ivory"
-                : "border-forest/20 bg-card hover:bg-forest/5 text-forest"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card hover:bg-surface-subtle text-brand-ink"
             )}
             title={textSize === "normal" ? t.accessibility?.textSizeLarge : t.accessibility?.textSizeNormal}
             aria-label={textSize === "normal" ? t.accessibility?.textSizeLarge : t.accessibility?.textSizeNormal}
+            aria-pressed={textSize === "large"}
           >
             <span>{textSize === "large" ? "A+" : "A"}</span>
           </button>
+
+          {/* Persistent Light / Dark / System Theme Toggle */}
+          <ThemeToggle />
 
           {/* Language Switcher (All 39 Languages) */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="min-h-[40px] flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3 rounded-sm border border-forest/20 bg-card hover:bg-forest/5 text-xs text-forest font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                className="min-h-[44px] flex items-center gap-1.5 px-2.5 xl:px-3 rounded-sm border border-border bg-card hover:bg-surface-subtle text-xs text-brand-ink font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 aria-label="Select vernacular language"
               >
-                <Globe className="w-4 h-4 text-forest/80 shrink-0" />
-                <span className="font-bold">
-                  {SUPPORTED_LOCALES_METADATA.find((m) => m.code === locale)?.nativeName || "English"}
+                <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="font-bold uppercase xl:hidden">
+                  {activeLocaleMeta?.code || "EN"}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-forest/60 shrink-0" />
+                <span className="hidden xl:inline font-bold">
+                  {activeLocaleMeta?.nativeName || "English"}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" aria-hidden="true" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60 max-h-80 overflow-y-auto p-1.5">
-              <DropdownMenuLabel className="text-xs font-bold text-charcoal-muted px-2 py-1">
+              <DropdownMenuLabel className="text-xs font-bold text-muted-foreground px-2 py-1">
                 {t.accessibility?.languageSelector || "39 Indian Languages"}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
@@ -258,15 +280,15 @@ export function InstitutionalHeader() {
                     key={meta.code}
                     onClick={() => setLocale(meta.code)}
                     className={cn(
-                      "text-xs flex items-center justify-between cursor-pointer py-2 px-2.5 rounded-xs",
-                      isSelected ? "bg-forest/10 font-bold text-forest" : "text-charcoal hover:bg-forest/5"
+                      "text-xs flex items-center justify-between cursor-pointer py-2 px-2.5 rounded-sm",
+                      isSelected ? "bg-surface-subtle font-bold text-brand-ink" : "text-foreground"
                     )}
                   >
                     <div className="flex flex-col">
                       <span className="font-bold">{meta.nativeName}</span>
-                      <span className="text-[11px] text-charcoal-muted">{meta.name}</span>
+                      <span className="text-[11px] text-muted-foreground">{meta.name}</span>
                     </div>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-forest shrink-0 ml-2" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-brand-ink shrink-0 ml-2" aria-hidden="true" />}
                   </DropdownMenuItem>
                 );
               })}
@@ -275,20 +297,25 @@ export function InstitutionalHeader() {
 
           <Button
             variant="outline"
-            size="sm"
+            size="default"
             onClick={() => setIsTranslationDialogOpen(true)}
-            className="hidden lg:inline-flex min-h-[40px] border-forest/20 text-forest hover:bg-forest/5 text-xs px-2.5 xl:px-3"
+            className="hidden xl:inline-flex h-11 min-w-[44px] text-xs px-3 py-0"
             title="Open Universal Content & Voice Translator"
             aria-label="Open Universal Content & Voice Translator"
           >
-            <Languages className="h-4 w-4 text-forest shrink-0" />
+            <Languages className="h-4 w-4 text-brand-ink shrink-0" aria-hidden="true" />
             <span className="hidden 2xl:inline ml-1.5">Translate</span>
           </Button>
 
           {!isAuthenticated && (
-            <Button variant="default" size="sm" asChild className="min-h-[40px] bg-forest text-ivory hover:bg-forest-500 text-xs px-2.5 xl:px-3">
+            <Button
+              variant="default"
+              size="default"
+              asChild
+              className="h-11 text-xs px-3.5 py-0"
+            >
               <Link href="/onboarding">
-                <Mic className="mr-1 xl:mr-1.5 h-4 w-4 text-sand shrink-0" />
+                <Mic className="mr-1.5 h-4 w-4 text-sand dark:text-primary-foreground shrink-0" aria-hidden="true" />
                 <span>{t.header?.register || "Create Profile"}</span>
               </Link>
             </Button>
@@ -300,7 +327,7 @@ export function InstitutionalHeader() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="min-h-[40px] flex items-center gap-2 pl-2 pr-2.5 py-1 rounded-sm border border-forest/20 hover:border-forest/40 bg-card hover:bg-forest/5 transition-colors text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest"
+                  className="min-h-[44px] flex items-center gap-2 pl-2 pr-2.5 py-1 rounded-sm border border-border hover:border-border-strong bg-card hover:bg-surface-subtle transition-colors text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <div className="w-7 h-7 rounded-sm bg-forest text-ivory font-bold text-xs flex items-center justify-center overflow-hidden shrink-0 border border-forest-600">
                     {user.avatarUrl ? (
@@ -309,84 +336,110 @@ export function InstitutionalHeader() {
                       user.fullName.slice(0, 1)
                     )}
                   </div>
-                  <div className="text-left hidden lg:block leading-tight">
-                    <div className="font-bold text-forest truncate max-w-[110px]">
+                  <div className="text-left hidden xl:block leading-tight">
+                    <div className="font-bold text-brand-ink truncate max-w-[110px]">
                       {user.fullName.split(" ")[0]}
                     </div>
-                    <div className="text-[11px] text-charcoal-muted capitalize">
+                    <div className="text-[11px] text-muted-foreground capitalize">
                       {user.role}
                     </div>
                   </div>
-                  <ChevronDown className="w-3.5 h-3.5 text-forest/60" />
+                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56 p-2">
                 <DropdownMenuLabel className="space-y-1">
-                  <div className="font-bold text-forest text-xs">{user.fullName}</div>
-                  <div className="text-xs text-charcoal-muted font-mono">{user.phone || user.email || "Signed In"}</div>
-                  <Badge variant="outline" className="text-[11px] bg-forest/5 text-forest capitalize font-semibold border-forest/15">
+                  <div className="font-bold text-brand-ink text-xs">{user.fullName}</div>
+                  <div className="text-xs text-muted-foreground font-mono">{user.phone || user.email || "Signed In"}</div>
+                  <Badge variant="outline" className="text-[11px] capitalize font-semibold">
                     {user.role}
                   </Badge>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <Link href={roleDashboard.href} className="flex items-center gap-2 py-2">
-                    <LayoutDashboard className="w-4 h-4 text-forest" />
+                    <LayoutDashboard className="w-4 h-4 text-brand-ink" aria-hidden="true" />
                     <span>{roleDashboard.label}</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/account/security" className="flex items-center gap-2 py-2">
+                    <ShieldCheck className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+                    <span>Account Security &amp; MFA</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/account/privacy" className="flex items-center gap-2 py-2">
+                    <Lock className="w-4 h-4 text-brand-ink" aria-hidden="true" />
+                    <span>Privacy &amp; Data Rights</span>
                   </Link>
                 </DropdownMenuItem>
                 {(user.role === "worker" || user.role === "vendor") && (
                   <DropdownMenuItem asChild>
                     <Link href="/onboarding" className="flex items-center gap-2 py-2">
-                      <Mic className="w-4 h-4 text-forest" />
+                      <Mic className="w-4 h-4 text-brand-ink" aria-hidden="true" />
                       <span>Update Profile by Voice</span>
                     </Link>
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={logout} className="text-red-700 focus:text-red-800 flex items-center gap-2 py-2 cursor-pointer">
-                  <LogOut className="w-4 h-4" />
+                <DropdownMenuItem onClick={logout} className="text-destructive focus:text-destructive flex items-center gap-2 py-2 cursor-pointer">
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                   <span>Sign Out</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            <div className="flex items-center gap-1.5 xl:gap-2">
-              <Button variant="ghost" size="sm" asChild className="min-h-[40px] text-xs text-forest hover:bg-forest/5 font-bold px-2.5 xl:px-3">
-                <Link href="/login">Sign In</Link>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="ghost"
+                size="default"
+                asChild
+                className="h-11 text-xs text-brand-ink font-bold px-3.5 py-0"
+              >
+                <Link href="/login" prefetch={false}>Sign In</Link>
               </Button>
             </div>
           )}
         </div>
 
         {/* Mobile / Tablet Hamburger Button */}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="lg:hidden flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm border border-forest/20 text-forest bg-card hover:bg-forest/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest transition-colors"
-          aria-expanded={mobileMenuOpen}
-          aria-controls="mobile-navigation"
-          aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-        >
-          {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+          <div className="md:hidden">
+            <ThemeToggle />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm border border-border text-brand-ink bg-card hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background transition-colors"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-navigation"
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Drawer Menu & Backdrop */}
       {mobileMenuOpen && (
         <>
           <div
-            className="fixed inset-0 top-16 z-40 bg-forest-950/45 lg:hidden"
+            className="fixed inset-0 top-16 z-40 bg-forest-900/55 backdrop-blur-xs lg:hidden"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
 
           <div
+            ref={mobileMenuRef}
             id="mobile-navigation"
-            className="lg:hidden relative border-t border-forest/15 bg-card p-5 space-y-4 shadow-sovereign-md z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Navigation Menu"
+            className="lg:hidden relative border-t border-border bg-card p-5 space-y-4 shadow-sovereign-lg z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto"
           >
             {user && (
-              <div className="p-3 rounded-md bg-forest/5 border border-forest/15 flex items-center justify-between gap-2">
+              <div className="p-3 rounded-md bg-surface-subtle border border-border flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-10 h-10 rounded-sm bg-forest text-ivory font-bold text-sm flex items-center justify-center overflow-hidden shrink-0">
                     {user.avatarUrl ? (
@@ -396,11 +449,11 @@ export function InstitutionalHeader() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <div className="font-bold text-sm text-forest truncate">{user.fullName}</div>
-                    <div className="text-xs text-charcoal-muted capitalize">{user.role}</div>
+                    <div className="font-bold text-sm text-brand-ink truncate">{user.fullName}</div>
+                    <div className="text-xs text-muted-foreground capitalize">{user.role}</div>
                   </div>
                 </div>
-                <Button variant="outline" size="sm" asChild className="min-h-[40px] text-xs border-forest/20 text-forest shrink-0">
+                <Button variant="outline" size="sm" asChild className="min-h-[44px] text-xs shrink-0">
                   <Link href={roleDashboard.href} onClick={() => setMobileMenuOpen(false)}>
                     Open Hub
                   </Link>
@@ -408,23 +461,32 @@ export function InstitutionalHeader() {
               </div>
             )}
 
+            {/* Theme Selector inside Mobile Drawer */}
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-muted-foreground block">
+                Appearance
+              </span>
+              <ThemeToggle variant="segmented" className="w-full" />
+            </div>
+
             {/* Vernacular & Text Size Controls */}
-            <div className="p-3.5 bg-forest/5 rounded-md border border-forest/10 space-y-3">
+            <div className="p-3.5 bg-surface-subtle rounded-md border border-border space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-charcoal flex items-center gap-1.5">
-                  <Globe className="w-4 h-4 text-forest" />
-                  Language / भाषा / ভাষা (39 Languages)
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-brand-ink shrink-0" aria-hidden="true" />
+                  <span>Language / भाषा / ভাষা (39 Languages)</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => setTextSize(textSize === "normal" ? "large" : "normal")}
                   className={cn(
-                    "min-h-[36px] px-2.5 rounded-sm border text-xs font-bold transition-colors",
+                    "min-h-[44px] min-w-[44px] px-3 rounded-sm border text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     textSize === "large"
-                      ? "bg-forest text-ivory border-forest"
-                      : "bg-card text-forest border-forest/20"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-card text-brand-ink border-border"
                   )}
                   aria-label={textSize === "normal" ? t.accessibility?.textSizeLarge : t.accessibility?.textSizeNormal}
+                  aria-pressed={textSize === "large"}
                 >
                   {textSize === "large" ? "Text: A+" : "Text: A"}
                 </button>
@@ -439,36 +501,37 @@ export function InstitutionalHeader() {
                       type="button"
                       onClick={() => setLocale(meta.code)}
                       className={cn(
-                        "min-h-[44px] py-1.5 px-2.5 rounded-sm border text-left font-medium transition-colors flex items-center justify-between",
+                        "min-h-[44px] py-1.5 px-2.5 rounded-sm border text-left font-medium transition-colors flex items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         isSelected
-                          ? "bg-forest text-ivory border-forest font-bold"
-                          : "bg-card text-charcoal border-forest/15 hover:bg-forest/5"
+                          ? "bg-primary text-primary-foreground border-primary font-bold"
+                          : "bg-card text-foreground border-border hover:bg-surface-elevated"
                       )}
                     >
                       <div className="truncate">
                         <span className="block font-bold">{meta.nativeName}</span>
                         <span className="block text-[11px] opacity-80">{meta.name}</span>
                       </div>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-sand shrink-0 ml-1" />}
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0 ml-1" aria-hidden="true" />}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <nav className="flex flex-col space-y-1 text-sm font-medium">
+            <nav aria-label="Mobile Menu Navigation" className="flex flex-col space-y-1 text-sm font-medium">
               {primaryNavLinks.map((link) => {
                 const isActive = pathname === link.href;
                 return (
                   <Link
                     key={link.href}
                     href={link.href}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => setMobileMenuOpen(false)}
                     className={cn(
-                      "px-3 min-h-[44px] flex items-center rounded-sm transition-colors text-sm font-semibold",
+                      "px-3 min-h-[44px] flex items-center rounded-sm transition-colors text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       isActive
-                        ? "bg-forest/10 text-forest font-bold"
-                        : "text-charcoal hover:bg-forest/5"
+                        ? "bg-surface-subtle text-brand-ink font-bold"
+                        : "text-foreground hover:bg-surface-subtle"
                     )}
                   >
                     {link.label}
@@ -478,7 +541,7 @@ export function InstitutionalHeader() {
 
               {!isAuthenticated && (
                 <>
-                  <span className="text-xs font-bold text-charcoal-muted px-3 pt-3 pb-1">
+                  <span className="text-xs font-bold text-muted-foreground px-3 pt-3 pb-1">
                     Partners &amp; Info
                   </span>
                   {partnerLinks.map((link) => (
@@ -486,26 +549,26 @@ export function InstitutionalHeader() {
                       key={link.href}
                       href={link.href}
                       onClick={() => setMobileMenuOpen(false)}
-                      className="px-3 py-2.5 rounded-sm transition-colors text-xs text-charcoal hover:bg-forest/5 block"
+                      className="px-3 min-h-[44px] py-2 rounded-sm transition-colors text-xs text-foreground hover:bg-surface-subtle flex flex-col justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <div className="font-bold text-forest text-sm">{link.label}</div>
-                      <div className="text-xs text-charcoal-muted">{link.desc}</div>
+                      <div className="font-bold text-brand-ink text-sm">{link.label}</div>
+                      <div className="text-xs text-muted-foreground">{link.desc}</div>
                     </Link>
                   ))}
                 </>
               )}
             </nav>
 
-            <div className="pt-3 border-t border-forest/10 flex flex-col gap-2.5">
+            <div className="pt-3 border-t border-divider flex flex-col gap-2.5">
               <Button variant="outline" className="w-full min-h-[44px] justify-center text-sm" asChild>
                 <Link href="/find-professionals" onClick={() => setMobileMenuOpen(false)}>
-                  <Search className="mr-2 h-4 w-4" />
+                  <Search className="mr-2 h-4 w-4" aria-hidden="true" />
                   {t.header?.findProfessionals || "Find Professionals"}
                 </Link>
               </Button>
-              <Button variant="default" className="w-full min-h-[44px] justify-center text-sm bg-forest text-ivory" asChild>
+              <Button variant="default" className="w-full min-h-[44px] justify-center text-sm" asChild>
                 <Link href="/onboarding" onClick={() => setMobileMenuOpen(false)}>
-                  <Mic className="mr-2 h-4 w-4 text-sand" />
+                  <Mic className="mr-2 h-4 w-4 text-sand dark:text-primary-foreground" aria-hidden="true" />
                   {t.header?.register || "Create Profile"}
                 </Link>
               </Button>
@@ -516,19 +579,19 @@ export function InstitutionalHeader() {
                     logout();
                     setMobileMenuOpen(false);
                   }}
-                  className="w-full min-h-[44px] justify-center text-sm text-red-700 hover:bg-red-50"
+                  className="w-full min-h-[44px] justify-center text-sm text-destructive hover:bg-destructive/10"
                 >
-                  <LogOut className="mr-2 h-4 w-4" />
+                  <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
                   Sign Out
                 </Button>
               ) : (
                 <div className="flex flex-col gap-2">
-                  <Button variant="outline" className="w-full min-h-[44px] justify-center text-sm font-semibold border-forest/30 text-forest" asChild>
-                    <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="outline" className="w-full min-h-[44px] justify-center text-sm font-semibold" asChild>
+                    <Link href="/login" prefetch={false} onClick={() => setMobileMenuOpen(false)}>
                       Sign In
                     </Link>
                   </Button>
-                  <Button className="w-full min-h-[44px] justify-center text-sm bg-forest hover:bg-forest-600 text-ivory font-bold shadow-xs" asChild>
+                  <Button variant="secondary" className="w-full min-h-[44px] justify-center text-sm font-bold" asChild>
                     <Link href="/signup" onClick={() => setMobileMenuOpen(false)}>
                       Sign Up (Verify Mobile)
                     </Link>
@@ -540,11 +603,13 @@ export function InstitutionalHeader() {
         </>
       )}
 
-      <TranslationDialog
-        isOpen={isTranslationDialogOpen}
-        onClose={() => setIsTranslationDialogOpen(false)}
-        title="Universal Content & Spoken Translator"
-      />
+      {isTranslationDialogOpen && (
+        <TranslationDialog
+          isOpen={isTranslationDialogOpen}
+          onClose={() => setIsTranslationDialogOpen(false)}
+          title="Universal Content & Spoken Translator"
+        />
+      )}
     </header>
   );
 }

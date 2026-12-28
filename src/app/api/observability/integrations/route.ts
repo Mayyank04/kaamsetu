@@ -1,70 +1,69 @@
 import { requireAdmin } from "@/lib/auth/server";
 import { handleApiError } from "@/lib/error/handler";
 import { NextResponse } from "next/server";
-import {
-  IntegrationObservabilityService,
-  ConnectorHealthMetrics,
-} from "@/lib/observability/integration-observability-service";
+import { isConfigured } from "@/lib/env";
 
 export async function GET() {
-  try { await requireAdmin(); } catch (authError) { return handleApiError(authError); }
-  const connectors: ConnectorHealthMetrics[] = [
-    IntegrationObservabilityService.calculateConnectorHealth(
-      "ondc_gateway",
-      1240,
-      12,
-      210,
-      new Date().toISOString(),
-      2,
-      0
-    ),
-    IntegrationObservabilityService.calculateConnectorHealth(
-      "onest_dsep",
-      840,
-      5,
-      180,
-      new Date().toISOString(),
-      0,
-      0
-    ),
-    IntegrationObservabilityService.calculateConnectorHealth(
-      "sap_successfactors",
-      320,
-      2,
-      450,
-      new Date().toISOString(),
-      0,
-      0
-    ),
-    IntegrationObservabilityService.calculateConnectorHealth(
-      "oracle_fusion",
-      280,
-      1,
-      490,
-      new Date().toISOString(),
-      0,
-      0
-    ),
-    IntegrationObservabilityService.calculateConnectorHealth(
-      "gem_procurement",
-      510,
-      0,
-      160,
-      new Date().toISOString(),
-      0,
-      0
-    ),
-    IntegrationObservabilityService.calculateConnectorHealth(
-      "nbfc_readiness",
-      410,
-      3,
-      140,
-      new Date().toISOString(),
-      0,
-      1
-    ),
+  try {
+    await requireAdmin();
+  } catch (authError) {
+    return handleApiError(authError);
+  }
+
+  const integrations = [
+    {
+      id: "supabase_postgres",
+      name: "Supabase PostgreSQL & Auth",
+      configured: Boolean(isConfigured.supabase),
+      status: isConfigured.supabase ? "configured" : "not_configured",
+      telemetryNote: "Live traffic metrics are not fabricated; check /api/admin/overview for live DB counts.",
+    },
+    {
+      id: "twilio_sms_otp",
+      name: "Twilio SMS OTP Delivery",
+      configured: Boolean(
+        process.env.TWILIO_ACCOUNT_SID &&
+          process.env.TWILIO_AUTH_TOKEN &&
+          process.env.TWILIO_PHONE_NUMBER
+      ),
+      status:
+        process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN
+          ? "configured"
+          : "not_configured",
+      telemetryNote: "Live SMS verification requires carrier credentials.",
+    },
+    {
+      id: "gemini_ai",
+      name: "Gemini Multilingual & TTS Provider",
+      configured: Boolean(process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes("placeholder")),
+      status:
+        process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes("placeholder")
+          ? "configured"
+          : "not_configured",
+      telemetryNote: "Server-side only; protected by per-user quotas.",
+    },
+    {
+      id: "razorpay_payments",
+      name: "Razorpay Billing Gateway",
+      configured: Boolean(
+        process.env.ENABLE_LIVE_PAYMENTS === "true" &&
+          process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_") &&
+          process.env.RAZORPAY_KEY_SECRET
+      ),
+      status:
+        process.env.ENABLE_LIVE_PAYMENTS === "true" &&
+        process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_")
+          ? "live_configured"
+          : "sandbox_only",
+      telemetryNote: "Fail-closed in production without live credentials and explicit activation.",
+    },
   ];
 
-  const snapshot = IntegrationObservabilityService.generateObservabilitySnapshot(connectors);
-  return NextResponse.json(snapshot);
+  return NextResponse.json({
+    success: true,
+    containsSimulatedData: false,
+    dataSource: "runtime_configuration",
+    integrations,
+    generatedAt: new Date().toISOString(),
+  });
 }

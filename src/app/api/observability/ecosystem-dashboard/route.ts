@@ -1,87 +1,77 @@
 import { requireAdmin } from "@/lib/auth/server";
 import { handleApiError } from "@/lib/error/handler";
 import { NextResponse } from "next/server";
-import {
-  buildEcosystemDashboardSnapshot,
-  IntegrationConnectorStatus,
-} from "@/lib/observability/ecosystem-operations-dashboard-service";
 
 export async function GET() {
-  try { await requireAdmin(); } catch (authError) { return handleApiError(authError); }
   try {
-    const connectors: IntegrationConnectorStatus[] = [
-      {
-        connectorId: "ondc-bpp-gateway",
-        connectorName: "ONDC Beckn Gateway (BPP)",
-        category: "digital_public_good",
-        lifecycleState: "sandbox_validated",
-        p95LatencyMs: 340,
-        errorRatePercent: 0.8,
-        replayBlocksCount: 14,
-        lastSyncTimestamp: new Date().toISOString(),
-        health: "healthy",
-        notes: "Beckn v1.2.0 staging suite completed; council registration in progress",
-      },
-      {
-        connectorId: "onest-dsep-provider",
-        connectorName: "ONest DSEP Skilling & Opportunity Gateway",
-        category: "digital_public_good",
-        lifecycleState: "sandbox_validated",
-        p95LatencyMs: 290,
-        errorRatePercent: 0.2,
-        replayBlocksCount: 3,
-        lastSyncTimestamp: new Date().toISOString(),
-        health: "healthy",
-        notes: "DSEP candidate mapping validated; sovereign claims immutability enforced",
-      },
-      {
-        connectorId: "sap-successfactors-odata",
-        connectorName: "SAP SuccessFactors OData Roster Sync",
-        category: "enterprise_erp",
-        lifecycleState: "sandbox_validated",
-        p95LatencyMs: 480,
-        errorRatePercent: 1.2,
-        replayBlocksCount: 0,
-        lastSyncTimestamp: new Date().toISOString(),
-        health: "healthy",
-        notes: "Brahmaputra Infrastructure EPC pilot roster staging active",
-      },
-      {
-        connectorId: "gem-form-b-compliance",
-        connectorName: "GeM Form B Public Procurement Exporter",
-        category: "procurement",
-        lifecycleState: "sandbox_validated",
-        p95LatencyMs: 180,
-        errorRatePercent: 0.0,
-        replayBlocksCount: 0,
-        lastSyncTimestamp: new Date().toISOString(),
-        health: "healthy",
-        notes: "Statutory 100% minimum wage & 50% affirmative local quota certified",
-      },
-      {
-        connectorId: "nbfc-micro-tool-finance",
-        connectorName: "RBI-Regulated NBFC Tool Financing Gateway",
-        category: "responsible_finance",
-        lifecycleState: "sandbox_validated",
-        p95LatencyMs: 220,
-        errorRatePercent: 0.0,
-        replayBlocksCount: 0,
-        lastSyncTimestamp: new Date().toISOString(),
-        health: "healthy",
-        notes: "Key Fact Statement generation compliant with RBI 2022 Digital Lending Directions",
-      },
-    ];
-
-    const snapshot = buildEcosystemDashboardSnapshot(connectors);
-
-    return NextResponse.json({
-      success: true,
-      snapshot,
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err.message || "Failed to generate ecosystem dashboard snapshot" },
-      { status: 500 }
-    );
+    await requireAdmin();
+  } catch (authError) {
+    return handleApiError(authError);
   }
+
+  const connectors = [
+    {
+      connectorId: "ondc-bpp-gateway",
+      connectorName: "ONDC Beckn Gateway (BPP)",
+      category: "digital_public_good",
+      configured: Boolean(process.env.ONDC_SIGNING_PRIVATE_KEY && process.env.ONDC_SUBSCRIBER_ID),
+      lifecycleState:
+        process.env.ONDC_SIGNING_PRIVATE_KEY && process.env.ONDC_SUBSCRIBER_ID
+          ? "configured"
+          : "not_activated",
+      liveMetricsAvailable: false,
+      notes: "External ONDC council credentials not active; simulated latency benchmarks removed.",
+    },
+    {
+      connectorId: "onest-dsep-provider",
+      connectorName: "ONest DSEP Skilling & Opportunity Gateway",
+      category: "digital_public_good",
+      configured: Boolean(process.env.ONEST_BPP_ID && process.env.ONEST_SIGNING_KEY),
+      lifecycleState:
+        process.env.ONEST_BPP_ID && process.env.ONEST_SIGNING_KEY ? "configured" : "not_activated",
+      liveMetricsAvailable: false,
+      notes: "Pending external consortium registry credentials.",
+    },
+    {
+      connectorId: "razorpay-billing",
+      connectorName: "Razorpay Commercial Billing Gateway",
+      category: "payments",
+      configured: Boolean(
+        process.env.ENABLE_LIVE_PAYMENTS === "true" &&
+          process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_") &&
+          process.env.RAZORPAY_KEY_SECRET
+      ),
+      lifecycleState:
+        process.env.ENABLE_LIVE_PAYMENTS === "true" &&
+        process.env.RAZORPAY_KEY_ID?.startsWith("rzp_live_")
+          ? "live_configured"
+          : "sandbox_only",
+      liveMetricsAvailable: false,
+      notes: "Live commercial charges remain disabled unless ENABLE_LIVE_PAYMENTS=true and live keys are configured.",
+    },
+    {
+      connectorId: "gemini-ai-voice",
+      connectorName: "Google Gemini AI & Audio TTS",
+      category: "ai_voice",
+      configured: Boolean(process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes("placeholder")),
+      lifecycleState:
+        process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes("placeholder")
+          ? "configured"
+          : "not_configured",
+      liveMetricsAvailable: false,
+      notes: "Used for server-side translation, WAV TTS, and user-confirmed skill extraction.",
+    },
+  ];
+
+  return NextResponse.json({
+    success: true,
+    containsSimulatedData: false,
+    dataSource: "runtime_environment_configuration",
+    snapshot: {
+      totalConnectors: connectors.length,
+      configuredCount: connectors.filter((c) => c.configured).length,
+      connectors,
+      generatedAt: new Date().toISOString(),
+    },
+  });
 }

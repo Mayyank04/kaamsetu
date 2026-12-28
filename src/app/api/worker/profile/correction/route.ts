@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { requireWorker } from "@/lib/auth/server";
+import { requireWorker, requireOwnedWorkerProfile } from "@/lib/auth/server";
 import { submitProfileCorrection } from "@/lib/supabase/db/institutions";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { handleApiError, createSuccessResponse, ValidationError } from "@/lib/error/handler";
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,12 +10,15 @@ export async function POST(request: NextRequest) {
 
     const { workerProfileId, fieldName, correctionReason } = body;
     if (!fieldName || !correctionReason) {
-      return handleApiError(
-        new Error("Field name and correction reason are required.")
-      );
+      throw new ValidationError("Field name and correction reason are required.");
     }
 
-    const targetProfileId = workerProfileId || user.workerProfileId || "55555555-5555-5555-5555-555555550001";
+    const targetProfileId = workerProfileId || user.workerProfileId || "";
+    if (!targetProfileId) {
+      throw new ValidationError("No worker profile is linked to this account.");
+    }
+
+    await requireOwnedWorkerProfile(targetProfileId);
 
     const correction = await submitProfileCorrection(targetProfileId, user.id, {
       fieldName,

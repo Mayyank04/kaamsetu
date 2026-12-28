@@ -1,9 +1,246 @@
-import { WorkerDashboardData } from "@/types/dashboard";
+import {
+  WorkerDashboardData,
+  DashboardSkill,
+  DashboardPortfolioItem,
+  DashboardBooking,
+  DashboardWorkRecord,
+  DashboardReview,
+} from "@/types/dashboard";
 import { isConfigured } from "@/lib/env";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { FEATURED_PROFESSIONALS } from "@/lib/data/professionals";
-import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
+import {
+  DemoWorkerProfileRecord,
+  isDemoPersistenceAllowed,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
 import { getAuthenticatedSession } from "@/lib/auth/server";
+import {
+  isInstitutionallyVerifiedSkill,
+  isPeerVerifiedSkill,
+  resolveHonestTrustTier,
+} from "@/lib/worker/trust-tier";
+import { CredentialService } from "@/server/services/credential.service";
+import { sanitizePublicWorkerProfileData } from "@/server/domain/privacy-rules";
+
+function buildCompletionChecklist(params: {
+  headline: string;
+  bio: string;
+  avatarUrl?: string | null;
+  skillsCount: number;
+  portfolioCount: number;
+  isPublished: boolean;
+}) {
+  const tasks = [
+    {
+      id: "task-profile",
+      title: "Trade Headline & Biography",
+      description:
+        params.headline && params.bio
+          ? "Craft headline and bio saved"
+          : "Add your trade headline and work summary",
+      completed: Boolean(params.headline?.trim() && params.bio?.trim()),
+      impactScore: 20,
+    },
+    {
+      id: "task-photo",
+      title: "Profile Photograph",
+      description: params.avatarUrl
+        ? "Profile photo uploaded"
+        : "Upload a clear profile photo so customers recognize you",
+      completed: Boolean(params.avatarUrl),
+      impactScore: 20,
+    },
+    {
+      id: "task-skills",
+      title: "Craft Skills Listed",
+      description:
+        params.skillsCount > 0
+          ? `${params.skillsCount} skill(s) listed on profile`
+          : "Add at least one hands-on skill",
+      completed: params.skillsCount >= 1,
+      impactScore: 20,
+    },
+    {
+      id: "task-portfolio",
+      title: "Work Sample Photos",
+      description:
+        params.portfolioCount > 0
+          ? `${params.portfolioCount} project photo(s) uploaded`
+          : "Upload at least 1 photo of your completed work",
+      completed: params.portfolioCount >= 1,
+      impactScore: 20,
+    },
+    {
+      id: "task-publish",
+      title: "Public Directory Visibility",
+      description: params.isPublished
+        ? "Discoverable in the public directory"
+        : "Switch visibility on when ready to receive bookings",
+      completed: Boolean(params.isPublished),
+      impactScore: 20,
+    },
+  ];
+
+  const completionPercentage = tasks.reduce(
+    (sum, t) => sum + (t.completed ? t.impactScore : 0),
+    0
+  );
+  return { completionPercentage, completionTasks: tasks };
+}
+
+async function mapLocalWorkerToDashboard(
+  localWp: DemoWorkerProfileRecord
+): Promise<WorkerDashboardData> {
+  const skills: DashboardSkill[] =
+    localWp.skill_records && localWp.skill_records.length > 0
+      ? localWp.skill_records
+      : (localWp.skills || []).map((st, idx) => ({
+          id: `sk-${localWp.id}-${idx}`,
+          name: st,
+          category: localWp.category,
+          isPrimary: idx < 2,
+          verificationType: "self_declared",
+          yearsPracticed: Math.max(1, localWp.years_experience || 1),
+          declaredAt: localWp.created_at.split("T")[0],
+        }));
+
+  const portfolio: DashboardPortfolioItem[] = localWp.portfolio_items || [];
+  const rawBookings = localDemoStore.getWorkerBookings(localWp.id);
+  const bookings: DashboardBooking[] = rawBookings.map((b) => {
+    const cust = localDemoStore.findAccountById(b.customer_id);
+    const contactUnlocked = b.status === "confirmed" || b.status === "in_progress";
+    return {
+      id: b.id,
+      bookingReference: b.booking_reference,
+      clientName: cust?.full_name || "Customer",
+      clientPhone: contactUnlocked ? cust?.phone : undefined,
+      serviceTitle: b.service_title,
+      description: b.description || "",
+      locationAddress: b.location_address,
+      locationCity: b.location_city,
+      scheduledStart: b.scheduled_start,
+      scheduledEnd: b.scheduled_end || undefined,
+      estimatedCost: b.estimated_cost,
+      finalCost: b.final_cost ?? null,
+      status: b.status,
+      cancellationReason: b.cancellation_reason ?? null,
+      rescheduleCount: b.reschedule_count ?? 0,
+      paymentStatus: b.payment_status ?? "direct_on_completion",
+      disputeStatus: b.dispute_status ?? "none",
+      createdAt: b.created_at,
+    };
+  });
+
+  // Derive completed work history entries directly from real completed bookings + stored records
+  const bookingWorkRecords: DashboardWorkRecord[] = bookings
+    .filter((b) => b.status === "completed")
+    .map((b) => ({
+      id: `wr-bk-${b.id}`,
+      projectTitle: b.serviceTitle,
+      contractorOrClient: b.clientName,
+      location: b.locationCity || localWp.city,
+      startDate: b.scheduledStart.split("T")[0],
+      endDate: (b.scheduledEnd || b.scheduledStart).split("T")[0],
+      hoursLogged: null,
+      tradeCategory: localWp.category || localWp.occupation,
+      verifiedByContractor: false,
+      verificationHash: null,
+    }));
+
+  const workRecords: DashboardWorkRecord[] = [
+    ...(localWp.work_records || []),
+    ...bookingWorkRecords,
+  ];
+  const reviews: DashboardReview[] = localWp.reviews || [];
+
+  const verifiedSkillsCount = skills.filter((s) =>
+    isInstitutionallyVerifiedSkill(s.verificationType)
+  ).length;
+  const peerConfirmedSkillsCount = skills.filter((s) =>
+    isPeerVerifiedSkill(s.verificationType)
+  ).length;
+
+  const tierInfo = resolveHonestTrustTier({
+    totalScore: localWp.kaamscore,
+    aadhaarVerified: false,
+    digiLockerLinked: false,
+    phoneVerificationStatus: localWp.phone_verification_status,
+    verifiedSkillsCount,
+    peerConfirmedSkillsCount,
+  });
+
+  const { completionPercentage, completionTasks } = buildCompletionChecklist({
+    headline: localWp.headline || localWp.occupation,
+    bio: localWp.bio,
+    avatarUrl: localWp.avatar_url ?? null,
+    skillsCount: skills.length,
+    portfolioCount: portfolio.length,
+    isPublished: localWp.is_published,
+  });
+
+  const credential = await CredentialService.getWorkerCredentialSummary({
+    registryId: localWp.registry_id,
+    workerProfileId: localWp.id,
+    fullName: localWp.full_name,
+    primaryTrade: localWp.headline || localWp.occupation,
+    category: localWp.category,
+    phoneVerificationStatus: localWp.phone_verification_status,
+  });
+
+  return {
+    profile: {
+      id: localWp.id,
+      userId: localWp.user_id,
+      registryId: localWp.registry_id,
+      slug: localWp.slug,
+      fullName: localWp.full_name,
+      avatarUrl: localWp.avatar_url ?? null,
+      occupation: localWp.occupation,
+      occupationSlug: localWp.category_slug || "general-trade",
+      category: localWp.category,
+      headline: localWp.headline || localWp.occupation,
+      bio: localWp.bio || "",
+      yearsExperience: localWp.years_experience || 0,
+      hourlyRate: null,
+      dailyRateMin: localWp.daily_rate_min ?? 0,
+      dailyRateMax: localWp.daily_rate_max ?? 0,
+      city: localWp.city,
+      state: localWp.state,
+      pincode: localWp.pincode,
+      serviceRadiusKm: localWp.service_radius_km ?? 25,
+      languages: localWp.languages || ["Hindi"],
+      kaamScore: {
+        totalScore: localWp.kaamscore,
+        level: localWp.kaamscore_level,
+        tier: tierInfo.tier,
+        percentile: 0,
+      },
+      aadhaarVerified: false,
+      digiLockerLinked: false,
+      isPublished: localWp.is_published,
+      availabilityStatus: localWp.availability_status,
+      phoneVerificationStatus: localWp.phone_verification_status || "not_verified",
+      categorySlug: localWp.category_slug,
+      createdAt: localWp.created_at,
+      updatedAt: localWp.updated_at,
+    },
+    skills,
+    portfolio,
+    bookings,
+    workRecords,
+    reviews,
+    analytics: {
+      profileViewsThisWeek: 0,
+      totalProfileViews: 0,
+      cardScans: 0,
+      inquiriesCount: bookings.length,
+      completionPercentage,
+      completionTasks,
+    },
+    credential,
+  };
+}
 
 export async function getWorkerDashboardData(
   targetSlug?: string
@@ -280,64 +517,14 @@ export async function getWorkerDashboardData(
 
   let matchedFeaturedSlug = false;
   if (targetSlug) {
-    // Check locally persisted demo worker profiles first (respecting unpublished privacy!)
+    // Check locally persisted demo worker profiles first (block suspended/deleted accounts!)
     if (isDemoPersistenceAllowed()) {
       const localWp = localDemoStore.findWorkerProfileBySlugOrId(targetSlug);
       if (localWp) {
-        defaultDashboardData.profile = {
-          ...defaultDashboardData.profile,
-          id: localWp.id,
-          registryId: localWp.registry_id,
-          slug: localWp.slug,
-          fullName: localWp.full_name,
-          avatarUrl: null,
-          occupation: localWp.occupation,
-          category: localWp.category,
-          headline: localWp.headline || localWp.occupation,
-          bio: localWp.bio,
-          yearsExperience: localWp.years_experience,
-          city: localWp.city,
-          state: localWp.state,
-          pincode: localWp.pincode,
-          languages: localWp.languages,
-          kaamScore: {
-            totalScore: localWp.kaamscore,
-            level: localWp.kaamscore_level,
-            tier: localWp.kaamscore >= 820 ? "Sovereign Master" : "Institution Verified",
-            percentile: 70,
-          },
-          aadhaarVerified: false,
-          digiLockerLinked: false,
-          isPublished: localWp.is_published,
-          availabilityStatus: localWp.availability_status,
-          phoneVerificationStatus: localWp.phone_verification_status,
-          categorySlug: localWp.category_slug,
-        };
-        defaultDashboardData.skills = localWp.skills.map((st, idx) => ({
-          id: `sk-${localWp.id}-${idx}`,
-          name: st,
-          category: localWp.category,
-          isPrimary: idx < 2,
-          verificationType: "self_declared",
-          yearsPracticed: Math.max(1, localWp.years_experience),
-        }));
-        defaultDashboardData.portfolio = [];
-        defaultDashboardData.bookings = localDemoStore.getWorkerBookings(localWp.id).map((b) => ({
-          id: b.id,
-          bookingReference: b.booking_reference,
-          clientName: "Customer",
-          serviceTitle: b.service_title,
-          description: b.description || "",
-          locationAddress: b.location_address,
-          locationCity: b.location_city,
-          scheduledStart: b.scheduled_start,
-          scheduledEnd: b.scheduled_end || undefined,
-          estimatedCost: b.estimated_cost,
-          finalCost: b.final_cost || undefined,
-          status: b.status,
-          createdAt: b.created_at,
-        }));
-        return defaultDashboardData;
+        if (!localDemoStore.isWorkerAccountActive(localWp.user_id)) {
+          return null as unknown as WorkerDashboardData;
+        }
+        return await mapLocalWorkerToDashboard(localWp);
       }
     }
 
@@ -400,7 +587,7 @@ export async function getWorkerDashboardData(
       if (sessionUser) {
         const localWp = localDemoStore.findWorkerProfileByUserId(sessionUser.id);
         if (localWp) {
-          return getWorkerDashboardData(localWp.slug);
+          return await mapLocalWorkerToDashboard(localWp);
         }
         return {
           profile: {
@@ -451,13 +638,16 @@ export async function getWorkerDashboardData(
         };
       }
     }
+    if (targetSlug && matchedFeaturedSlug) {
+      return sanitizePublicWorkerProfileData(defaultDashboardData);
+    }
     return defaultDashboardData;
   }
 
   try {
     const supabase = await createServerSupabaseClient();
-    const mapWorkerRowToDashboard = (worker: any, fallbackName?: string): WorkerDashboardData => {
-      const resolvedSkills = Array.isArray(worker.worker_skills)
+    const mapWorkerRowToDashboard = async (worker: any, fallbackName?: string): Promise<WorkerDashboardData> => {
+      const resolvedSkills: DashboardSkill[] = Array.isArray(worker.worker_skills)
         ? worker.worker_skills.map((ws: any) => ({
           id: ws.id,
           name: ws.skill?.name || "Trade Skill",
@@ -469,7 +659,7 @@ export async function getWorkerDashboardData(
         }))
         : [];
 
-      const resolvedPortfolio = Array.isArray(worker.portfolio)
+      const resolvedPortfolio: DashboardPortfolioItem[] = Array.isArray(worker.portfolio)
         ? worker.portfolio.map((p: any) => ({
           id: p.id,
           workerProfileId: p.worker_profile_id,
@@ -483,57 +673,71 @@ export async function getWorkerDashboardData(
         }))
         : [];
 
-      const resolvedBookings = Array.isArray(worker.bookings)
-        ? worker.bookings.map((b: any) => ({
-          id: b.id,
-          bookingReference: b.booking_reference || b.id,
-          clientName: b.client_name || "Customer",
-          clientPhone: b.client_phone,
-          serviceTitle: b.service_title,
-          description: b.description || "",
-          locationAddress: b.location_address || "",
-          locationCity: b.location_city || worker.city,
-          scheduledStart: b.scheduled_start,
-          estimatedCost: Number(b.estimated_cost || 0),
-          status: b.status || "requested",
-          createdAt: b.created_at,
-        }))
+      const resolvedBookings: DashboardBooking[] = Array.isArray(worker.bookings)
+        ? worker.bookings.map((b: any) => {
+          const contactUnlocked = b.status === "confirmed" || b.status === "in_progress";
+          return {
+            id: b.id,
+            bookingReference: b.booking_reference || b.id,
+            clientName: b.client_name || "Customer",
+            clientPhone: contactUnlocked ? b.client_phone : undefined,
+            serviceTitle: b.service_title,
+            description: b.description || "",
+            locationAddress: b.location_address || "",
+            locationCity: b.location_city || worker.city,
+            scheduledStart: b.scheduled_start,
+            scheduledEnd: b.scheduled_end || undefined,
+            estimatedCost: Number(b.estimated_cost || 0),
+            finalCost: b.final_cost !== null && b.final_cost !== undefined ? Number(b.final_cost) : null,
+            status: b.status || "requested",
+            cancellationReason: b.cancellation_reason ?? null,
+            rescheduleCount: b.reschedule_count ?? 0,
+            paymentStatus: b.payment_status ?? "direct_on_completion",
+            disputeStatus: b.dispute_status ?? "none",
+            createdAt: b.created_at,
+          };
+        })
         : [];
 
-      const resolvedWorkRecords = Array.isArray(worker.work_records) ? worker.work_records : [];
-      const resolvedReviews = Array.isArray(worker.reviews) ? worker.reviews : [];
+      const resolvedWorkRecords: DashboardWorkRecord[] = Array.isArray(worker.work_records) ? worker.work_records : [];
+      const resolvedReviews: DashboardReview[] = Array.isArray(worker.reviews) ? worker.reviews : [];
 
-      const tasks = [
-        {
-          id: "task-profile",
-          title: "Profile Identity & Bio",
-          description: worker.bio ? "Craft summary completed" : "Add a brief description of your work",
-          completed: Boolean(worker.headline && worker.bio),
-          impactScore: 25,
-        },
-        {
-          id: "task-skills",
-          title: "Craft Skills Listed",
-          description: `${resolvedSkills.length} skill(s) listed on profile`,
-          completed: resolvedSkills.length >= 1,
-          impactScore: 25,
-        },
-        {
-          id: "task-portfolio",
-          title: "Work Sample Photos",
-          description: `${resolvedPortfolio.length} project photo(s) uploaded`,
-          completed: resolvedPortfolio.length >= 1,
-          impactScore: 25,
-        },
-        {
-          id: "task-publish",
-          title: "Public Directory Visibility",
-          description: worker.is_published ? "Discoverable in directory" : "Turn on visibility so customers can find you",
-          completed: Boolean(worker.is_published),
-          impactScore: 25,
-        },
-      ];
-      const completionPercentage = tasks.reduce((sum, t) => sum + (t.completed ? t.impactScore : 0), 0);
+      const verifiedSkillsCount = resolvedSkills.filter((s) =>
+        isInstitutionallyVerifiedSkill(s.verificationType)
+      ).length;
+      const peerConfirmedSkillsCount = resolvedSkills.filter((s) =>
+        isPeerVerifiedSkill(s.verificationType)
+      ).length;
+
+      const phoneStatus = worker.phone_verification_status || "not_verified";
+      const tierInfo = resolveHonestTrustTier({
+        totalScore: worker.kaamscore || 300,
+        aadhaarVerified: Boolean(worker.aadhaar_verified),
+        digiLockerLinked: Boolean(worker.digilocker_linked),
+        phoneVerificationStatus: phoneStatus,
+        verifiedSkillsCount,
+        peerConfirmedSkillsCount,
+      });
+
+      const { completionPercentage, completionTasks } = buildCompletionChecklist({
+        headline: worker.headline || "",
+        bio: worker.bio || "",
+        avatarUrl: worker.profile?.avatar_url || null,
+        skillsCount: resolvedSkills.length,
+        portfolioCount: resolvedPortfolio.length,
+        isPublished: Boolean(worker.is_published),
+      });
+
+      const fullName = worker.profile?.full_name || fallbackName || "Skilled Professional";
+      const occupationName = worker.occupation?.name || worker.headline || "Skilled Trade";
+      const credential = await CredentialService.getWorkerCredentialSummary({
+        registryId: worker.registry_id,
+        workerProfileId: worker.id,
+        fullName,
+        primaryTrade: worker.headline || occupationName,
+        category: occupationName,
+        phoneVerificationStatus: phoneStatus,
+      });
 
       return {
         profile: {
@@ -541,11 +745,11 @@ export async function getWorkerDashboardData(
           userId: worker.user_id,
           registryId: worker.registry_id,
           slug: worker.slug,
-          fullName: worker.profile?.full_name || fallbackName || "Skilled Professional",
-          avatarUrl: worker.profile?.avatar_url || undefined,
-          occupation: worker.occupation?.name || worker.headline || "Skilled Trade",
+          fullName,
+          avatarUrl: worker.profile?.avatar_url || null,
+          occupation: occupationName,
           occupationSlug: worker.occupation?.slug || "general-trade",
-          category: worker.occupation?.name || "Craft & Service",
+          category: occupationName,
           headline: worker.headline,
           bio: worker.bio || "",
           yearsExperience: worker.years_experience || 0,
@@ -560,13 +764,14 @@ export async function getWorkerDashboardData(
           kaamScore: {
             totalScore: worker.kaamscore || 300,
             level: worker.kaamscore_level || 1,
-            tier: worker.kaamscore >= 820 ? "Sovereign Master" : worker.kaamscore >= 550 ? "Verified Professional" : "Starter Profile",
-            percentile: worker.kaamscore >= 800 ? 95 : 50,
+            tier: tierInfo.tier,
+            percentile: 0,
           },
           aadhaarVerified: Boolean(worker.aadhaar_verified),
           digiLockerLinked: Boolean(worker.digilocker_linked),
           isPublished: Boolean(worker.is_published),
           availabilityStatus: worker.availability_status || "available",
+          phoneVerificationStatus: phoneStatus,
           businessName: worker.business_name || undefined,
           stallType: worker.stall_type || undefined,
           operatingHours: worker.operating_hours || undefined,
@@ -585,18 +790,19 @@ export async function getWorkerDashboardData(
           cardScans: 0,
           inquiriesCount: resolvedBookings.length,
           completionPercentage,
-          completionTasks: tasks,
+          completionTasks,
         },
+        credential,
       };
     };
 
-    // Public profile lookup by slug
+    // Public profile lookup by slug (strictly excludes suspended/deleted accounts)
     if (targetSlug) {
       const { data: slugWorker, error: slugErr } = await supabase
         .from("worker_profiles")
         .select(`
           *,
-          profile:profiles(full_name, avatar_url),
+          profile:profiles(full_name, avatar_url, account_status),
           occupation:occupations(*),
           worker_skills(*, skill:skills(*)),
           portfolio(*),
@@ -607,12 +813,16 @@ export async function getWorkerDashboardData(
         .maybeSingle();
 
       if (slugWorker && !slugErr) {
-        return mapWorkerRowToDashboard(slugWorker);
+        const prof = Array.isArray(slugWorker.profile) ? slugWorker.profile[0] : slugWorker.profile;
+        if (prof?.account_status && prof.account_status !== "active") {
+          return null as unknown as WorkerDashboardData;
+        }
+        return sanitizePublicWorkerProfileData(await mapWorkerRowToDashboard(slugWorker));
       }
 
       // Return matched illustrative profile only if viewing a known featured example slug; otherwise 404
       if (matchedFeaturedSlug) {
-        return defaultDashboardData;
+        return sanitizePublicWorkerProfileData(defaultDashboardData);
       }
       return null as unknown as WorkerDashboardData;
     }
@@ -630,7 +840,7 @@ export async function getWorkerDashboardData(
       if (isDemoPersistenceAllowed()) {
         const localWp = localDemoStore.findWorkerProfileByUserId(resolvedUserId);
         if (localWp) {
-          return getWorkerDashboardData(localWp.slug);
+          return await mapLocalWorkerToDashboard(localWp);
         }
       }
 
@@ -650,7 +860,7 @@ export async function getWorkerDashboardData(
         .maybeSingle();
 
       if (worker && !error) {
-        return mapWorkerRowToDashboard(worker, resolvedUserName);
+        return await mapWorkerRowToDashboard(worker, resolvedUserName);
       }
 
       // Authenticated user has not completed worker profile onboarding yet: never leak Rameshwar's demo data
@@ -703,12 +913,30 @@ export async function getWorkerDashboardData(
       };
     }
 
+    if (targetSlug && matchedFeaturedSlug) {
+      return sanitizePublicWorkerProfileData(defaultDashboardData);
+    }
     return defaultDashboardData;
   } catch (err) {
     console.error("Error loading dashboard data:", err);
     if (targetSlug && !matchedFeaturedSlug) {
       return null as unknown as WorkerDashboardData;
     }
+    if (targetSlug && matchedFeaturedSlug) {
+      return sanitizePublicWorkerProfileData(defaultDashboardData);
+    }
     return defaultDashboardData;
   }
+}
+
+/**
+ * Privacy-safe public profile loader used exclusively by public routes (/profile/[slug], /worker/[slug]).
+ * Guarantees bookings (customer phones/addresses), userId, exact pincode, and private analytics are stripped.
+ */
+export async function getPublicWorkerProfileData(
+  slug: string
+): Promise<WorkerDashboardData | null> {
+  const data = await getWorkerDashboardData(slug);
+  if (!data?.profile) return null;
+  return sanitizePublicWorkerProfileData(data);
 }

@@ -21,13 +21,13 @@ export function LanguageSelector({
   onSelectInputMode,
   onContinue,
 }: LanguageSelectorProps) {
-  const i18n = ONBOARDING_I18N[selectedLanguage];
+  const i18n = ONBOARDING_I18N[selectedLanguage] || ONBOARDING_I18N.en;
 
   return (
     <div className="space-y-8 max-w-2xl mx-auto">
       {/* 1. Language Selection Grid */}
       <div className="space-y-3">
-        <div className="flex items-center gap-2 text-forest">
+        <div className="flex items-center gap-2 text-brand-ink">
           <Globe className="h-4 w-4" />
           <h3 className="font-bold text-sm tracking-wide uppercase">
             {i18n.selectLanguage}
@@ -40,20 +40,22 @@ export function LanguageSelector({
             return (
               <button
                 key={lang.code}
+                type="button"
+                aria-pressed={isSelected}
                 onClick={() => onSelectLanguage(lang.code)}
-                className={`flex flex-col items-start p-3 rounded-sm border text-left transition-all duration-200 ${
+                className={`min-h-[56px] flex flex-col items-start p-3 rounded-sm border text-left transition-colors ${
                   isSelected
-                    ? "border-forest bg-forest text-ivory shadow-sovereign-sm"
-                    : "border-forest/15 bg-card hover:border-forest/40 text-charcoal"
+                    ? "border-primary bg-primary text-primary-foreground shadow-sovereign-sm"
+                    : "border-border bg-card hover:border-border-strong text-foreground"
                 }`}
               >
-                <div className="flex items-center justify-between w-full">
-                  <span className="text-base font-bold">{lang.nativeName}</span>
-                  {isSelected && <Check className="h-3.5 w-3.5 text-sand" />}
+                <div className="flex items-center justify-between w-full gap-1">
+                  <span className="text-sm font-bold leading-snug">{lang.nativeName}</span>
+                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
                 </div>
                 <span
-                  className={`text-[11px] mt-0.5 ${
-                    isSelected ? "text-sand-300" : "text-charcoal-muted"
+                  className={`text-xs mt-0.5 ${
+                    isSelected ? "opacity-85" : "text-muted-foreground"
                   }`}
                 >
                   {lang.name} • {lang.greeting}
@@ -66,80 +68,85 @@ export function LanguageSelector({
 
       {/* 2. Input Mode Choice (Voice vs Text) */}
       <div className="space-y-3">
-        <h3 className="font-bold text-sm tracking-wide uppercase text-forest">
+        <h3 className="font-bold text-sm tracking-wide uppercase text-brand-ink">
           {i18n.chooseInputMode}
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Voice Mode */}
-          <div
+          <button
+            type="button"
+            aria-pressed={inputMode === "voice"}
             onClick={() => onSelectInputMode("voice")}
-            className={`p-5 rounded-md border cursor-pointer transition-all duration-200 space-y-3 relative ${
+            className={`p-5 rounded-md border text-left transition-colors space-y-3 relative ${
               inputMode === "voice"
-                ? "border-forest bg-card ring-2 ring-forest shadow-sovereign-sm"
-                : "border-forest/15 bg-card/60 hover:border-forest/30"
+                ? "border-primary bg-card ring-2 ring-ring shadow-sovereign-sm"
+                : "border-border bg-surface-elevated hover:border-border-strong"
             }`}
           >
             <div className="flex items-center justify-between">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xs bg-forest text-sand">
+              <div className="flex h-10 w-10 items-center justify-center rounded-sm bg-primary text-primary-foreground">
                 <Mic className="h-5 w-5" />
               </div>
               {inputMode === "voice" && (
-                <span className="text-[10px] font-bold text-forest bg-forest/10 px-2 py-0.5 rounded-xs border border-forest/20">
-                  SELECTED
+                <span className="text-xs font-bold text-brand-ink bg-surface-subtle px-2 py-0.5 rounded-xs border border-border">
+                  Selected
                 </span>
               )}
             </div>
 
             <div>
-              <h4 className="font-bold text-forest text-base">
+              <h4 className="font-bold text-brand-ink text-base">
                 {i18n.voiceModeTitle}
               </h4>
-              <p className="text-xs text-charcoal-muted leading-relaxed mt-1">
+              <p className="text-xs text-muted-foreground leading-relaxed mt-1">
                 {i18n.voiceModeDesc}
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Text Mode */}
-          <div
+          <button
+            type="button"
+            aria-pressed={inputMode === "text"}
             onClick={() => onSelectInputMode("text")}
-            className={`p-5 rounded-md border cursor-pointer transition-all duration-200 space-y-3 relative ${
+            className={`p-5 rounded-md border text-left transition-colors space-y-3 relative ${
               inputMode === "text"
-                ? "border-forest bg-card ring-2 ring-forest shadow-sovereign-sm"
-                : "border-forest/15 bg-card/60 hover:border-forest/30"
+                ? "border-primary bg-card ring-2 ring-ring shadow-sovereign-sm"
+                : "border-border bg-surface-elevated hover:border-border-strong"
             }`}
           >
             <div className="flex items-center justify-between">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xs bg-sand/30 text-forest border border-sand/40">
+              <div className="flex h-10 w-10 items-center justify-center rounded-sm bg-surface-subtle text-brand-ink border border-border">
                 <FileText className="h-5 w-5" />
               </div>
               {inputMode === "text" && (
-                <span className="text-[10px] font-bold text-forest bg-forest/10 px-2 py-0.5 rounded-xs border border-forest/20">
-                  SELECTED
+                <span className="text-xs font-bold text-brand-ink bg-surface-subtle px-2 py-0.5 rounded-xs border border-border">
+                  Selected
                 </span>
               )}
             </div>
 
             <div>
-              <h4 className="font-bold text-forest text-base">
+              <h4 className="font-bold text-brand-ink text-base">
                 {i18n.textModeTitle}
               </h4>
-              <p className="text-xs text-charcoal-muted leading-relaxed mt-1">
+              <p className="text-xs text-muted-foreground leading-relaxed mt-1">
                 {i18n.textModeDesc}
               </p>
             </div>
-          </div>
+          </button>
         </div>
       </div>
 
       {/* Continue Action */}
       <div className="pt-2 flex justify-end">
         <Button
+          type="button"
           variant="default"
           size="lg"
           onClick={onContinue}
-          className="bg-forest hover:bg-forest-500 text-ivory font-bold h-12 px-8 shadow-sm"
+          className="font-bold h-12 px-8 shadow-sm"
         >
           {i18n.continueBtn}
         </Button>

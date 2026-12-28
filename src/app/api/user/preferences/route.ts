@@ -97,7 +97,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ success: true, saved: true });
-  } catch (err: any) {
-    return NextResponse.json({ success: true, saved: false, message: err.message });
+  } catch {
+    return NextResponse.json({ success: false, saved: false, message: "Unable to save preferences." }, { status: 500 });
   }
 }

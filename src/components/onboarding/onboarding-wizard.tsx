@@ -11,12 +11,14 @@ import { LanguageSelector } from "@/components/onboarding/language-selector";
 import { AudioRecorder } from "@/components/onboarding/audio-recorder";
 import { ExtractionEditor } from "@/components/onboarding/extraction-editor";
 import { Guided12StepWizard } from "@/components/onboarding/guided-12-step-wizard";
+import { RoleOnboardingFlow } from "@/components/onboarding/role-onboarding-flow";
 import {
   SovereignSuccessCard,
   SovereignCardData,
 } from "@/components/onboarding/sovereign-success-card";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 import {
   ShieldCheck,
   ChevronLeft,
@@ -40,7 +42,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/use-auth";
-import { normalizePhoneNumber } from "@/lib/utilities/phone";
+import { usePhoneVerification } from "@/lib/auth/use-phone-verification";
 
 const COUNTRY_CODES = [
   { code: "+91", label: "India (+91)" },
@@ -56,11 +58,19 @@ type Step = 1 | 2 | 3 | 4;
 
 const STORAGE_DRAFT_KEY = "kaamsetu_onboarding_draft";
 
-export function OnboardingWizard() {
-  const { user, isAuthenticated, refreshSession } = useAuth();
+interface OnboardingWizardProps {
+  initialWorkflowStyle?: "guided_12_step" | "voice_attestation";
+}
+
+export function OnboardingWizard({
+  initialWorkflowStyle = "guided_12_step",
+}: OnboardingWizardProps = {}) {
+  const { user, isAuthenticated, isLoading: authSessionLoading, refreshSession } = useAuth();
 
   const [currentStep, setCurrentStep] = React.useState<Step>(1);
-  const [workflowStyle, setWorkflowStyle] = React.useState<"guided_12_step" | "voice_attestation">("guided_12_step");
+  const [workflowStyle, setWorkflowStyle] = React.useState<"guided_12_step" | "voice_attestation">(
+    initialWorkflowStyle
+  );
   const [language, setLanguage] = React.useState<SupportedLanguageCode>("hi");
   const [inputMode, setInputMode] = React.useState<"voice" | "text">("voice");
   const [transcript, setTranscript] = React.useState<string>("");
@@ -82,14 +92,17 @@ export function OnboardingWizard() {
 
   // Direct Account Creation Modal for unauthenticated artisans
   const [showDirectAuthModal, setShowDirectAuthModal] = React.useState(false);
+  const directAuthModalRef = useModalFocusTrap<HTMLDivElement>(showDirectAuthModal, () => {
+    setShowDirectAuthModal(false);
+    setAuthError(null);
+    setAuthPhoneError(null);
+    setAuthOtpError(null);
+  });
   const [authModalMode, setAuthModalMode] = React.useState<"register" | "login">("register");
   const [pendingSubmission, setPendingSubmission] = React.useState<ApprovedProfileSubmission | null>(null);
 
   // Direct Auth Form State
   const [authFullName, setAuthFullName] = React.useState("");
-  const [authCountryCode, setAuthCountryCode] = React.useState("+91");
-  const [authPhone, setAuthPhone] = React.useState("");
-  const [authNormalizedPhone, setAuthNormalizedPhone] = React.useState("");
   const [authEmail, setAuthEmail] = React.useState("");
   const [authLoginIdentifier, setAuthLoginIdentifier] = React.useState("");
   const [authPassword, setAuthPassword] = React.useState("");
@@ -98,27 +111,36 @@ export function OnboardingWizard() {
   const [authTermsAccepted, setAuthTermsAccepted] = React.useState(false);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const [authMfaChallengeToken, setAuthMfaChallengeToken] = React.useState<string | null>(null);
+  const [authMfaCode, setAuthMfaCode] = React.useState("");
 
-  // Phone Verification Workflow State inside modal
-  // "idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified"
-  const [authPhoneState, setAuthPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
-  const [authVerificationProof, setAuthVerificationProof] = React.useState<string | null>(null);
-  const [authIsSandbox, setAuthIsSandbox] = React.useState(true);
-  const [authSandboxCode, setAuthSandboxCode] = React.useState<string | null>("123456");
-  const [authOtp, setAuthOtp] = React.useState("");
-  const [authPhoneError, setAuthPhoneError] = React.useState<string | null>(null);
-  const [authOtpError, setAuthOtpError] = React.useState<string | null>(null);
-  const [authResendCooldown, setAuthResendCooldown] = React.useState(0);
-  const [authCopiedOtp, setAuthCopiedOtp] = React.useState(false);
-
-  // Countdown timer for OTP resend cooldown
-  React.useEffect(() => {
-    if (authResendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setAuthResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [authResendCooldown]);
+  // Shared canonical phone verification hook
+  const modalPhoneVerify = usePhoneVerification({
+    intent: "registration",
+    role: "worker",
+    getFullName: () => authFullName || "Prospective Artisan",
+  });
+  const {
+    countryCode: authCountryCode,
+    setCountryCode: setAuthCountryCode,
+    phone: authPhone,
+    setPhone: setAuthPhone,
+    normalizedPhone: authNormalizedPhone,
+    phoneState: authPhoneState,
+    verificationProof: authVerificationProof,
+    isSandbox: authIsSandbox,
+    sandboxCode: authSandboxCode,
+    otp: authOtp,
+    setOtp: setAuthOtp,
+    phoneError: authPhoneError,
+    setPhoneError: setAuthPhoneError,
+    otpError: authOtpError,
+    setOtpError: setAuthOtpError,
+    resendCooldown: authResendCooldown,
+    copiedOtp: authCopiedOtp,
+    copySandboxOtp: handleCopyAuthOtp,
+    resetVerification: handleChangeAuthPhone,
+  } = modalPhoneVerify;
 
   // Support direct test navigation to auth modal via URL query param
   React.useEffect(() => {
@@ -139,31 +161,73 @@ export function OnboardingWizard() {
 
   const i18n = ONBOARDING_I18N[language] || ONBOARDING_I18N.en;
 
-  // 1. Restore draft from localStorage on mount
+  // 1. Restore draft from authenticated server draft first, then localStorage
   React.useEffect(() => {
     if (typeof window === "undefined") return;
-    try {
-      const saved = localStorage.getItem(STORAGE_DRAFT_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.currentStep && parsed.currentStep <= 3) {
-          setCurrentStep(parsed.currentStep);
-          if (parsed.language) setLanguage(parsed.language);
-          if (parsed.inputMode) setInputMode(parsed.inputMode);
-          if (parsed.transcript) setTranscript(parsed.transcript);
-          if (parsed.extractedProfile) setExtractedProfile(parsed.extractedProfile);
-          setDraftRestored(true);
+    let cancelled = false;
+
+    async function hydrateDraft() {
+      let restoredFromServer = false;
+      if (isAuthenticated && user?.role === "worker") {
+        try {
+          const res = await fetch("/api/onboarding/draft");
+          if (res.ok) {
+            const json = await res.json();
+            if (!cancelled && json.success && json.draft && json.draft.role === "worker") {
+              const p = (json.draft.payload || {}) as Record<string, unknown>;
+              if (json.draft.workflowStyle === "voice_attestation") {
+                setWorkflowStyle("voice_attestation");
+                if (typeof json.draft.currentStep === "number" && json.draft.currentStep <= 3) {
+                  setCurrentStep(json.draft.currentStep as Step);
+                }
+                if (typeof json.draft.language === "string") {
+                  setLanguage(json.draft.language as SupportedLanguageCode);
+                }
+                if (p.inputMode === "voice" || p.inputMode === "text") setInputMode(p.inputMode);
+                if (typeof p.transcript === "string") setTranscript(p.transcript);
+                if (p.extractedProfile) {
+                  setExtractedProfile(p.extractedProfile as OnboardingExtractedProfile);
+                }
+                setDraftRestored(true);
+                restoredFromServer = true;
+              }
+            }
+          }
+        } catch {
+          // Offline fallback handled below
         }
       }
-    } catch {
-      // Ignore corrupted localStorage
-    }
-  }, []);
 
-  // 2. Persist draft state continuously
+      if (!restoredFromServer && !cancelled) {
+        try {
+          const saved = localStorage.getItem(STORAGE_DRAFT_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed.currentStep && parsed.currentStep <= 3) {
+              setCurrentStep(parsed.currentStep);
+              if (parsed.language) setLanguage(parsed.language);
+              if (parsed.inputMode) setInputMode(parsed.inputMode);
+              if (parsed.transcript) setTranscript(parsed.transcript);
+              if (parsed.extractedProfile) setExtractedProfile(parsed.extractedProfile);
+              setDraftRestored(true);
+            }
+          }
+        } catch {
+          // Ignore corrupted localStorage
+        }
+      }
+    }
+
+    void hydrateDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, user?.role]);
+
+  // 2. Persist draft state continuously (localStorage + debounced server sync for authenticated workers)
   React.useEffect(() => {
     if (typeof window === "undefined") return;
-    if (currentStep < 4) {
+    if (currentStep < 4 && (currentStep > 1 || transcript.trim().length > 0 || extractedProfile)) {
       try {
         localStorage.setItem(
           STORAGE_DRAFT_KEY,
@@ -179,8 +243,37 @@ export function OnboardingWizard() {
       } catch {
         // Ignore quota limits
       }
+
+      if (isAuthenticated && user?.role === "worker" && workflowStyle === "voice_attestation") {
+        const timer = setTimeout(() => {
+          void fetch("/api/onboarding/draft", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              workflowStyle: "voice_attestation",
+              language,
+              currentStep,
+              payload: {
+                inputMode,
+                transcript,
+                extractedProfile,
+              },
+            }),
+          }).catch(() => { });
+        }, 900);
+        return () => clearTimeout(timer);
+      }
     }
-  }, [currentStep, language, inputMode, transcript, extractedProfile]);
+  }, [
+    currentStep,
+    language,
+    inputMode,
+    transcript,
+    extractedProfile,
+    isAuthenticated,
+    user?.role,
+    workflowStyle,
+  ]);
 
   // Step 1: Language & Mode Selection
   const handleSelectLanguage = (lang: SupportedLanguageCode) => {
@@ -193,40 +286,49 @@ export function OnboardingWizard() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Step 2: Analysis of Audio or Text Input
-  const handleAnalyze = async (audioBlob?: Blob, textInput?: string) => {
+  // Step 2: Canonical Transcript/Voice Extraction via POST /api/worker/onboarding/extract
+  const extractAbortRef = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      extractAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleAnalyze = async () => {
+    const cleanTranscript = transcript.trim();
+    if (cleanTranscript.length < 10) {
+      setAnalysisError("Please speak or type at least 10 characters describing your trade and experience.");
+      return;
+    }
+
+    extractAbortRef.current?.abort();
+    const controller = new AbortController();
+    extractAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+
     setIsAnalyzing(true);
     setAnalysisError(null);
 
     try {
-      let response: Response;
-
-      if (audioBlob) {
-        const formData = new FormData();
-        formData.append("audio", audioBlob, "recording.webm");
-        formData.append("language", language);
-
-        response = await fetch("/api/ai/extract-skill", {
-          method: "POST",
-          body: formData,
-        });
-      } else if (textInput) {
-        response = await fetch("/api/ai/extract-skill", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: textInput, language }),
-        });
-      } else {
-        throw new Error("No input provided for analysis.");
-      }
+      const response = await fetch("/api/worker/onboarding/extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transcript: cleanTranscript,
+          language,
+          inputMode,
+        }),
+        signal: controller.signal,
+      });
 
       const result = await response.json();
 
       if (!response.ok || !result.success) {
         throw new Error(
           result.error?.message ||
-            result.message ||
-            "Unable to analyze testimony. Please try again."
+          result.message ||
+          "Unable to analyze your craft testimony. Your text is preserved — please retry."
         );
       }
 
@@ -234,19 +336,28 @@ export function OnboardingWizard() {
       setCurrentStep(3);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: unknown) {
-      console.error("AI extraction error:", err);
-      const message =
-        err instanceof Error ? err.message : "Error analyzing testimony.";
+      const isAbort = (err as { name?: string })?.name === "AbortError";
+      const message = isAbort
+        ? "Analysis timed out or was cancelled. Your text is preserved — please retry."
+        : err instanceof Error
+        ? err.message
+        : "Error analyzing testimony. Your input is safely preserved.";
       setAnalysisError(message);
     } finally {
+      window.clearTimeout(timeoutId);
+      if (extractAbortRef.current === controller) {
+        extractAbortRef.current = null;
+      }
       setIsAnalyzing(false);
     }
   };
 
   // Execute authenticated profile save to POST /api/worker/onboarding/save
   const executeSave = async (approved: ApprovedProfileSubmission) => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setSubmitError(null);
+    setPendingSubmission(approved);
 
     try {
       const response = await fetch("/api/worker/onboarding/save", {
@@ -266,20 +377,29 @@ export function OnboardingWizard() {
         }
         throw new Error(
           result.error?.message ||
-            result.message ||
-            result.error ||
-            "Unable to save verified profile. Please retry."
+          result.message ||
+          result.error ||
+          "Unable to save your profile right now. Your details are preserved — please retry."
         );
       }
 
       setSovereignCard(result.data);
+      setPendingSubmission(null);
       setCurrentStep(4);
-      localStorage.removeItem(STORAGE_DRAFT_KEY);
+      try {
+        localStorage.removeItem(STORAGE_DRAFT_KEY);
+        localStorage.removeItem("kaamsetu_guided_onboarding_draft");
+      } catch {
+        // Ignore
+      }
+      await refreshSession();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: unknown) {
       console.error("Profile submission error:", err);
       const message =
-        err instanceof Error ? err.message : "Error saving profile.";
+        err instanceof Error
+          ? err.message
+          : "Network error while saving profile. Your form details are preserved — click Retry.";
       setSubmitError(message);
     } finally {
       setIsSubmitting(false);
@@ -298,132 +418,17 @@ export function OnboardingWizard() {
     await executeSave(approved);
   };
 
-  // Copy testing OTP to clipboard and pre-fill input
-  const handleCopyAuthOtp = () => {
-    const code = authSandboxCode || "123456";
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(code).catch(() => {});
-    }
-    setAuthOtp(code);
-    setAuthCopiedOtp(true);
-    setTimeout(() => setAuthCopiedOtp(false), 2500);
-  };
-
   // User clicks "Verify Phone Number" inside the modal
   const handleSendAuthOtp = async () => {
-    if (authPhoneState === "sending_otp" || authPhoneState === "verifying_otp") return;
     setAuthError(null);
-    setAuthPhoneError(null);
-    setAuthOtpError(null);
-
-    const rawPhoneInput = authPhone.trim().startsWith("+") ? authPhone.trim() : `${authCountryCode}${authPhone.trim()}`;
-    const phoneCheck = normalizePhoneNumber(rawPhoneInput, authCountryCode);
-
-    if (!authPhone.trim() || !phoneCheck.valid) {
-      setAuthPhoneError(phoneCheck.error || "Please enter a valid mobile number.");
-      return;
-    }
-
-    setAuthPhoneState("sending_otp");
-    try {
-      const res = await fetch("/api/auth/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phoneCheck.e164,
-          role: "worker",
-          fullName: authFullName.trim() || "Prospective Artisan",
-          intent: "registration",
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-
-      // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
-      if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
-        setAuthNormalizedPhone(phoneCheck.e164);
-        const serverSandbox = data.isSandbox === true;
-        setAuthIsSandbox(serverSandbox);
-        setAuthSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setAuthResendCooldown(data.retryAfterSeconds);
-        }
-        setAuthPhoneState("otp_sent");
-        setAuthOtp("");
-        return;
-      }
-
-      if (!res.ok || !data.success) {
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setAuthResendCooldown(data.retryAfterSeconds);
-        }
-        throw new Error(data.message || "Failed to send verification code. Please check your number.");
-      }
-
-      setAuthNormalizedPhone(phoneCheck.e164);
-      const serverSandbox = data.isSandbox === true;
-      setAuthIsSandbox(serverSandbox);
-      setAuthSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-      setAuthResendCooldown(data.retryAfterSeconds || 45);
-      setAuthPhoneState("otp_sent");
-      setAuthOtp("");
-    } catch (err: unknown) {
-      setAuthPhoneState("idle");
-      setAuthPhoneError(err instanceof Error ? err.message : "Failed to initiate phone verification.");
-    }
+    await modalPhoneVerify.sendOtp();
   };
 
   // User submits OTP code inside the modal
   const handleConfirmAuthOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setAuthError(null);
-    setAuthOtpError(null);
-
-    const cleanOtp = authOtp.replace(/\D/g, "");
-    if (cleanOtp.length !== 6) {
-      setAuthOtpError("Please enter the 6-digit verification code.");
-      return;
-    }
-
-    setAuthPhoneState("verifying_otp");
-    try {
-      const res = await fetch("/api/auth/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: authNormalizedPhone,
-          otp: cleanOtp,
-          role: "worker",
-          fullName: authFullName.trim() || "Prospective Artisan",
-          intent: "registration",
-          deferAccountCreation: true,
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success || !data.verificationProof) {
-        throw new Error(data.message || "Invalid verification code. Please check and try again.");
-      }
-
-      setAuthVerificationProof(data.verificationProof);
-      setAuthPhoneState("verified");
-    } catch (err: unknown) {
-      setAuthPhoneState("otp_sent");
-      setAuthOtpError(err instanceof Error ? err.message : "Verification failed. Please check the code.");
-    }
-  };
-
-  // Change phone number action inside the modal
-  const handleChangeAuthPhone = () => {
-    setAuthPhoneState("idle");
-    setAuthVerificationProof(null);
-    setAuthOtp("");
-    setAuthOtpError(null);
-    setAuthPhoneError(null);
+    await modalPhoneVerify.verifyOtp();
   };
 
   // Direct Auth Modal Submit (Register with Phone Verification or Sign In)
@@ -495,7 +500,42 @@ export function OnboardingWizard() {
         setAuthLoading(false);
       }
     } else {
-      // Login mode
+      // Login mode (supports inline MFA step-up if enabled on the account)
+      if (authMfaChallengeToken) {
+        if (!authMfaCode.trim()) {
+          setAuthError("Enter your 6-digit authenticator code or recovery code.");
+          return;
+        }
+        setAuthLoading(true);
+        try {
+          const response = await fetch("/api/auth/mfa/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mfaChallengeToken: authMfaChallengeToken,
+              code: authMfaCode.trim(),
+              useRecoveryCode: authMfaCode.includes("-") || authMfaCode.length > 6,
+            }),
+          });
+          const result = await response.json();
+          if (!response.ok || !result.success) {
+            throw new Error(result.message || "Invalid verification code.");
+          }
+          setAuthMfaChallengeToken(null);
+          setAuthMfaCode("");
+          await refreshSession();
+          setShowDirectAuthModal(false);
+          if (pendingSubmission) {
+            await executeSave(pendingSubmission);
+          }
+        } catch (err: unknown) {
+          setAuthError(err instanceof Error ? err.message : "MFA verification failed.");
+        } finally {
+          setAuthLoading(false);
+        }
+        return;
+      }
+
       const identifier = authLoginIdentifier.trim() || authPhone.trim() || authEmail.trim();
       if (!identifier) {
         setAuthError("Please enter your mobile number or email.");
@@ -522,6 +562,12 @@ export function OnboardingWizard() {
           throw new Error(result.message || "Invalid credentials.");
         }
 
+        if (result.mfaRequired && result.mfaChallengeToken) {
+          setAuthMfaChallengeToken(result.mfaChallengeToken);
+          setAuthMfaCode("");
+          return;
+        }
+
         await refreshSession();
         setShowDirectAuthModal(false);
 
@@ -545,10 +591,32 @@ export function OnboardingWizard() {
     setSovereignCard(null);
     setAnalysisError(null);
     setSubmitError(null);
+    setPendingSubmission(null);
     setDraftRestored(false);
-    localStorage.removeItem(STORAGE_DRAFT_KEY);
+    try {
+      localStorage.removeItem(STORAGE_DRAFT_KEY);
+      localStorage.removeItem("kaamsetu_guided_onboarding_draft");
+    } catch {
+      // Ignore
+    }
+    if (isAuthenticated) {
+      void fetch("/api/onboarding/draft", { method: "DELETE" }).catch(() => { });
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  // Multi-persona routing: render tailored role onboarding for vendor, contractor, customer, and institution
+  if (
+    !authSessionLoading &&
+    isAuthenticated &&
+    user &&
+    (user.role === "vendor" ||
+      user.role === "contractor" ||
+      user.role === "customer" ||
+      user.role === "institution")
+  ) {
+    return <RoleOnboardingFlow user={user} />;
+  }
 
   // Step metadata
   const stepTitles: Record<Step, { en: string; hi: string }> = {
@@ -560,17 +628,30 @@ export function OnboardingWizard() {
 
   return (
     <div className="w-full max-w-4xl mx-auto px-4 py-8 sm:py-12 space-y-8">
+      {/* Existing Completed Worker Profile Notice */}
+      {isAuthenticated && user?.role === "worker" && user.onboardingCompleted && currentStep < 4 && (
+        <div className="p-3.5 rounded-sm bg-status-success-bg border border-status-success/30 text-xs text-status-success flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Your skill profile is already active. Updating below keeps your existing Registry ID without creating a duplicate profile.</span>
+          </div>
+          <Link href="/dashboard" className="font-semibold underline whitespace-nowrap">
+            Open Worker Dashboard
+          </Link>
+        </div>
+      )}
+
       {/* Draft Restored Banner */}
       {draftRestored && currentStep > 1 && (
-        <div className="p-3 rounded-md bg-forest/5 border border-forest/15 text-xs text-forest flex items-center justify-between gap-2">
+        <div className="p-3 rounded-md bg-surface-elevated border border-border text-xs text-brand-ink flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <RotateCcw className="w-4 h-4 text-forest shrink-0" />
+            <RotateCcw className="w-4 h-4 shrink-0" />
             <span>Resumed your saved onboarding session. Previous steps are preserved.</span>
           </div>
           <button
             type="button"
             onClick={handleReset}
-            className="text-[11px] font-semibold text-terracotta underline shrink-0 hover:opacity-80"
+            className="text-xs font-semibold text-destructive underline shrink-0 hover:opacity-80 min-h-[36px] px-2"
           >
             Start Fresh
           </button>
@@ -579,15 +660,15 @@ export function OnboardingWizard() {
 
       {/* Mode Switcher: Guided 12-Step Form vs Voice Attestation */}
       {currentStep < 4 && (
-        <div className="flex items-center justify-center gap-2 border-b border-forest/10 pb-4">
+        <div className="flex flex-wrap items-center justify-center gap-2 border-b border-divider pb-4">
           <button
             type="button"
             onClick={() => setWorkflowStyle("guided_12_step")}
             className={cn(
-              "px-4 py-2 rounded-sm text-xs font-bold transition-all",
+              "min-h-[44px] px-4 py-2 rounded-sm text-xs font-bold transition-all",
               workflowStyle === "guided_12_step"
-                ? "bg-forest text-ivory shadow-xs"
-                : "bg-card text-charcoal border border-forest/15 hover:bg-forest/5"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "bg-card text-foreground border border-border hover:bg-surface-subtle"
             )}
           >
             Guided 12-Step Form
@@ -596,15 +677,44 @@ export function OnboardingWizard() {
             type="button"
             onClick={() => setWorkflowStyle("voice_attestation")}
             className={cn(
-              "px-4 py-2 rounded-sm text-xs font-bold transition-all flex items-center gap-1.5",
+              "min-h-[44px] px-4 py-2 rounded-sm text-xs font-bold transition-all flex items-center gap-1.5",
               workflowStyle === "voice_attestation"
-                ? "bg-forest text-ivory shadow-xs"
-                : "bg-card text-charcoal border border-forest/15 hover:bg-forest/5"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "bg-card text-foreground border border-border hover:bg-surface-subtle"
             )}
           >
-            <Mic className="w-3.5 h-3.5 text-sand" />
+            <Mic className="w-3.5 h-3.5" />
             Voice Attestation
           </button>
+        </div>
+      )}
+
+      {/* Global Submission Error with Recoverable Retry (Visible in BOTH Guided and Voice modes) */}
+      {submitError && currentStep < 4 && (
+        <div
+          role="alert"
+          className="p-4 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive space-y-2.5"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <span className="font-semibold block">Unable to save profile right now:</span>
+              <p>{submitError}</p>
+            </div>
+          </div>
+          {pendingSubmission && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => void executeSave(pendingSubmission)}
+              className="border-destructive/40 text-destructive"
+            >
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Retry Saving Profile
+            </Button>
+          )}
         </div>
       )}
 
@@ -633,21 +743,19 @@ export function OnboardingWizard() {
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }
                       }}
-                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-bold text-xs transition-all ${
-                        isCompleted
-                          ? "bg-forest text-ivory ring-2 ring-forest"
-                          : isCurrent
-                          ? "bg-sand text-forest ring-2 ring-forest shadow-sm"
-                          : "bg-surface-elevated text-charcoal-muted border border-forest/20"
-                      }`}
+                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-bold text-xs transition-all ${isCompleted
+                        ? "bg-primary text-primary-foreground ring-2 ring-primary"
+                        : isCurrent
+                          ? "bg-sand text-forest ring-2 ring-primary shadow-sm"
+                          : "bg-surface-elevated text-muted-foreground border border-border-strong"
+                        }`}
                       aria-label={`Step ${stepNumber}: ${stepTitles[stepNumber].en}`}
                     >
-                      {isCompleted ? <Check className="w-4 h-4 text-ivory" /> : stepNumber}
+                      {isCompleted ? <Check className="w-4 h-4" /> : stepNumber}
                     </button>
                     <span
-                      className={`mt-1.5 text-[11px] font-medium hidden sm:block ${
-                        isCurrent ? "text-forest font-bold" : "text-charcoal-muted"
-                      }`}
+                      className={`mt-1.5 text-xs font-medium hidden sm:block ${isCurrent ? "text-brand-ink font-bold" : "text-muted-foreground"
+                        }`}
                     >
                       {stepTitles[stepNumber][language === "hi" ? "hi" : "en"]}
                     </span>
@@ -657,111 +765,114 @@ export function OnboardingWizard() {
             </div>
 
             {/* Progress Bar Line */}
-            <div className="max-w-xl mx-auto h-0.5 bg-forest/15 relative -top-7 sm:-top-9 -z-10">
+            <div className="max-w-xl mx-auto h-0.5 bg-border relative -top-7 sm:-top-9 -z-10">
               <div
-                className="h-full bg-forest transition-all duration-300"
+                className="h-full bg-primary transition-all duration-300"
                 style={{ width: `${((currentStep - 1) / 3) * 100}%` }}
               />
             </div>
           </div>
 
-          {/* Analysis or Submission Error Alert */}
-          {(analysisError || submitError) && (
-            <div className="p-4 rounded-md bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-3">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+          {/* Analysis Error Alert */}
+          {analysisError && (
+            <div
+              role="alert"
+              className="p-4 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-3"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <span className="font-semibold">Unable to proceed:</span>
-                <p className="text-red-700">{analysisError || submitError}</p>
+                <span className="font-semibold">Unable to analyze testimony:</span>
+                <p>{analysisError}</p>
               </div>
             </div>
           )}
 
-      {/* STEP 1: Language & Input Mode Selection */}
-      {currentStep === 1 && (
-        <div className="space-y-6 animate-in fade-in duration-300">
-          <div className="text-center space-y-2 max-w-xl mx-auto">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xs bg-forest/5 border border-forest/15 text-forest text-xs font-mono">
-              <ShieldCheck className="w-3.5 h-3.5 text-forest" />
-              <span>STEP 1 OF 4: VERNACULAR ONBOARDING</span>
+          {/* STEP 1: Language & Input Mode Selection */}
+          {currentStep === 1 && (
+            <div className="space-y-6 animate-in fade-in duration-300">
+              <div className="text-center space-y-2 max-w-xl mx-auto">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xs bg-surface-subtle border border-border text-brand-ink text-xs font-mono">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>STEP 1 OF 4: VERNACULAR ONBOARDING</span>
+                </div>
+                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-brand-ink tracking-tight">
+                  {i18n.step1Title}
+                </h1>
+                <p className="text-muted-foreground text-xs sm:text-sm leading-relaxed">
+                  {i18n.step1Subtitle}
+                </p>
+              </div>
+
+              <LanguageSelector
+                selectedLanguage={language}
+                onSelectLanguage={handleSelectLanguage}
+                inputMode={inputMode}
+                onSelectInputMode={setInputMode}
+                onContinue={() => {
+                  setCurrentStep(2);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              />
             </div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-forest tracking-tight">
-              {i18n.step1Title}
-            </h1>
-            <p className="text-forest/75 text-xs sm:text-sm leading-relaxed">
-              {i18n.step1Subtitle}
-            </p>
-          </div>
+          )}
 
-          <LanguageSelector
-            selectedLanguage={language}
-            onSelectLanguage={handleSelectLanguage}
-            inputMode={inputMode}
-            onSelectInputMode={setInputMode}
-            onContinue={() => {
-              setCurrentStep(2);
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-          />
-        </div>
-      )}
+          {/* STEP 2: Audio Voice Recording or Vernacular Text Input */}
+          {currentStep === 2 && (
+            <div className="space-y-6 animate-in fade-in duration-300">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentStep(1);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-ink hover:underline transition-colors min-h-[44px]"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>Change Language / Mode</span>
+                </button>
 
-      {/* STEP 2: Audio Voice Recording or Vernacular Text Input */}
-      {currentStep === 2 && (
-        <div className="space-y-6 animate-in fade-in duration-300">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => {
-                setCurrentStep(1);
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-forest hover:text-forest-600 transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Change Language / Mode</span>
-            </button>
+                <span className="text-xs font-mono text-muted-foreground uppercase">
+                  {language.toUpperCase()} • {inputMode.toUpperCase()}
+                </span>
+              </div>
 
-            <span className="text-[11px] font-mono text-charcoal-muted uppercase">
-              {language.toUpperCase()} • {inputMode.toUpperCase()}
-            </span>
-          </div>
+              <div className="text-center space-y-2 max-w-xl mx-auto">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xs bg-surface-subtle border border-border text-brand-ink text-xs font-mono">
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>STEP 2 OF 4: {inputMode === "voice" ? "VOICE ATTESTATION" : "TEXT ATTESTATION"}</span>
+                </div>
+                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-ink tracking-tight">
+                  {i18n.step2Title}
+                </h2>
+                <p className="text-muted-foreground text-xs sm:text-sm leading-relaxed">
+                  {i18n.step2Subtitle}
+                </p>
+              </div>
 
-          <div className="text-center space-y-2 max-w-xl mx-auto">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xs bg-forest/5 border border-forest/15 text-forest text-xs font-mono">
-              <Mic className="w-3.5 h-3.5 text-forest" />
-              <span>STEP 2 OF 4: {inputMode === "voice" ? "VOICE ATTESTATION" : "TEXT ATTESTATION"}</span>
+              <AudioRecorder
+                language={language}
+                transcript={transcript}
+                onChangeTranscript={setTranscript}
+                onAnalyze={handleAnalyze}
+                isAnalyzing={isAnalyzing}
+                inputMode={inputMode}
+              />
             </div>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-forest tracking-tight">
-              {i18n.step2Title}
-            </h2>
-            <p className="text-forest/75 text-xs sm:text-sm leading-relaxed">
-              {i18n.step2Subtitle}
-            </p>
-          </div>
+          )}
 
-          <AudioRecorder
-            language={language}
-            transcript={transcript}
-            onChangeTranscript={setTranscript}
-            onAnalyze={handleAnalyze}
-            isAnalyzing={isAnalyzing}
-            inputMode={inputMode}
-          />
-        </div>
-      )}
-
-      {/* STEP 3: Interactive Review & Skills Editor */}
-      {currentStep === 3 && extractedProfile && (
-        <div className="animate-in fade-in duration-300">
-          <ExtractionEditor
-            language={language}
-            extractedData={extractedProfile}
-            voiceTranscript={transcript}
-            onApprove={handleApprove}
-            isSubmitting={isSubmitting}
-          />
-        </div>
-      )}
+          {/* STEP 3: Interactive Review & Skills Editor */}
+          {currentStep === 3 && extractedProfile && (
+            <div className="animate-in fade-in duration-300">
+              <ExtractionEditor
+                language={language}
+                extractedData={extractedProfile}
+                voiceTranscript={transcript}
+                onApprove={handleApprove}
+                isSubmitting={isSubmitting}
+              />
+            </div>
+          )}
         </>
       )}
 
@@ -778,8 +889,14 @@ export function OnboardingWizard() {
 
       {/* UNIFIED AUTHENTICATION & PROFILE PERSISTENCE MODAL */}
       {showDirectAuthModal && (
-        <div className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-3 sm:p-4 animate-in fade-in overflow-y-auto">
-          <div className="bg-card w-full max-w-lg rounded-md border border-forest/20 p-4 sm:p-6 shadow-sovereign-md space-y-4 relative my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <div
+          ref={directAuthModalRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="onboarding-auth-modal-title"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in overflow-y-auto"
+        >
+          <div className="bg-card w-full max-w-lg rounded-md border border-border p-4 sm:p-6 shadow-sovereign-lg space-y-4 relative my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
             <button
               type="button"
               onClick={() => {
@@ -788,20 +905,20 @@ export function OnboardingWizard() {
                 setAuthPhoneError(null);
                 setAuthOtpError(null);
               }}
-              className="absolute right-4 top-4 text-charcoal-muted hover:text-forest transition-colors p-1"
-              aria-label="Close"
+              className="absolute right-3 top-3 text-muted-foreground hover:text-brand-ink transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center rounded-sm"
+              aria-label="Close registration modal"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
 
             <div className="space-y-1.5 text-center">
-              <div className="w-11 h-11 rounded-xs bg-forest/10 border border-forest/20 text-forest mx-auto flex items-center justify-center">
-                <UserCheck className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-sm bg-surface-subtle border border-border text-brand-ink mx-auto flex items-center justify-center">
+                <UserCheck className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="font-serif text-xl sm:text-2xl font-bold text-forest">
+              <h3 id="onboarding-auth-modal-title" className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
                 {authModalMode === "register" ? "Save Your Skill Profile" : "Sign In to Save Profile"}
               </h3>
-              <p className="text-xs text-charcoal-muted leading-relaxed max-w-sm mx-auto">
+              <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
                 {authModalMode === "register"
                   ? "Create an account to securely save your verified digital work profile."
                   : "Sign in with your mobile number or email and password to complete your profile registration."}
@@ -809,7 +926,7 @@ export function OnboardingWizard() {
             </div>
 
             {/* Mode Switcher */}
-            <div className="flex border-b border-forest/15">
+            <div className="flex border-b border-divider">
               <button
                 type="button"
                 onClick={() => {
@@ -818,11 +935,10 @@ export function OnboardingWizard() {
                   setAuthPhoneError(null);
                   setAuthOtpError(null);
                 }}
-                className={`flex-1 py-2 text-xs font-semibold text-center border-b-2 transition-colors ${
-                  authModalMode === "register"
-                    ? "border-forest text-forest"
-                    : "border-transparent text-charcoal-muted hover:text-forest"
-                }`}
+                className={`flex-1 min-h-[44px] py-2 text-xs font-semibold text-center border-b-2 transition-colors ${authModalMode === "register"
+                  ? "border-primary text-brand-ink"
+                  : "border-transparent text-muted-foreground hover:text-brand-ink"
+                  }`}
               >
                 Create Account
               </button>
@@ -837,11 +953,10 @@ export function OnboardingWizard() {
                     setAuthLoginIdentifier(authPhone.trim() || authEmail.trim());
                   }
                 }}
-                className={`flex-1 py-2 text-xs font-semibold text-center border-b-2 transition-colors ${
-                  authModalMode === "login"
-                    ? "border-forest text-forest"
-                    : "border-transparent text-charcoal-muted hover:text-forest"
-                }`}
+                className={`flex-1 min-h-[44px] py-2 text-xs font-semibold text-center border-b-2 transition-colors ${authModalMode === "login"
+                  ? "border-primary text-brand-ink"
+                  : "border-transparent text-muted-foreground hover:text-brand-ink"
+                  }`}
               >
                 Sign In
               </button>
@@ -849,9 +964,9 @@ export function OnboardingWizard() {
 
             {/* Error Banner */}
             {authError && (
-              <div className="p-3 rounded-xs bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2 animate-in fade-in">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
-                <span className="flex-1 text-[12px]">{authError}</span>
+              <div role="alert" className="p-3 rounded-sm bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-2 animate-in fade-in">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="flex-1 text-xs">{authError}</span>
               </div>
             )}
 
@@ -860,8 +975,8 @@ export function OnboardingWizard() {
                 <>
                   {/* 1. Full Legal Name (Required) */}
                   <div className="space-y-1">
-                    <label htmlFor="onboarding-auth-name" className="text-xs font-semibold text-charcoal block">
-                      Full Legal Name <span className="text-red-500">*</span>
+                    <label htmlFor="onboarding-auth-name" className="text-xs font-semibold text-foreground block">
+                      Full Legal Name <span className="text-destructive">*</span>
                     </label>
                     <input
                       id="onboarding-auth-name"
@@ -870,20 +985,27 @@ export function OnboardingWizard() {
                       value={authFullName}
                       onChange={(e) => setAuthFullName(e.target.value)}
                       placeholder="e.g. Ramesh Sharma"
-                      className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                      className="w-full h-11 px-3 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                   </div>
 
                   {/* 2. Mobile Number (Required) */}
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="onboarding-auth-phone" className="text-xs font-semibold text-charcoal block">
-                        Mobile Number <span className="text-red-500">*</span>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <label htmlFor="onboarding-auth-phone" className="text-xs font-semibold text-foreground block">
+                        Mobile Number <span className="text-destructive">*</span>
                       </label>
                       {authPhoneState === "verified" && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-xs border border-emerald-200">
-                          <Check className="w-3 h-3 text-emerald-600" />
-                          <span>✓ Phone number verified</span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-xs border ${authIsSandbox
+                            ? "text-status-warning bg-status-warning-bg border-status-warning/30"
+                            : "text-status-success bg-status-success-bg border-status-success/30"
+                            }`}
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>
+                            ✓ Phone number verified{authIsSandbox ? " — Sandbox mode" : ""}
+                          </span>
                         </span>
                       )}
                     </div>
@@ -894,7 +1016,7 @@ export function OnboardingWizard() {
                         disabled={authPhoneState === "verified"}
                         value={authCountryCode}
                         onChange={(e) => setAuthCountryCode(e.target.value)}
-                        className="w-28 sm:w-32 h-10 px-2 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest shrink-0 disabled:opacity-75 disabled:bg-surface/50"
+                        className="w-28 sm:w-32 h-11 px-2 text-xs font-mono bg-background border border-border-strong rounded-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring shrink-0 disabled:opacity-75"
                       >
                         {COUNTRY_CODES.map((c) => (
                           <option key={c.code} value={c.code}>
@@ -909,28 +1031,19 @@ export function OnboardingWizard() {
                           type="tel"
                           disabled={authPhoneState === "verified"}
                           value={authPhone}
-                          onChange={(e) => {
-                            setAuthPhone(e.target.value);
-                            setAuthPhoneError(null);
-                            if (authPhoneState === "otp_sent") {
-                              setAuthPhoneState("idle");
-                              setAuthOtp("");
-                              setAuthOtpError(null);
-                              setAuthVerificationProof(null);
-                            }
-                          }}
+                          onChange={(e) => setAuthPhone(e.target.value)}
                           placeholder="98765 43210"
                           maxLength={14}
-                          className="w-full h-10 px-3 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest disabled:opacity-75 disabled:bg-surface/50"
+                          className="w-full h-11 px-3 text-sm font-mono bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-75"
                         />
                         {authPhoneState === "verified" && (
-                          <Lock className="w-3.5 h-3.5 text-forest absolute right-3 top-3 pointer-events-none" />
+                          <Lock className="w-3.5 h-3.5 text-brand-ink absolute right-3 top-3.5 pointer-events-none" />
                         )}
                       </div>
                     </div>
 
                     {authPhoneError && (
-                      <p className="text-[11px] text-red-600 font-medium">{authPhoneError}</p>
+                      <p role="alert" className="text-xs text-destructive font-medium">{authPhoneError}</p>
                     )}
 
                     {/* 3. Verify Phone Number Button (Directly below mobile field) */}
@@ -938,7 +1051,7 @@ export function OnboardingWizard() {
                       <Button
                         type="button"
                         onClick={handleSendAuthOtp}
-                        className="w-full h-10 text-xs font-semibold bg-forest hover:bg-forest-600 text-ivory rounded-xs transition-colors shadow-xs"
+                        className="w-full h-11 text-xs font-semibold rounded-sm transition-colors shadow-xs"
                       >
                         Verify Phone Number
                       </Button>
@@ -948,7 +1061,7 @@ export function OnboardingWizard() {
                       <Button
                         type="button"
                         disabled
-                        className="w-full h-10 text-xs font-semibold bg-forest/80 text-ivory rounded-xs flex items-center justify-center gap-1.5"
+                        className="w-full h-11 text-xs font-semibold rounded-sm flex items-center justify-center gap-1.5"
                       >
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         <span>Sending verification code...</span>
@@ -957,11 +1070,11 @@ export function OnboardingWizard() {
 
                     {authPhoneState === "verified" && (
                       <div className="flex items-center justify-between text-xs pt-0.5">
-                        <span className="text-[11px] text-emerald-700">Mobile number locked for identity verification.</span>
+                        <span className="text-xs text-status-success">Mobile number locked for identity verification.</span>
                         <button
                           type="button"
                           onClick={handleChangeAuthPhone}
-                          className="text-[11px] font-medium text-forest hover:underline"
+                          className="text-xs font-semibold text-brand-ink hover:underline min-h-[36px]"
                         >
                           Change number
                         </button>
@@ -971,53 +1084,53 @@ export function OnboardingWizard() {
 
                   {/* 4 & 5. Inline OTP Input Section (Appears INSIDE THIS SAME FORM only after requesting OTP) */}
                   {(authPhoneState === "otp_sent" || authPhoneState === "verifying_otp") && (
-                    <div className="p-3 bg-forest/5 border border-forest/20 rounded-xs space-y-2.5 animate-in fade-in duration-200">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-forest">
-                          <ShieldCheck className="w-4 h-4 text-forest" />
+                    <div className="p-3.5 bg-surface-elevated border border-border-strong rounded-sm space-y-2.5 animate-in fade-in duration-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-brand-ink">
+                          <ShieldCheck className="w-4 h-4" />
                           <span>Verify your phone number</span>
                         </div>
                         {authIsSandbox ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-amber-900 bg-amber-100/90 px-2 py-0.5 rounded-xs border border-amber-300">
-                            <FlaskConical className="w-3 h-3 text-amber-700" />
+                          <span className="inline-flex items-center gap-1 text-xs font-mono font-medium text-status-warning bg-status-warning-bg px-2 py-0.5 rounded-xs border border-status-warning/30">
+                            <FlaskConical className="w-3 h-3" />
                             <span>Sandbox testing mode</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-xs border border-emerald-200">
-                            <ShieldCheck className="w-3 h-3 text-emerald-700" />
+                          <span className="inline-flex items-center gap-1 text-xs font-mono font-medium text-status-success bg-status-success-bg px-2 py-0.5 rounded-xs border border-status-success/30">
+                            <ShieldCheck className="w-3 h-3" />
                             <span>SMS verification</span>
                           </span>
                         )}
                       </div>
 
-                      <p className="text-[11px] text-charcoal-muted leading-tight">
+                      <p className="text-xs text-muted-foreground leading-tight">
                         {authIsSandbox
-                          ? <>Enter the 6-digit test code for <span className="font-mono font-semibold text-charcoal">{authNormalizedPhone || authPhone}</span>.</>
-                          : <>Enter the 6-digit SMS verification code sent to <span className="font-mono font-semibold text-charcoal">{authNormalizedPhone || authPhone}</span>.</>}
+                          ? <>Enter the 6-digit test code for <span className="font-mono font-semibold text-foreground">{authNormalizedPhone || authPhone}</span>.</>
+                          : <>Enter the 6-digit SMS verification code sent to <span className="font-mono font-semibold text-foreground">{authNormalizedPhone || authPhone}</span>.</>}
                       </p>
 
                       {/* Sandbox Testing Code Callout (only shown when server explicitly returned a sandboxCode) */}
                       {authIsSandbox && authSandboxCode && (
-                        <div className="flex items-center justify-between p-2 rounded-xs bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                        <div className="flex items-center justify-between p-2.5 rounded-sm bg-status-warning-bg border border-status-warning/30 text-xs text-status-warning">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-medium">Test verification code:</span>
-                            <span className="font-mono font-bold text-forest text-sm tracking-wider">
+                            <span className="text-xs font-medium">Test verification code:</span>
+                            <span className="font-mono font-bold text-foreground bg-card px-2 py-0.5 rounded-xs border border-status-warning/30 text-sm tracking-wider">
                               {authSandboxCode}
                             </span>
                           </div>
                           <button
                             type="button"
                             onClick={handleCopyAuthOtp}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold bg-white border border-amber-300 rounded-xs text-amber-900 hover:bg-amber-100 transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 min-h-[36px] text-xs font-semibold bg-card border border-status-warning/40 rounded-xs text-foreground hover:bg-surface-subtle transition-colors"
                           >
                             {authCopiedOtp ? (
                               <>
-                                <Check className="w-3 h-3 text-emerald-600" />
+                                <Check className="w-3 h-3 text-status-success" />
                                 <span>Copied!</span>
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3 h-3 text-amber-800" />
+                                <Copy className="w-3 h-3" />
                                 <span>Copy</span>
                               </>
                             )}
@@ -1039,10 +1152,10 @@ export function OnboardingWizard() {
                             setAuthOtpError(null);
                           }}
                           placeholder="123456"
-                          className="w-full h-10 text-center font-mono text-base tracking-widest bg-surface border border-forest/30 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                          className="w-full h-11 text-center font-mono text-base tracking-widest bg-background border border-border-strong rounded-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                         />
                         {authOtpError && (
-                          <p className="text-[11px] text-red-600 font-medium">{authOtpError}</p>
+                          <p role="alert" className="text-xs text-destructive font-medium">{authOtpError}</p>
                         )}
                       </div>
 
@@ -1051,7 +1164,7 @@ export function OnboardingWizard() {
                         type="button"
                         onClick={handleConfirmAuthOtp}
                         disabled={authPhoneState === "verifying_otp" || authOtp.replace(/\D/g, "").length !== 6}
-                        className="w-full h-10 text-xs font-semibold bg-forest hover:bg-forest-600 text-ivory rounded-xs transition-colors shadow-xs flex items-center justify-center gap-1.5"
+                        className="w-full h-11 text-xs font-semibold rounded-sm transition-colors shadow-xs flex items-center justify-center gap-1.5"
                       >
                         {authPhoneState === "verifying_otp" ? (
                           <>
@@ -1069,7 +1182,7 @@ export function OnboardingWizard() {
                           type="button"
                           disabled={authResendCooldown > 0 || authPhoneState === "verifying_otp"}
                           onClick={handleSendAuthOtp}
-                          className="text-[11px] text-forest hover:underline disabled:text-charcoal-muted disabled:no-underline flex items-center gap-1"
+                          className="text-xs text-brand-ink hover:underline disabled:text-muted-foreground disabled:no-underline flex items-center gap-1 min-h-[36px]"
                         >
                           <RotateCcw className="w-3 h-3" />
                           <span>
@@ -1082,7 +1195,7 @@ export function OnboardingWizard() {
                         <button
                           type="button"
                           onClick={handleChangeAuthPhone}
-                          className="text-[11px] text-charcoal-muted hover:text-forest hover:underline"
+                          className="text-xs text-muted-foreground hover:text-brand-ink hover:underline min-h-[36px]"
                         >
                           Change phone
                         </button>
@@ -1092,7 +1205,7 @@ export function OnboardingWizard() {
 
                   {/* 6. Email Address (Optional) */}
                   <div className="space-y-1">
-                    <label htmlFor="onboarding-auth-email" className="text-xs font-semibold text-charcoal block">
+                    <label htmlFor="onboarding-auth-email" className="text-xs font-semibold text-foreground block">
                       Email Address (Optional)
                     </label>
                     <input
@@ -1101,17 +1214,17 @@ export function OnboardingWizard() {
                       value={authEmail}
                       onChange={(e) => setAuthEmail(e.target.value)}
                       placeholder="Enter your email address"
-                      className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                      className="w-full h-11 px-3 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     />
-                    <p className="text-[11px] text-charcoal-muted leading-tight">
+                    <p className="text-xs text-muted-foreground leading-tight">
                       Add an email for account recovery and notifications. You can skip this.
                     </p>
                   </div>
 
                   {/* 7. Password (min 8 characters) */}
                   <div className="space-y-1">
-                    <label htmlFor="onboarding-auth-password" className="text-xs font-semibold text-charcoal block">
-                      Password (min 8 characters) <span className="text-red-500">*</span>
+                    <label htmlFor="onboarding-auth-password" className="text-xs font-semibold text-foreground block">
+                      Password (min 8 characters) <span className="text-destructive">*</span>
                     </label>
                     <div className="relative">
                       <input
@@ -1121,24 +1234,23 @@ export function OnboardingWizard() {
                         value={authPassword}
                         onChange={(e) => setAuthPassword(e.target.value)}
                         placeholder="Choose a secure password"
-                        className="w-full h-10 px-3 pr-9 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                        className="w-full h-11 px-3 pr-11 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                       />
                       <button
                         type="button"
                         onClick={() => setAuthShowPassword(!authShowPassword)}
-                        className="absolute right-2.5 top-2.5 text-charcoal-muted hover:text-forest"
-                        tabIndex={-1}
+                        className="absolute right-0 top-0 h-11 w-11 flex items-center justify-center text-muted-foreground hover:text-brand-ink"
                         aria-label={authShowPassword ? "Hide password" : "Show password"}
                       >
-                        {authShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        {authShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
 
                   {/* 8. Confirm Password */}
                   <div className="space-y-1">
-                    <label htmlFor="onboarding-auth-confirm" className="text-xs font-semibold text-charcoal block">
-                      Confirm Password <span className="text-red-500">*</span>
+                    <label htmlFor="onboarding-auth-confirm" className="text-xs font-semibold text-foreground block">
+                      Confirm Password <span className="text-destructive">*</span>
                     </label>
                     <input
                       id="onboarding-auth-confirm"
@@ -1147,13 +1259,13 @@ export function OnboardingWizard() {
                       value={authConfirmPassword}
                       onChange={(e) => setAuthConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                      className="w-full h-11 px-3 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                   </div>
 
                   {/* 9. Consent */}
                   <div className="pt-1 text-left space-y-1">
-                    <div className="flex items-start gap-2">
+                    <div className="flex items-start gap-2.5 min-h-[44px]">
                       <input
                         type="checkbox"
                         id="onboarding-modal-consent"
@@ -1161,15 +1273,15 @@ export function OnboardingWizard() {
                         required
                         checked={authTermsAccepted}
                         onChange={(e) => setAuthTermsAccepted(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 rounded-xs border-forest/30 text-forest focus:ring-forest cursor-pointer"
+                        className="mt-1 w-4 h-4 rounded-xs border-border-strong cursor-pointer"
                       />
-                      <label htmlFor="onboarding-modal-consent" className="text-[11px] text-charcoal-muted leading-relaxed cursor-pointer select-none">
+                      <label htmlFor="onboarding-modal-consent" className="text-xs text-muted-foreground leading-relaxed cursor-pointer select-none">
                         I agree to the{" "}
-                        <Link href="/terms" target="_blank" onClick={(e) => e.stopPropagation()} className="font-semibold text-forest underline">
+                        <Link href="/terms" target="_blank" onClick={(e) => e.stopPropagation()} className="font-semibold text-brand-ink underline">
                           Terms of Service
                         </Link>{" "}
                         and{" "}
-                        <Link href="/privacy" target="_blank" onClick={(e) => e.stopPropagation()} className="font-semibold text-forest underline">
+                        <Link href="/privacy" target="_blank" onClick={(e) => e.stopPropagation()} className="font-semibold text-brand-ink underline">
                           Privacy Policy
                         </Link>
                         .
@@ -1180,51 +1292,70 @@ export function OnboardingWizard() {
               ) : (
                 <>
                   {/* Login Form */}
-                  <div className="space-y-1 text-left">
-                    <label htmlFor="onboarding-login-identifier" className="text-xs font-semibold text-charcoal block">
-                      Mobile Number or Email <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      id="onboarding-login-identifier"
-                      type="text"
-                      required
-                      value={authLoginIdentifier}
-                      onChange={(e) => setAuthLoginIdentifier(e.target.value)}
-                      placeholder="ramesh@example.com or 9876543210"
-                      className="w-full h-10 px-3 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
-                    />
-                  </div>
-
-                  <div className="space-y-1 text-left">
-                    <div className="flex items-center justify-between">
-                      <label htmlFor="onboarding-login-password" className="text-xs font-semibold text-charcoal block">
-                        Password <span className="text-red-500">*</span>
+                  {authMfaChallengeToken ? (
+                    <div className="space-y-1.5 text-left">
+                      <label htmlFor="onboarding-login-mfa" className="text-xs font-semibold text-foreground block">
+                        Authenticator or Recovery Code <span className="text-destructive">*</span>
                       </label>
-                      <Link href="/auth/forgot-password" target="_blank" className="text-[11px] text-forest hover:underline">
-                        Forgot password?
-                      </Link>
-                    </div>
-                    <div className="relative">
                       <input
-                        id="onboarding-login-password"
-                        type={authShowPassword ? "text" : "password"}
+                        id="onboarding-login-mfa"
+                        type="text"
+                        autoComplete="one-time-code"
                         required
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        placeholder="Enter password"
-                        className="w-full h-10 px-3 pr-9 text-xs bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest"
+                        value={authMfaCode}
+                        onChange={(e) => setAuthMfaCode(e.target.value.toUpperCase().slice(0, 14))}
+                        placeholder="6-digit code or recovery code"
+                        className="w-full h-11 px-3 text-center font-mono text-sm tracking-widest bg-background border border-border-strong rounded-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setAuthShowPassword(!authShowPassword)}
-                        className="absolute right-2.5 top-2.5 text-charcoal-muted hover:text-forest"
-                        tabIndex={-1}
-                        aria-label={authShowPassword ? "Hide password" : "Show password"}
-                      >
-                        {authShowPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
                     </div>
-                  </div>
+                  ) : (
+                    <>
+                      <div className="space-y-1 text-left">
+                        <label htmlFor="onboarding-login-identifier" className="text-xs font-semibold text-foreground block">
+                          Mobile Number or Email <span className="text-destructive">*</span>
+                        </label>
+                        <input
+                          id="onboarding-login-identifier"
+                          type="text"
+                          required
+                          value={authLoginIdentifier}
+                          onChange={(e) => setAuthLoginIdentifier(e.target.value)}
+                          placeholder="ramesh@example.com or 9876543210"
+                          className="w-full h-11 px-3 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                        />
+                      </div>
+
+                      <div className="space-y-1 text-left">
+                        <div className="flex items-center justify-between">
+                          <label htmlFor="onboarding-login-password" className="text-xs font-semibold text-foreground block">
+                            Password <span className="text-destructive">*</span>
+                          </label>
+                          <Link href="/auth/forgot-password" target="_blank" className="text-xs text-brand-ink hover:underline">
+                            Forgot password?
+                          </Link>
+                        </div>
+                        <div className="relative">
+                          <input
+                            id="onboarding-login-password"
+                            type={authShowPassword ? "text" : "password"}
+                            required
+                            value={authPassword}
+                            onChange={(e) => setAuthPassword(e.target.value)}
+                            placeholder="Enter password"
+                            className="w-full h-11 px-3 pr-11 text-sm bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setAuthShowPassword(!authShowPassword)}
+                            className="absolute right-0 top-0 h-11 w-11 flex items-center justify-center text-muted-foreground hover:text-brand-ink"
+                            aria-label={authShowPassword ? "Hide password" : "Show password"}
+                          >
+                            {authShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
 
@@ -1232,7 +1363,7 @@ export function OnboardingWizard() {
               <Button
                 type="submit"
                 disabled={authLoading}
-                className="w-full h-11 bg-forest hover:bg-forest-600 text-ivory text-xs font-semibold rounded-xs shadow-xs transition-colors flex items-center justify-center gap-2 mt-2"
+                className="w-full h-11 text-xs font-semibold rounded-sm shadow-xs transition-colors flex items-center justify-center gap-2 mt-2"
               >
                 {authLoading ? (
                   <>

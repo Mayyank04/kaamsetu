@@ -2,106 +2,138 @@
 
 import * as React from "react";
 import {
-  Eye,
-  QrCode,
-  Briefcase,
-  TrendingUp,
+  CheckCircle2,
   Award,
-  ArrowUpRight,
-  ShieldAlert,
+  Briefcase,
+  ShieldCheck,
 } from "lucide-react";
-import { DashboardAnalytics, DashboardWorkerProfile } from "@/types/dashboard";
+import {
+  DashboardAnalytics,
+  DashboardBooking,
+  DashboardCredentialInfo,
+  DashboardSkill,
+  DashboardWorkerProfile,
+} from "@/types/dashboard";
+import {
+  isInstitutionallyVerifiedSkill,
+  isPeerVerifiedSkill,
+} from "@/lib/worker/trust-tier";
 
 interface AnalyticsOverviewProps {
   analytics: DashboardAnalytics;
   profile: DashboardWorkerProfile;
+  skills: DashboardSkill[];
+  bookings: DashboardBooking[];
+  portfolioCount: number;
+  credential?: DashboardCredentialInfo;
 }
 
-export function AnalyticsOverview({ analytics, profile }: AnalyticsOverviewProps) {
+export function AnalyticsOverview({
+  analytics,
+  profile,
+  skills,
+  bookings,
+  portfolioCount,
+  credential,
+}: AnalyticsOverviewProps) {
+  const completedTasks = analytics.completionTasks.filter((t) => t.completed).length;
+  const totalTasks = analytics.completionTasks.length || 5;
+
+  const verifiedSkillCount = skills.filter(
+    (s) =>
+      isInstitutionallyVerifiedSkill(s.verificationType) ||
+      isPeerVerifiedSkill(s.verificationType)
+  ).length;
+  const selfDeclaredCount = Math.max(0, skills.length - verifiedSkillCount);
+
+  const pendingBookings = bookings.filter((b) => b.status === "requested").length;
+  const completedBookings = bookings.filter((b) => b.status === "completed").length;
+
+  const credentialFooter = !credential
+    ? "Signature pending"
+    : credential.status === "active"
+      ? `Signed (${credential.keyVersion})`
+      : credential.status === "demo"
+        ? `Sandbox signed (${credential.keyVersion})`
+        : `Card status: ${credential.status}`;
+
   const cards = [
     {
-      label: "Profile Views (This Week)",
-      value: analytics.profileViewsThisWeek,
-      subvalue: `${analytics.totalProfileViews} Total Impressions`,
-      icon: Eye,
-      trend: "+28% vs last week",
-      accent: "text-forest",
-      bg: "bg-forest/5",
+      label: "Profile Completeness",
+      value: `${analytics.completionPercentage}%`,
+      subvalue: `${completedTasks} of ${totalTasks} milestones complete`,
+      footer: profile.isPublished
+        ? "Directory: Publicly visible"
+        : "Directory: Private draft mode",
+      icon: CheckCircle2,
     },
     {
-      label: "Credential Card Scans",
-      value: analytics.cardScans,
-      subvalue: "Physical QR & Link Scans",
-      icon: QrCode,
-      trend: "Verified by 4 Contractors",
-      accent: "text-sand-700",
-      bg: "bg-sand/20",
-    },
-    {
-      label: "Direct Job Inquiries",
-      value: analytics.inquiriesCount,
-      subvalue: "High-Intent Client Leads",
-      icon: Briefcase,
-      trend: "3 Pending Response",
-      accent: "text-emerald-700",
-      bg: "bg-emerald-500/10",
-    },
-    {
-      label: "KAAMSCORE™ Trust Index",
-      value: profile.kaamScore.totalScore,
-      subvalue: `${profile.kaamScore.tier} • Evidence-Backed Tier`,
+      label: "Listed Craft Skills",
+      value: String(skills.length),
+      subvalue: `${verifiedSkillCount} verified · ${selfDeclaredCount} self-declared`,
+      footer: `${portfolioCount} portfolio sample${portfolioCount === 1 ? "" : "s"} uploaded`,
       icon: Award,
-      trend: "+18 pts this quarter",
-      accent: "text-forest-900",
-      bg: "bg-forest/10",
+    },
+    {
+      label: "Bookings & Inquiries",
+      value: String(bookings.length),
+      subvalue: `${pendingBookings} pending · ${completedBookings} completed`,
+      footer: "Permanent ₹0.00 platform commission",
+      icon: Briefcase,
+    },
+    {
+      label: "KAAMSCORE™ Index",
+      value: `${profile.kaamScore.totalScore}`,
+      subvalue: profile.kaamScore.tier,
+      footer: credentialFooter,
+      icon: ShieldCheck,
     },
   ];
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-[10px] font-mono font-bold uppercase text-forest/70 flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-sand animate-pulse" />
-          WORKER IDENTITY METRICS (DEMO SIMULATION BASELINE)
+    <section aria-label="Worker account summary" className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-muted-foreground">
+          Live Account Overview
         </span>
-        <span className="text-[10px] text-charcoal-muted font-mono">
-          Updated: Today
+        <span className="text-[11px] font-mono text-muted-foreground">
+          Registry: {profile.registryId}
         </span>
       </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {cards.map((card, idx) => {
-        const Icon = card.icon;
-        return (
-          <div
-            key={idx}
-            className="p-5 rounded-md bg-card border border-forest/15 shadow-sovereign-xs flex flex-col justify-between space-y-3 hover:border-forest/30 transition-all"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-charcoal-muted uppercase tracking-wider">
-                {card.label}
-              </span>
-              <div className={`w-8 h-8 rounded-sm ${card.bg} flex items-center justify-center ${card.accent}`}>
-                <Icon className="w-4 h-4" />
+        {cards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className="p-5 rounded-md bg-card border border-border shadow-sovereign-xs flex flex-col justify-between space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                  {card.label}
+                </span>
+                <div className="w-8 h-8 rounded-sm bg-surface-subtle border border-border flex items-center justify-center text-brand-ink shrink-0">
+                  <Icon className="w-4 h-4" aria-hidden="true" />
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-1">
-              <div className="font-serif text-3xl font-black text-forest tracking-tight">
-                {card.value}
+              <div className="space-y-1">
+                <div className="font-serif text-3xl font-extrabold text-brand-ink tracking-tight tabular-nums">
+                  {card.value}
+                </div>
+                <div className="text-xs text-foreground font-medium">
+                  {card.subvalue}
+                </div>
               </div>
-              <div className="text-xs text-charcoal-muted font-medium">
-                {card.subvalue}
-              </div>
-            </div>
 
-            <div className="pt-2 border-t border-forest/10 flex items-center gap-1.5 text-[11px] font-mono text-emerald-700">
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>{card.trend}</span>
+              <div className="pt-2.5 border-t border-divider text-[11px] font-mono text-muted-foreground">
+                {card.footer}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
       </div>
-    </div>
+    </section>
   );
 }

@@ -2,16 +2,18 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { X, QrCode, ShieldCheck, Download, Copy, Check } from "lucide-react";
+import Link from "next/link";
+import { X, QrCode, ShieldCheck, Download, Copy, Check, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import QRCode from "qrcode";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
+import { generateQrDataUrl } from "@/lib/qr/generate";
 
 interface QRDialogProps {
   isOpen: boolean;
   onClose: () => void;
   registryId: string;
   fullName: string;
-  profileUrl: string;
+  verificationUrl: string;
 }
 
 export function QRDialog({
@@ -19,31 +21,27 @@ export function QRDialog({
   onClose,
   registryId,
   fullName,
-  profileUrl,
+  verificationUrl,
 }: QRDialogProps) {
   const [copied, setCopied] = React.useState(false);
   const [qrDataUrl, setQrDataUrl] = React.useState<string>("");
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
 
   React.useEffect(() => {
-    if (isOpen && profileUrl) {
-      QRCode.toDataURL(profileUrl, {
-        width: 260,
-        margin: 2,
-        color: {
-          dark: "#153E35",
-          light: "#F7F5F0",
-        },
-      })
-        .then((url) => setQrDataUrl(url))
-        .catch((err) => console.error("Error generating QR:", err));
+    if (isOpen && verificationUrl) {
+      generateQrDataUrl(verificationUrl)
+        .then((url) => {
+          if (url) setQrDataUrl(url);
+        })
+        .catch(() => {});
     }
-  }, [isOpen, profileUrl]);
+  }, [isOpen, verificationUrl]);
 
   if (!isOpen) return null;
 
   const handleCopy = () => {
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(profileUrl);
+      navigator.clipboard.writeText(verificationUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -59,25 +57,32 @@ export function QRDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-forest-950/75 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-card w-full max-w-sm rounded-md border border-forest/20 shadow-sovereign-md p-5 sm:p-6 space-y-4 sm:space-y-5 animate-in zoom-in-95 duration-200 text-center my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-forest/10">
-          <div className="flex items-center gap-2 text-forest">
-            <QrCode className="w-4 h-4" />
-            <span className="font-serif text-base font-bold">
-              Verifiable Sovereign QR
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="qr-dialog-title"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+    >
+      <div className="bg-card w-full max-w-sm rounded-md border border-border-strong shadow-sovereign-lg p-5 sm:p-6 space-y-4 text-center my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <div className="flex items-center justify-between pb-3 border-b border-divider">
+          <div className="flex items-center gap-2 text-brand-ink">
+            <QrCode className="w-4 h-4" aria-hidden="true" />
+            <span id="qr-dialog-title" className="font-serif text-base font-bold">
+              Credential Verification QR
             </span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-charcoal-muted hover:text-forest p-1 rounded-lg"
+            aria-label="Close QR dialog"
+            className="text-muted-foreground hover:text-brand-ink p-2 rounded-sm min-w-[44px] min-h-[44px] flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Genuine Camera-Scannable QR Presentation */}
-        <div className="p-4 rounded-md bg-[#F7F5F0] border-2 border-forest/20 max-w-[220px] mx-auto shadow-inner">
+        <div className="p-4 rounded-md bg-[#F7F5F0] border border-border-strong max-w-[220px] mx-auto">
           {qrDataUrl ? (
             <Image
               src={qrDataUrl}
@@ -85,24 +90,24 @@ export function QRDialog({
               width={200}
               height={200}
               unoptimized
-              className="w-full h-full rounded"
+              className="w-full h-full rounded-xs"
             />
           ) : (
-            <div className="w-48 h-48 flex items-center justify-center text-xs text-charcoal-muted animate-pulse">
-              Generating Scannable QR...
+            <div className="w-48 h-48 flex items-center justify-center text-xs text-forest">
+              Generating QR...
             </div>
           )}
         </div>
 
         <div className="space-y-1">
-          <p className="font-serif font-bold text-sm text-forest">{fullName}</p>
-          <p className="font-mono text-xs text-charcoal-muted">{registryId}</p>
-          <p className="text-[11px] text-emerald-700 font-mono flex items-center justify-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" />
+          <p className="font-serif font-bold text-sm text-brand-ink">{fullName}</p>
+          <p className="font-mono text-xs text-muted-foreground">{registryId}</p>
+          <p className="text-[11px] text-status-success font-mono flex items-center justify-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
             Scannable by Any Smartphone Camera
           </p>
-          <p className="text-[10px] text-charcoal-muted leading-tight pt-1">
-            Cryptographic integrity verified via HMAC-SHA256 non-repudiation. Independent truth of underlying claims requires verified customer bookings or institutional attestations.
+          <p className="text-[11px] text-muted-foreground leading-relaxed pt-1">
+            Opens the live KAAMSETU cryptographic verification status page for this Registry ID.
           </p>
         </div>
 
@@ -111,16 +116,16 @@ export function QRDialog({
             variant="default"
             size="sm"
             onClick={handleCopy}
-            className="w-full bg-forest text-ivory text-xs"
+            className="w-full min-h-[44px] text-xs"
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 mr-1.5 text-emerald-400" />
-                Copied Direct Link
+                <Check className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                Copied Verification Link
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 mr-1.5" />
+                <Copy className="w-4 h-4 mr-1.5" aria-hidden="true" />
                 Copy Verification Link
               </>
             )}
@@ -130,10 +135,22 @@ export function QRDialog({
             variant="outline"
             size="sm"
             onClick={handleDownload}
-            className="w-full border-forest/20 text-forest text-xs"
+            className="w-full min-h-[44px] text-xs"
           >
-            <Download className="w-3.5 h-3.5 mr-1.5" />
-            Download QR Code Image
+            <Download className="w-4 h-4 mr-1.5" aria-hidden="true" />
+            Download QR Code PNG
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            asChild
+            className="w-full min-h-[44px] text-xs"
+          >
+            <Link href={`/verify/${encodeURIComponent(registryId)}`}>
+              Open Verification Page
+              <ExternalLink className="w-3.5 h-3.5 ml-1.5" aria-hidden="true" />
+            </Link>
           </Button>
         </div>
       </div>

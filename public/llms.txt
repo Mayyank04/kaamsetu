@@ -11,27 +11,27 @@ KAAMSETU is a sovereign digital skill recognition, portable identity, and workfo
 - **Controlled Pilot Rollout:** Authorized operational dispatch in Guwahati Urban (Assam) and Shillong Urban (Meghalaya) under `CLASS_B_CONTROLLED_ROLLOUT` governance. Nationwide digital skill profile creation and discovery across all 36 States and Union Territories.
 
 ## Key Public Directory & Marketplace
-- **Home:** https://kaamsetu-neon.vercel.app/
-- **Find Professionals:** https://kaamsetu-neon.vercel.app/find-professionals
-- **Explore Trades & Categories:** https://kaamsetu-neon.vercel.app/explore
-- **Universal Multilingual Translator:** https://kaamsetu-neon.vercel.app/translate
-- **How KAAMSETU Works:** https://kaamsetu-neon.vercel.app/how-it-works
-- **About the Platform:** https://kaamsetu-neon.vercel.app/about
-- **Worker Registration & Onboarding:** https://kaamsetu-neon.vercel.app/onboarding
+- **Home:** https://www.kaamsetu.cv/
+- **Find Professionals:** https://www.kaamsetu.cv/find-professionals
+- **Explore Trades & Categories:** https://www.kaamsetu.cv/explore
+- **Universal Multilingual Translator:** https://www.kaamsetu.cv/translate
+- **How KAAMSETU Works:** https://www.kaamsetu.cv/how-it-works
+- **About the Platform:** https://www.kaamsetu.cv/about
+- **Worker Registration & Onboarding:** https://www.kaamsetu.cv/onboarding
 
 ## Recognized Trade Categories
-1. Electrical & Solar Installation (slug: electrical-solar)
-2. Plumbing & Sanitation (slug: plumbing-sanitation)
-3. Carpentry & Woodcraft (slug: carpentry-woodcraft)
-4. Masonry & Construction (slug: masonry-construction)
-5. Painting & Wall Finishing (slug: painting-finishing)
-6. Appliance & HVAC Repair (slug: appliance-repair)
-7. Automotive & EV Mechanics (slug: automotive-mechanics)
-8. Tailoring, Weaving & Textiles (slug: tailoring-textiles)
-9. Metal Fabrication & Welding (slug: welding-fabrication)
-10. Gardening, Landscaping & Arboriculture (slug: gardening-landscaping)
-11. Domestic & Commercial Deep Cleaning (slug: cleaning-housekeeping)
-12. Handcrafted Goods, Pottery & Bamboo (slug: handcrafted-goods)
+1. Electrical (slug: electrical)
+2. Plumbing (slug: plumbing)
+3. Carpentry & Furniture (slug: carpentry-furniture)
+4. Home Repair & Maintenance (slug: home-repair-maintenance)
+5. Cleaning & Housekeeping (slug: cleaning-housekeeping)
+6. AC & Appliance Repair (slug: ac-appliance-repair)
+7. Automotive (slug: automotive)
+8. Beauty & Personal Care (slug: beauty-personal-care)
+9. Tailoring & Fashion (slug: tailoring-fashion)
+10. Construction & Labour (slug: construction-labour)
+11. Transport & Delivery (slug: transport-delivery)
+12. Other Skilled Services (slug: other-skilled-services)
 
 ## Verification & Trust Architecture
 - **Verified Phone Identity:** Two-way cryptographic phone verification prevents duplicate registrations (one account per unique verified phone number).

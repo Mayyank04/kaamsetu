@@ -4,40 +4,40 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-sm text-sm font-semibold tracking-wide transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 select-none active:scale-[0.99]",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-sm text-sm font-semibold tracking-wide transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 select-none active:scale-[0.99]",
   {
     variants: {
       variant: {
-        // Primary Institutional Button: Forest Green with Warm Ivory text
+        // Primary Institutional Button: Deep Forest Green with Warm Ivory text
         default:
-          "bg-forest text-ivory shadow-sm hover:bg-forest-500 border border-forest-700/30",
-        // Secondary Endorsement Button: Warm Sand tint with Forest text
+          "bg-forest text-ivory shadow-sovereign-sm hover:bg-forest-500 border border-forest-700/40 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 dark:border-primary/40",
+        // Secondary Endorsement Button: Warm Sand tint
         secondary:
-          "bg-sand/30 text-forest-700 border border-forest/20 hover:bg-sand/45",
-        // Sovereign Gold Accent Button
+          "bg-sand/30 text-forest-700 border border-forest/20 hover:bg-sand/45 dark:bg-sand/15 dark:text-sand-200 dark:border-sand/30 dark:hover:bg-sand/25",
+        // Sovereign Sand Accent Button
         sand:
-          "bg-sand text-forest-900 font-bold border border-sand-600/40 hover:bg-sand-400 shadow-sm",
-        // Outline Button: 1px micro-border with subtle hover lift
+          "bg-sand text-forest-900 font-bold border border-sand-600/40 hover:bg-sand-400 shadow-sovereign-sm",
+        // Outline Button: 1px calibrated border
         outline:
-          "border border-forest/20 bg-card text-foreground hover:bg-forest/5 hover:text-forest hover:border-forest/40",
+          "border border-border-strong bg-card text-foreground hover:bg-surface-subtle hover:text-brand-ink hover:border-brand-ink/40",
         // Ghost Button
         ghost:
-          "text-foreground hover:bg-forest/5 hover:text-forest",
-        // Terracotta Accent Button: For urgent or distinct actions
+          "text-foreground hover:bg-surface-subtle hover:text-brand-ink",
+        // Terracotta Accent Button
         terracotta:
-          "bg-terracotta text-white hover:bg-terracotta-light border border-terracotta-dark/30 shadow-sm",
+          "bg-terracotta text-white hover:bg-terracotta-light border border-terracotta-dark/30 shadow-sovereign-sm",
         // Destructive
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sovereign-sm",
         // Link
         link:
-          "text-forest underline-offset-4 hover:underline p-0 h-auto font-medium",
+          "text-brand-ink underline-offset-4 hover:underline p-0 h-auto min-h-0 font-medium",
       },
       size: {
-        default: "h-11 px-5 py-2.5",
-        sm: "h-9 rounded-sm px-3.5 text-xs",
-        lg: "h-12 rounded-sm px-7 text-base",
-        icon: "h-10 w-10",
+        default: "min-h-[44px] px-5 py-2.5",
+        sm: "min-h-[40px] sm:min-h-[36px] rounded-sm px-3.5 text-xs",
+        lg: "min-h-[48px] rounded-sm px-7 text-base",
+        icon: "h-11 w-11",
       },
     },
     defaultVariants: {

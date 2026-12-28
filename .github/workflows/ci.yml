@@ -2,7 +2,7 @@ name: KAAMSETU CI & Pre-Vercel Build Check
 
 on:
   push:
-    branches: ["main", "phase-*"]
+    branches: ["main", "phase-*", "upgrade/*"]
   pull_request:
     branches: ["main"]
 
@@ -22,14 +22,36 @@ jobs:
       - name: Install dependencies cleanly
         run: npm ci
 
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
       - name: Lint
         run: npm run lint
+
+      - name: Verify architecture dependency boundaries & acyclic imports
+        run: npm run check:boundaries
+
+      - name: Verify SQL migrations ordering, PII guards & schema drift
+        run: npm run check:migrations:static
+
+      - name: Run core isolated automated tests
+        env:
+          NODE_ENV: test
+          KAAMSETU_DEPLOYMENT_ENV: local
+          PHONE_OTP_MODE: sandbox
+          AUTH_VERIFICATION_MODE: sandbox
+          SANDBOX_OTP_CODE: "123456"
+          ENABLE_IN_MEMORY_RATE_LIMIT_MOCK: "true"
+          RATE_LIMIT_HMAC_SECRET: "4f8c1d9e2a7b6c5d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d"
+          CREDENTIAL_SIGNING_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+          PAYMENT_GATEWAY_SECRET: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
+        run: npm run test:core
 
       - name: Verify production Next.js build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key-ci-build-only
-          CREDENTIAL_SIGNING_KEY: ci-placeholder-signing-key-32-chars-minimum
-          RATE_LIMIT_HMAC_SECRET: ci-placeholder-hmac-secret-32-chars-minimum
+          CREDENTIAL_SIGNING_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+          RATE_LIMIT_HMAC_SECRET: "4f8c1d9e2a7b6c5d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d"
           AUTH_VERIFICATION_MODE: sandbox
         run: npm run build

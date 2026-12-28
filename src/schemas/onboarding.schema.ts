@@ -71,7 +71,11 @@ export const onboardingExtractedProfileSchema = z.object({
   servicesOffered: z.array(
     z.object({
       title: z.string(),
-      indicativeRate: z.string().optional(),
+      indicativeRate: z
+        .string()
+        .nullable()
+        .optional()
+        .transform((v) => v ?? undefined),
     })
   ).default([]),
   headline: z.string().min(5),
@@ -83,6 +87,8 @@ export const onboardingExtractedProfileSchema = z.object({
   missingFields: z.array(z.string()).default([]),
   confidenceScore: z.number().min(0).max(1).default(0.95),
   extractionMethod: z.enum(["gemini_ai", "deterministic_parser"]).default("deterministic_parser"),
+  requiresUserConfirmation: z.literal(true).default(true),
+  promptInjectionFiltered: z.boolean().optional().default(false),
 });
 
 export type OnboardingExtractedProfile = z.infer<typeof onboardingExtractedProfileSchema>;

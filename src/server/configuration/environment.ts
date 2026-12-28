@@ -4,32 +4,46 @@
  * Enforces fail-closed security barriers in production.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import { z } from "zod";
 import { ConfigurationError } from "@/lib/errors/app-error";
 import { assertCryptographicKeyQuality } from "@/lib/crypto/key-validator";
+import { emptyToUndefined } from "@/lib/env";
+import { SITE_CONFIG } from "@/lib/config/site";
+
+assertServerOnly("src/server/configuration/environment");
 
 const serverEnvSchema = z.object({
   // Node Environment
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 
   // Public Configuration (Safe to expose to client)
-  NEXT_PUBLIC_SUPABASE_URL: z.string().url().default("https://placeholder-kaamsetu.supabase.co"),
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).default("placeholder-anon-key"),
-  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+  NEXT_PUBLIC_SUPABASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default("https://placeholder-kaamsetu.supabase.co")
+  ),
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.preprocess(
+    emptyToUndefined,
+    z.string().min(1).default("placeholder-anon-key")
+  ),
+  NEXT_PUBLIC_APP_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().default("http://localhost:3000")
+  ),
   NEXT_PUBLIC_ENABLE_DEMO_AUTH: z.string().optional(),
 
   // Server-Only Secrets (Never expose to browser)
-  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
-  DATABASE_URL: z.string().optional(),
-  RATE_LIMIT_HMAC_SECRET: z.string().optional(),
-  CREDENTIAL_SIGNING_KEY: z.string().optional(),
-  ED25519_ISSUER_PRIVATE_KEY_PEM: z.string().optional(),
-  ED25519_ISSUER_PUBLIC_KEY_PEM: z.string().optional(),
-  GEMINI_API_KEY: z.string().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+  DATABASE_URL: z.preprocess(emptyToUndefined, z.string().optional()),
+  RATE_LIMIT_HMAC_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+  CREDENTIAL_SIGNING_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+  ED25519_ISSUER_PRIVATE_KEY_PEM: z.preprocess(emptyToUndefined, z.string().optional()),
+  ED25519_ISSUER_PUBLIC_KEY_PEM: z.preprocess(emptyToUndefined, z.string().optional()),
+  GEMINI_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
 
   // Operational Invariants
-  PLATFORM_COMMISSION_AMOUNT: z.string().default("0.00"),
-  OPERATING_CLASSIFICATION: z.string().default("CLASS_B_CONTROLLED_ROLLOUT"),
+  PLATFORM_COMMISSION_AMOUNT: z.string().default(SITE_CONFIG.platformCommissionFormatted),
+  OPERATING_CLASSIFICATION: z.string().default(SITE_CONFIG.operatingClassification),
   PERMITTED_OPERATING_REGIONS: z.string().default(
     "Guwahati Urban (Kamrup Metro, Assam),Shillong Urban (East Khasi Hills, Meghalaya)"
   ),

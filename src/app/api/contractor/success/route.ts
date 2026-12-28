@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false });
 
     if (eventErr) {
-      return NextResponse.json({ error: eventErr.message }, { status: 500 });
+      throw new Error("Failed to load contractor success events.");
     }
 
     const { data: org, error: orgErr } = await supabase
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
       .single();
 
     if (orgErr && orgErr.code !== "PGRST116") {
-      return NextResponse.json({ error: orgErr.message }, { status: 500 });
+      throw new Error("Failed to load contractor organization details.");
     }
 
     const health = computeContractorHealthScore({
@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      throw new Error("Failed to save contractor success event.");
     }
 
     return NextResponse.json({ successEvent: data }, { status: 201 });

@@ -1,21 +1,31 @@
-import { NextRequest } from "next/server";
 import { requireContractor } from "@/lib/auth/server";
-import { getContractorOrganization } from "@/lib/supabase/db/contractors";
+import { resolveContractorAccess } from "@/lib/supabase/db/contractors";
+import { hasContractorPermission } from "@/server/domain/contractor-rules";
 import { cancelContractorSubscription } from "@/lib/billing/payment-service";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import {
+  handleApiError,
+  createSuccessResponse,
+  AuthorizationError,
+  NotFoundError,
+} from "@/lib/error/handler";
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
     const user = await requireContractor();
-    const org = await getContractorOrganization(user.id);
-    if (!org) {
-      return handleApiError(new Error("Contractor organization not found."));
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
+      throw new NotFoundError("Contractor organization");
     }
 
-    const updated = await cancelContractorSubscription(org.id);
+    if (!hasContractorPermission(access.memberRole, "billing:manage")) {
+      throw new AuthorizationError("Only the organization owner can cancel the subscription.");
+    }
+
+    const updated = await cancelContractorSubscription(access.organization.id, user.id);
 
     return createSuccessResponse(updated, {
-      message: "Subscription cancelled. Worker identity cards and credentials remain permanently free and active.",
+      message:
+        "Subscription cancelled and reverted to Starter limits. Worker identity cards and credentials remain permanently free and active.",
     });
   } catch (error) {
     return handleApiError(error);

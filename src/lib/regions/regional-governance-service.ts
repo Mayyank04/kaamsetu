@@ -141,7 +141,7 @@ export async function completeSecondaryApproval(
   }
 
   if (input.decision === "rejected") {
-    await supabase
+    const { error: rejErr } = await supabase
       .from("regional_dual_approvals")
       .update({
         secondary_approver_id: input.secondaryApproverId,
@@ -150,6 +150,10 @@ export async function completeSecondaryApproval(
         decision_reason: `${existing.decision_reason} | Rejected by secondary: ${input.rejectionReason || "No rationale specified"}`,
       })
       .eq("id", input.approvalId);
+
+    if (rejErr) {
+      throw new Error(`Failed to persist secondary rejection: ${rejErr.message}`);
+    }
 
     return {
       success: true,
@@ -162,7 +166,7 @@ export async function completeSecondaryApproval(
 
   // If approved: update approval record AND promote operational region status atomically
   const now = new Date().toISOString();
-  await supabase
+  const { error: approveUpdateErr } = await supabase
     .from("regional_dual_approvals")
     .update({
       secondary_approver_id: input.secondaryApproverId,
@@ -170,6 +174,10 @@ export async function completeSecondaryApproval(
       approval_status: "approved",
     })
     .eq("id", input.approvalId);
+
+  if (approveUpdateErr) {
+    throw new Error(`Failed to persist secondary approval: ${approveUpdateErr.message}`);
+  }
 
   // Update operational_regions
   const { error: regUpdateErr } = await supabase
@@ -186,7 +194,7 @@ export async function completeSecondaryApproval(
   }
 
   // Audit log to regional_launch_transitions
-  await supabase.from("regional_launch_transitions").insert({
+  const { error: auditErr } = await supabase.from("regional_launch_transitions").insert({
     region_id: existing.region_id,
     from_status: "approved_pending_dual",
     to_status: existing.target_status,
@@ -195,6 +203,10 @@ export async function completeSecondaryApproval(
     readiness_score: existing.readiness_score,
     evidence_checklist: existing.evidence_references,
   });
+
+  if (auditErr) {
+    throw new Error(`Failed to record regional transition audit log: ${auditErr.message}`);
+  }
 
   return {
     success: true,

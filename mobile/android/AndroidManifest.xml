@@ -2,11 +2,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="in.kaamsetu.platform">
 
+    <!-- Network & offline resilience -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Optional voice onboarding & multilingual translator (no camera permission needed; uploads use OS file picker) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Coarse location only for regional dispatch & nearby discovery -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Mark optional hardware features non-required so entry-level Android devices are not excluded -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.network" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -30,7 +40,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="kaamsetu-neon.vercel.app" />
+                <data android:scheme="https" android:host="www.kaamsetu.cv" />
+                <data android:scheme="https" android:host="kaamsetu.cv" />
             </intent-filter>
 
             <intent-filter>

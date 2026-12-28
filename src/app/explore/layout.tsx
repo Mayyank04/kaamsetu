@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { buildPublicMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
-  title: "Explore Trades & Verified Artisans | KAAMSETU",
+export const metadata: Metadata = buildPublicMetadata({
+  title: "Explore Trades & Artisans | KAAMSETU",
   description:
-    "Explore recognized craft and repair trades across India. Filter by skill category, state, district, and verified credentials.",
+    "Explore recognized craft and repair trades across India. Filter by skill category, state, district, spoken language, and verification status.",
+  path: "/explore",
   keywords: [
     "Explore Trades India",
     "Vocational Skills Directory",
@@ -13,17 +15,7 @@ export const metadata: Metadata = {
     "Plumbers",
     "KAAMSETU Explore",
   ],
-  alternates: {
-    canonical: "/explore",
-  },
-  openGraph: {
-    title: "Explore Trades & Verified Artisans | KAAMSETU",
-    description:
-      "Explore recognized craft and repair trades across India with direct artisan contact and zero platform commission.",
-    url: "https://kaamsetu-neon.vercel.app/explore",
-    siteName: "KAAMSETU",
-  },
-};
+});
 
 export default function ExploreLayout({
   children,

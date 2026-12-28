@@ -55,6 +55,7 @@ export interface ChannelPlaybackStatus {
   text: string;
   language: string;
   bcp47: string;
+  audioSource?: "browser" | "server_wav";
   scriptName?: string;
   isLanguageAmbiguous?: boolean;
   disambiguationCandidates?: { code: string; name: string; nativeName: string; confidence: number }[];
@@ -66,6 +67,8 @@ export interface TTSRequest {
   speed?: PlaybackSpeed;
   channel?: AudioChannel;
   preferredVoiceId?: string;
+  provider?: "auto" | "google_cloud" | "azure" | "bhashini" | "gemini";
+  signal?: AbortSignal;
 }
 
 export interface TTSProviderStatus {

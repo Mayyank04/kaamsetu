@@ -76,13 +76,17 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to load worker grievances." }, { status: 500 });
     }
 
     return NextResponse.json({ success: true, grievances: data || [] });
   } catch (err: any) {
     const status = err.statusCode || (err.name === "AuthError" ? 401 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to load worker grievances.";
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -122,7 +126,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Validation error", details: err.errors }, { status: 422 });
     }
     const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to submit worker grievance.";
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -148,6 +156,10 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Validation error", details: err.errors }, { status: 422 });
     }
     const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to resolve worker grievance.";
+    return NextResponse.json({ error: message }, { status });
   }
 }

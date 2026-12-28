@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await query.order("created_at", { ascending: false });
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       evaluations: data || [],
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
   }
 }
 
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -125,6 +125,6 @@ export async function POST(req: NextRequest) {
       record: data,
     });
   } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "An internal server error occurred. Please try again later." }, { status: 500 });
   }
 }

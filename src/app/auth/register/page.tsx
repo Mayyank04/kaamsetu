@@ -20,20 +20,36 @@ import {
   Check,
   Copy,
   Lock,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/use-auth";
 import { sanitizeRedirectUrl } from "@/lib/security/redirect";
-import { normalizePhoneNumber } from "@/lib/utilities/phone";
+import { AUTH_COUNTRY_CODES, usePhoneVerification } from "@/lib/auth/use-phone-verification";
+import {
+  PublicRegistrationRole,
+  loadRegistrationDraft,
+  saveRegistrationDraft,
+  clearRegistrationDraft,
+  validateRegistrationFullName,
+  validateOptionalEmailAddress,
+  validateRegistrationPassword,
+  validateRegistrationConfirmPassword,
+} from "@/lib/auth/registration-draft";
 
-const COUNTRY_CODES = [
-  { code: "+91", label: "India (+91)" },
-  { code: "+977", label: "Nepal (+977)" },
-  { code: "+880", label: "Bangladesh (+880)" },
-  { code: "+971", label: "UAE (+971)" },
-  { code: "+65", label: "Singapore (+65)" },
-  { code: "+44", label: "UK (+44)" },
-  { code: "+1", label: "US/Canada (+1)" },
+const COUNTRY_CODES = AUTH_COUNTRY_CODES;
+
+const ROLE_OPTIONS: Array<{
+  id: PublicRegistrationRole;
+  label: string;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "worker", label: "Artisan / Worker", hint: "Skill card & jobs", icon: HardHat },
+  { id: "vendor", label: "Local Vendor", hint: "Shop or stall", icon: Store },
+  { id: "contractor", label: "Contractor", hint: "Crews & sites", icon: Building2 },
+  { id: "customer", label: "Customer", hint: "Hire trades", icon: Users },
+  { id: "institution", label: "Institution", hint: "ITI & cohorts", icon: GraduationCap },
 ];
 
 export default function RegisterPage() {
@@ -41,224 +57,169 @@ export default function RegisterPage() {
   const { refreshSession } = useAuth();
 
   // Primary Form State
-  const [role, setRole] = React.useState<"worker" | "contractor" | "customer" | "institution" | "vendor">("worker");
+  const [role, setRoleState] = React.useState<PublicRegistrationRole>("worker");
   const [fullName, setFullName] = React.useState("");
-  const [countryCode, setCountryCode] = React.useState("+91");
-  const [phone, setPhone] = React.useState("");
-  const [normalizedPhone, setNormalizedPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [showPassword, setShowPassword] = React.useState(false);
   const [termsAccepted, setTermsAccepted] = React.useState(false);
+  const [draftRestored, setDraftRestored] = React.useState(false);
+  const [draftHydrated, setDraftHydrated] = React.useState(false);
 
-  // Phone Verification Workflow State
-  // "idle" -> "sending_otp" -> "otp_sent" -> "verifying_otp" -> "verified"
-  const [phoneState, setPhoneState] = React.useState<"idle" | "sending_otp" | "otp_sent" | "verifying_otp" | "verified">("idle");
-  const [verificationProof, setVerificationProof] = React.useState<string | null>(null);
-  const [verificationStatus, setVerificationStatus] = React.useState<string | null>(null);
-  const [isSandbox, setIsSandbox] = React.useState(false);
-  const [sandboxCode, setSandboxCode] = React.useState<string | null>(null);
-  const [otp, setOtp] = React.useState("");
-  const [resendCooldown, setResendCooldown] = React.useState(0);
-  const [copiedOtp, setCopiedOtp] = React.useState(false);
+  // Shared Canonical Phone Verification Hook (binds proof to phone, intent & role)
+  const phoneVerify = usePhoneVerification({
+    intent: "registration",
+    role,
+    getFullName: () => fullName || "Prospective User",
+  });
+  const {
+    countryCode,
+    setCountryCode,
+    phone,
+    setPhone,
+    normalizedPhone,
+    phoneState,
+    verificationProof,
+    verificationStatus,
+    isSandbox,
+    sandboxCode,
+    otp,
+    setOtp,
+    resendCooldown,
+    copiedOtp,
+    phoneError,
+    otpError,
+    maskDisplayPhone,
+    copySandboxOtp: handleCopyOtp,
+    resetVerification: handleChangePhone,
+  } = phoneVerify;
 
-  const maskDisplayPhone = (raw: string) => {
-    const digits = raw.replace(/\D/g, "");
-    if (digits.length >= 10) {
-      const last10 = digits.slice(-10);
-      return `${countryCode} ${last10.slice(0, 2)}****${last10.slice(6)}`;
+  // Restore interrupted non-sensitive registration draft or URL ?role= parameter on mount
+  React.useEffect(() => {
+    const validRoles = ROLE_OPTIONS.map((r) => r.id);
+    const params = new URLSearchParams(window.location.search);
+    const queryRole = params.get("role") as PublicRegistrationRole | null;
+
+    const draft = loadRegistrationDraft();
+    if (draft) {
+      setRoleState(queryRole && validRoles.includes(queryRole) ? queryRole : draft.role);
+      if (draft.fullName) setFullName(draft.fullName);
+      if (draft.countryCode) setCountryCode(draft.countryCode);
+      if (draft.phone) setPhone(draft.phone);
+      if (draft.email) setEmail(draft.email);
+      setDraftRestored(true);
+    } else if (queryRole && validRoles.includes(queryRole)) {
+      setRoleState(queryRole);
     }
-    return raw;
+    setDraftHydrated(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Continuously save non-sensitive registration progress (never passwords/OTPs/proofs)
+  React.useEffect(() => {
+    if (!draftHydrated) return;
+    saveRegistrationDraft({
+      role,
+      fullName,
+      countryCode,
+      phone,
+      email,
+    });
+  }, [draftHydrated, role, fullName, countryCode, phone, email]);
+
+  const setRole = (nextRole: PublicRegistrationRole) => {
+    setRoleState(nextRole);
+    // Verification proofs are bound to the selected role; reset verification if role changes post-verify
+    if (phoneState === "verified" || phoneState === "otp_sent") {
+      phoneVerify.resetVerification();
+    }
   };
 
   // Loading & Error States
   const [isRegistering, setIsRegistering] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [phoneError, setPhoneError] = React.useState<string | null>(null);
-  const [otpError, setOtpError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
-  // Countdown timer for resend cooldown
-  React.useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendCooldown]);
-
-  // Copy testing OTP to clipboard and pre-fill input (sandbox/demo mode only)
-  const handleCopyOtp = () => {
-    if (!isSandbox || !sandboxCode) return;
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(sandboxCode).catch(() => {});
-    }
-    setOtp(sandboxCode);
-    setCopiedOtp(true);
-    setTimeout(() => setCopiedOtp(false), 2500);
+  const updateFieldError = (field: string, msg: string | null) => {
+    setFieldErrors((prev) => {
+      if (!msg) {
+        if (!prev[field]) return prev;
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      }
+      return { ...prev, [field]: msg };
+    });
   };
 
-  // Step 2: User clicks "Send verification code" / "Verify phone number"
-  const handleSendOtp = async () => {
-    if (phoneState === "sending_otp" || phoneState === "verifying_otp") return;
+  const handleClearDraft = () => {
+    clearRegistrationDraft();
+    setRoleState("worker");
+    setFullName("");
+    setCountryCode("+91");
+    setPhone("");
+    setEmail("");
+    setPassword("");
+    setConfirmPassword("");
+    setTermsAccepted(false);
+    setFieldErrors({});
     setErrorMessage(null);
-    setPhoneError(null);
-    setOtpError(null);
-
-    const rawPhoneInput = phone.trim().startsWith("+") ? phone.trim() : `${countryCode}${phone.trim()}`;
-    const phoneCheck = normalizePhoneNumber(rawPhoneInput, countryCode);
-
-    if (!phone.trim() || !phoneCheck.valid) {
-      setPhoneError(phoneCheck.error || "Please enter a valid mobile number.");
-      return;
-    }
-
-    setPhoneState("sending_otp");
-    try {
-      const res = await fetch("/api/auth/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: phoneCheck.e164,
-          role,
-          fullName: fullName.trim() || "Prospective User",
-          intent: "registration",
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-
-      // If an active challenge exists, seamlessly transition to OTP entry so user can enter the code
-      if (data.hasActiveChallenge || data.code === "ACTIVE_CHALLENGE_EXISTS") {
-        setNormalizedPhone(phoneCheck.e164);
-        const serverSandbox = data.isSandbox === true;
-        setIsSandbox(serverSandbox);
-        setSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setResendCooldown(data.retryAfterSeconds);
-        }
-        setPhoneState("otp_sent");
-        setOtp("");
-        return;
-      }
-
-      if (!res.ok || !data.success) {
-        if (data.retryAfterSeconds && data.retryAfterSeconds > 0) {
-          setResendCooldown(data.retryAfterSeconds);
-        }
-        throw new Error(data.message || "Failed to send verification code. Please check your number.");
-      }
-
-      setNormalizedPhone(phoneCheck.e164);
-      const serverSandbox = data.isSandbox === true;
-      setIsSandbox(serverSandbox);
-      setSandboxCode(serverSandbox && data.sandboxCode ? data.sandboxCode : null);
-      setResendCooldown(data.retryAfterSeconds || 45);
-      setPhoneState("otp_sent");
-      setOtp("");
-    } catch (err: unknown) {
-      setPhoneState("idle");
-      setPhoneError(err instanceof Error ? err.message : "Failed to initiate phone verification.");
-    }
+    setDraftRestored(false);
+    handleChangePhone();
   };
 
-  // Step 3: User submits OTP code
+  const handleSendOtp = async () => {
+    setErrorMessage(null);
+    updateFieldError("phone", null);
+    await phoneVerify.sendOtp();
+  };
+
   const handleVerifyOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (phoneState === "verifying_otp") return;
     setErrorMessage(null);
-    setOtpError(null);
-
-    const cleanOtp = otp.replace(/\D/g, "");
-    if (cleanOtp.length !== 6) {
-      setOtpError("Please enter the 6-digit verification code.");
-      return;
-    }
-
-    setPhoneState("verifying_otp");
-    try {
-      const res = await fetch("/api/auth/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: normalizedPhone,
-          otp: cleanOtp,
-          role,
-          fullName: fullName.trim(),
-          intent: "registration",
-          deferAccountCreation: true,
-          termsAccepted: true,
-          privacyAccepted: true,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success || !data.verificationProof) {
-        throw new Error(data.message || "Invalid verification code. Please check and try again.");
-      }
-
-      setVerificationProof(data.verificationProof);
-      const serverIsSandbox = data.isSandbox === true || data.verificationMethod === "sandbox";
-      setIsSandbox(serverIsSandbox);
-      setVerificationStatus(data.phoneVerificationStatus || (serverIsSandbox ? "sandbox_verified" : "sms_verified"));
-      setPhoneState("verified");
-    } catch (err: unknown) {
-      setPhoneState("otp_sent");
-      setOtpError(err instanceof Error ? err.message : "Verification failed. Please check the code.");
-    }
-  };
-
-  // Change phone number action: unlocks phone input and clears OTP challenge
-  const handleChangePhone = () => {
-    setPhoneState("idle");
-    setVerificationProof(null);
-    setVerificationStatus(null);
-    setOtp("");
-    setOtpError(null);
-    setPhoneError(null);
+    await phoneVerify.verifyOtp();
   };
 
   // Final Registration Submission
   const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRegistering) return;
     setErrorMessage(null);
-    setFieldErrors({});
 
     const errors: Record<string, string> = {};
-
-    if (!fullName.trim() || fullName.trim().length < 2) {
-      errors.fullName = "Full name must be at least 2 characters.";
-    }
+    const nameErr = validateRegistrationFullName(fullName);
+    if (nameErr) errors.fullName = nameErr;
 
     if (phoneState !== "verified" || !verificationProof) {
       errors.phone = "Please verify your mobile number before creating your account.";
     }
 
-    const cleanOptionalEmail = email.trim().toLowerCase();
-    if (cleanOptionalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanOptionalEmail)) {
-      errors.email = "Please enter a valid email address, or leave this blank.";
-    }
+    const emailErr = validateOptionalEmailAddress(email);
+    if (emailErr) errors.email = emailErr;
 
-    if (!password || password.length < 8) {
-      errors.password = "Password must be at least 8 characters long.";
-    }
-    if (password !== confirmPassword) {
-      errors.confirmPassword = "Passwords do not match.";
-    }
+    const passErr = validateRegistrationPassword(password);
+    if (passErr) errors.password = passErr;
+
+    const confirmErr = validateRegistrationConfirmPassword(password, confirmPassword);
+    if (confirmErr) errors.confirmPassword = confirmErr;
+
     if (!termsAccepted) {
       errors.termsAccepted = "Please accept the Terms of Service and Privacy Policy to continue.";
     }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      setErrorMessage(errors.phone || errors.termsAccepted || "Please correct the highlighted errors in the form.");
+      setErrorMessage(
+        errors.phone || errors.termsAccepted || "Please correct the highlighted errors in the form."
+      );
       return;
     }
 
+    setFieldErrors({});
     setIsRegistering(true);
+    const cleanOptionalEmail = email.trim().toLowerCase();
+
     try {
       const regRes = await fetch("/api/auth/register", {
         method: "POST",
@@ -281,19 +242,13 @@ export default function RegisterPage() {
         throw new Error(regJson.message || "Failed to create account. Please try again.");
       }
 
+      clearRegistrationDraft();
       await refreshSession();
 
-      const fallbackUrl =
-        role === "worker"
-          ? "/onboarding"
-          : role === "vendor"
-          ? "/vendor/dashboard"
-          : role === "contractor"
-          ? "/contractor/dashboard"
-          : role === "customer"
-          ? "/customer/bookings"
-          : "/institution/dashboard";
-      const targetUrl = sanitizeRedirectUrl(regJson.redirectUrl, fallbackUrl);
+      // Route newly registered accounts into their mandatory role-specific onboarding flow
+      const targetUrl = regJson.onboardingRequired
+        ? "/onboarding"
+        : sanitizeRedirectUrl(regJson.redirectUrl, "/onboarding");
       router.push(targetUrl);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "Registration failed. Please try again.");
@@ -304,135 +259,141 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen bg-background py-10 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
-      <div className="max-w-md w-full space-y-6">
+      <div className="max-w-lg w-full space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xs bg-forest/5 border border-forest/15 text-forest text-xs font-mono">
-            <ShieldCheck className="w-3.5 h-3.5 text-forest" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-xs bg-surface-subtle border border-border text-brand-ink text-xs font-mono">
+            <ShieldCheck className="w-3.5 h-3.5" />
             <span>Digital Workforce Identity</span>
           </div>
-          <h1 className="font-serif text-3xl font-bold tracking-tight text-forest">
+          <h1 className="font-serif text-3xl font-bold tracking-tight text-brand-ink">
             Create Your Account
           </h1>
-          <p className="text-xs text-charcoal-muted max-w-sm mx-auto leading-relaxed">
-            Every skill deserves to be seen, even without a degree. Join the national digital craft registry.
+          <p className="text-sm text-muted-foreground max-w-sm mx-auto leading-relaxed">
+            Every skill deserves to be seen, even without a degree. Verify your phone number once, then complete your role profile.
           </p>
         </div>
 
+        {/* Interrupted Registration Draft Notice */}
+        {draftRestored && (
+          <div className="p-3 rounded-sm bg-surface-elevated border border-border text-xs text-brand-ink flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span>Restored your details from earlier. Passwords and codes are never stored.</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearDraft}
+              className="text-xs font-semibold text-destructive underline shrink-0 min-h-[36px] px-2"
+            >
+              Clear
+            </button>
+          </div>
+        )}
+
         {/* Global Error Banner */}
         {errorMessage && (
-          <div className="p-3.5 rounded-sm bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 animate-in fade-in">
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="p-3.5 rounded-sm bg-destructive/10 border border-destructive/30 text-xs text-destructive flex items-start gap-2.5 animate-in fade-in"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="flex-1 text-[13px] leading-relaxed">{errorMessage}</div>
           </div>
         )}
 
         {/* Registration Card */}
-        <div className="bg-card rounded-md border border-forest/15 p-4 sm:p-7 shadow-sovereign-sm space-y-5">
+        <div className="bg-card rounded-md border border-border p-4 sm:p-7 shadow-sovereign-sm space-y-5">
           {/* Role Selector Tabs */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-forest block">
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-brand-ink block">
               I am registering as:
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setRole("worker")}
-                className={`p-2.5 rounded-xs border text-left flex items-center gap-2 transition-colors ${
-                  role === "worker"
-                    ? "bg-forest text-ivory border-forest font-semibold"
-                    : "bg-surface border-forest/15 text-charcoal hover:border-forest/40"
-                }`}
-              >
-                <HardHat className="w-4 h-4 shrink-0" />
-                <span className="text-xs">Artisan / Worker</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRole("vendor")}
-                className={`p-2.5 rounded-xs border text-left flex items-center gap-2 transition-colors ${
-                  role === "vendor"
-                    ? "bg-forest text-ivory border-forest font-semibold"
-                    : "bg-surface border-forest/15 text-charcoal hover:border-forest/40"
-                }`}
-              >
-                <Store className="w-4 h-4 shrink-0" />
-                <span className="text-xs">Local Vendor</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRole("contractor")}
-                className={`p-2.5 rounded-xs border text-left flex items-center gap-2 transition-colors ${
-                  role === "contractor"
-                    ? "bg-forest text-ivory border-forest font-semibold"
-                    : "bg-surface border-forest/15 text-charcoal hover:border-forest/40"
-                }`}
-              >
-                <Building2 className="w-4 h-4 shrink-0" />
-                <span className="text-xs">Contractor</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRole("customer")}
-                className={`p-2.5 rounded-xs border text-left flex items-center gap-2 transition-colors ${
-                  role === "customer"
-                    ? "bg-forest text-ivory border-forest font-semibold"
-                    : "bg-surface border-forest/15 text-charcoal hover:border-forest/40"
-                }`}
-              >
-                <Users className="w-4 h-4 shrink-0" />
-                <span className="text-xs">Customer</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRole("institution")}
-                className={`p-2.5 rounded-xs border text-left flex items-center gap-2 transition-colors ${
-                  role === "institution"
-                    ? "bg-forest text-ivory border-forest font-semibold"
-                    : "bg-surface border-forest/15 text-charcoal hover:border-forest/40"
-                }`}
-              >
-                <GraduationCap className="w-4 h-4 shrink-0" />
-                <span className="text-xs">Institution</span>
-              </button>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Account role">
+              {ROLE_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const active = role === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setRole(opt.id)}
+                    className={`min-h-[48px] p-2.5 rounded-sm border text-left flex items-center gap-2 transition-colors ${
+                      active
+                        ? "bg-primary text-primary-foreground border-primary font-semibold"
+                        : "bg-surface-elevated border-border text-foreground hover:border-border-strong"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="min-w-0">
+                      <span className="text-xs block truncate">{opt.label}</span>
+                      <span
+                        className={`text-[11px] block truncate ${
+                          active ? "opacity-85" : "text-muted-foreground"
+                        }`}
+                      >
+                        {opt.hint}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <form onSubmit={handleFinalSubmit} className="space-y-4">
+          <form onSubmit={handleFinalSubmit} noValidate className="space-y-4">
             {/* Full Legal Name */}
             <div className="space-y-1">
-              <label htmlFor="reg-name" className="text-xs font-medium text-charcoal block">
-                Full Legal Name <span className="text-red-500">*</span>
+              <label htmlFor="reg-name" className="text-xs font-semibold text-foreground block">
+                Full Legal Name <span className="text-destructive">*</span>
               </label>
               <input
                 id="reg-name"
                 type="text"
                 required
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  if (fieldErrors.fullName) {
+                    updateFieldError("fullName", validateRegistrationFullName(e.target.value));
+                  }
+                }}
+                onBlur={() => updateFieldError("fullName", validateRegistrationFullName(fullName))}
                 placeholder="e.g. Ramesh Sharma"
-                className={`w-full h-11 px-3 text-sm bg-surface border rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors ${
-                  fieldErrors.fullName ? "border-red-400" : "border-forest/20"
+                aria-invalid={Boolean(fieldErrors.fullName)}
+                className={`w-full h-11 px-3 text-sm bg-background border rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors ${
+                  fieldErrors.fullName ? "border-destructive" : "border-border-strong"
                 }`}
               />
               {fieldErrors.fullName && (
-                <p className="text-[11px] text-red-600 font-medium">{fieldErrors.fullName}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">
+                  {fieldErrors.fullName}
+                </p>
               )}
             </div>
 
             {/* Mandatory Mobile Number with Country Code & Verification Workflow */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label htmlFor="reg-phone" className="text-xs font-semibold text-charcoal block">
-                  Mobile number <span className="text-red-500">*</span>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label htmlFor="reg-phone" className="text-xs font-semibold text-foreground block">
+                  Mobile number <span className="text-destructive">*</span>
                 </label>
                 {phoneState === "verified" && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-xs border border-emerald-200">
-                    <Check className="w-3 h-3 text-emerald-600" />
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-xs border ${
+                      verificationStatus === "sms_verified"
+                        ? "text-status-success bg-status-success-bg border-status-success/30"
+                        : "text-status-warning bg-status-warning-bg border-status-warning/30"
+                    }`}
+                  >
+                    {verificationStatus === "sms_verified" ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <FlaskConical className="w-3 h-3" />
+                    )}
                     <span>
                       {verificationStatus === "sms_verified"
                         ? "Phone verified"
@@ -452,7 +413,7 @@ export default function RegisterPage() {
                     setCountryCode(e.target.value);
                     if (phoneState !== "idle") handleChangePhone();
                   }}
-                  className="w-28 sm:w-36 h-11 px-2.5 text-xs font-mono bg-surface border border-forest/20 rounded-xs text-charcoal focus:outline-none focus:ring-2 focus:ring-forest shrink-0 disabled:opacity-75 disabled:bg-surface/50"
+                  className="w-28 sm:w-36 h-11 px-2.5 text-xs font-mono bg-background border border-border-strong rounded-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring shrink-0 disabled:opacity-75"
                 >
                   {COUNTRY_CODES.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -469,33 +430,29 @@ export default function RegisterPage() {
                     required
                     disabled={phoneState === "verified"}
                     value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (phoneError) setPhoneError(null);
-                      if (phoneState === "otp_sent") {
-                        setPhoneState("idle");
-                        setOtp("");
-                        setOtpError(null);
-                        setVerificationProof(null);
-                      }
-                    }}
+                    onChange={(e) => setPhone(e.target.value)}
                     placeholder={countryCode === "+91" ? "9876543210" : "Mobile number"}
                     maxLength={16}
-                    className={`w-full h-11 px-3 text-sm font-mono bg-surface border rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors disabled:opacity-75 disabled:bg-surface/50 ${
-                      phoneError || fieldErrors.phone ? "border-red-400" : "border-forest/20"
+                    aria-invalid={Boolean(phoneError || fieldErrors.phone)}
+                    className={`w-full h-11 px-3 text-sm font-mono bg-background border rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors disabled:opacity-75 ${
+                      phoneError || fieldErrors.phone ? "border-destructive" : "border-border-strong"
                     }`}
                   />
                   {phoneState === "verified" && (
-                    <Lock className="w-3.5 h-3.5 text-forest absolute right-3 top-3.5 pointer-events-none" />
+                    <Lock className="w-3.5 h-3.5 text-brand-ink absolute right-3 top-3.5 pointer-events-none" />
                   )}
                 </div>
               </div>
 
               {phoneError && (
-                <p className="text-[11px] text-red-600 font-medium">{phoneError}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">
+                  {phoneError}
+                </p>
               )}
               {fieldErrors.phone && !phoneError && (
-                <p className="text-[11px] text-red-600 font-medium">{fieldErrors.phone}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">
+                  {fieldErrors.phone}
+                </p>
               )}
 
               {/* Primary Action Button: Immediately below the phone field */}
@@ -503,9 +460,9 @@ export default function RegisterPage() {
                 <Button
                   type="button"
                   onClick={handleSendOtp}
-                  className="w-full h-11 text-xs font-semibold bg-forest hover:bg-forest-600 text-ivory rounded-xs transition-colors shadow-xs flex items-center justify-center gap-2"
+                  className="w-full h-11 text-xs font-semibold flex items-center justify-center gap-2"
                 >
-                  <ShieldCheck className="w-4 h-4 text-sand" />
+                  <ShieldCheck className="w-4 h-4" />
                   <span>Verify phone number</span>
                 </Button>
               )}
@@ -514,25 +471,35 @@ export default function RegisterPage() {
                 <Button
                   type="button"
                   disabled
-                  className="w-full h-11 text-xs font-semibold bg-forest/80 text-ivory rounded-xs flex items-center justify-center gap-2"
+                  className="w-full h-11 text-xs font-semibold flex items-center justify-center gap-2"
                 >
-                  <Loader2 className="w-4 h-4 animate-spin text-sand" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Sending verification code...</span>
                 </Button>
               )}
 
               {/* Verified Status Banner */}
               {phoneState === "verified" && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xs flex items-center justify-between text-xs text-emerald-900 animate-in fade-in">
+                <div
+                  className={`p-3 rounded-sm border flex items-center justify-between text-xs animate-in fade-in ${
+                    verificationStatus === "sms_verified"
+                      ? "bg-status-success-bg border-status-success/30 text-status-success"
+                      : "bg-status-warning-bg border-status-warning/30 text-status-warning"
+                  }`}
+                >
                   <div className="flex items-center gap-2">
-                    <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                    {verificationStatus === "sms_verified" ? (
+                      <Check className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <FlaskConical className="w-4 h-4 shrink-0" />
+                    )}
                     <div>
-                      <p className="font-semibold text-emerald-900">
+                      <p className="font-semibold">
                         {verificationStatus === "sms_verified"
                           ? "Phone verified"
                           : "Phone verified — Sandbox mode"}
                       </p>
-                      <p className="text-[11px] text-emerald-700 font-mono">
+                      <p className="text-xs opacity-90 font-mono">
                         Mobile: {maskDisplayPhone(normalizedPhone || phone)}
                       </p>
                     </div>
@@ -540,79 +507,93 @@ export default function RegisterPage() {
                   <button
                     type="button"
                     onClick={handleChangePhone}
-                    className="text-xs font-semibold text-forest underline hover:text-forest-700 min-h-[36px] px-2"
+                    className="text-xs font-semibold underline min-h-[44px] px-2"
                   >
                     Change
                   </button>
                 </div>
               )}
 
-              {/* IN-PLACE OTP VERIFICATION SECTION (Rendered when code sent) */}
+              {/* IN-PLACE OTP VERIFICATION SECTION */}
               {(phoneState === "otp_sent" || phoneState === "verifying_otp") && (
-                <div className="mt-3 p-4 bg-forest/5 border border-forest/20 rounded-xs space-y-3.5 animate-in fade-in">
-                  {/* Top Bar: Mode Indicator & Change Number */}
-                  <div className="flex items-center justify-between gap-2">
+                <div className="mt-3 p-4 bg-surface-elevated border border-border-strong rounded-sm space-y-3.5 animate-in fade-in">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     {isSandbox ? (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-semibold">
-                        <FlaskConical className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-status-warning-bg text-status-warning border border-status-warning/30 text-xs font-semibold">
+                        <FlaskConical className="w-3.5 h-3.5 shrink-0" />
                         <span>Sandbox testing mode</span>
                       </div>
                     ) : (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-emerald-50 text-emerald-900 border border-emerald-200 text-[11px] font-semibold">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-status-success-bg text-status-success border border-status-success/30 text-xs font-semibold">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                         <span>SMS verification</span>
                       </div>
                     )}
                     <button
                       type="button"
                       onClick={handleChangePhone}
-                      className="text-[11px] text-forest font-semibold hover:underline"
+                      className="text-xs text-brand-ink font-semibold hover:underline min-h-[36px]"
                     >
                       Change phone number
                     </button>
                   </div>
 
                   <div>
-                    <h3 className="text-xs font-bold text-forest">Enter your verification code</h3>
-                    <p className="text-xs text-charcoal-muted mt-0.5">
-                      {isSandbox
-                        ? <>Enter the 6-digit sandbox test code for <span className="font-mono font-semibold text-forest">{maskDisplayPhone(normalizedPhone)}</span>.</>
-                        : <>We sent a 6-digit SMS code to <span className="font-mono font-semibold text-forest">{maskDisplayPhone(normalizedPhone)}</span>.</>}
+                    <h3 className="text-xs font-bold text-brand-ink">Enter your verification code</h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {isSandbox ? (
+                        <>
+                          Enter the 6-digit sandbox test code for{" "}
+                          <span className="font-mono font-semibold text-foreground">
+                            {maskDisplayPhone(normalizedPhone)}
+                          </span>
+                          .
+                        </>
+                      ) : (
+                        <>
+                          We sent a 6-digit SMS code to{" "}
+                          <span className="font-mono font-semibold text-foreground">
+                            {maskDisplayPhone(normalizedPhone)}
+                          </span>
+                          .
+                        </>
+                      )}
                     </p>
                   </div>
 
-                  {/* Sandbox OTP Callout with Copy Button (strictly shown only when server returns sandboxCode) */}
+                  {/* Sandbox OTP Callout (shown only when server returns sandboxCode) */}
                   {isSandbox && sandboxCode && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xs flex flex-wrap items-center justify-between text-xs gap-2">
-                      <div className="flex items-center gap-2 whitespace-nowrap">
-                        <span className="font-semibold text-amber-950">Demo test code:</span>
-                        <span className="font-mono text-base tracking-wider font-bold bg-white px-2.5 py-0.5 border border-amber-300 rounded-xs text-forest">
+                    <div className="p-3 bg-status-warning-bg border border-status-warning/30 rounded-sm flex flex-wrap items-center justify-between text-xs gap-2">
+                      <div className="flex items-center gap-2 whitespace-nowrap text-status-warning">
+                        <span className="font-semibold">Demo test code:</span>
+                        <span className="font-mono text-base tracking-wider font-bold bg-card px-2.5 py-0.5 border border-status-warning/40 rounded-xs text-foreground">
                           {sandboxCode}
                         </span>
                       </div>
-                      <button
+                      <Button
                         type="button"
+                        size="sm"
                         onClick={handleCopyOtp}
-                        className="px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-forest text-ivory rounded-xs hover:bg-forest-600 transition-colors flex items-center gap-1.5 shrink-0"
+                        className="min-h-[40px] px-3 text-xs font-semibold flex items-center gap-1.5 shrink-0"
                       >
                         {copiedOtp ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-sand" />
+                            <Check className="w-3.5 h-3.5" />
                             <span>Filled!</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="w-3.5 h-3.5 text-sand" />
+                            <Copy className="w-3.5 h-3.5" />
                             <span>Use {sandboxCode}</span>
                           </>
                         )}
-                      </button>
+                      </Button>
                     </div>
                   )}
 
                   {/* 6-Digit OTP Entry */}
                   <div className="space-y-1.5">
-                    <label htmlFor="signup-otp" className="text-xs font-semibold text-forest block">
+                    <label htmlFor="signup-otp" className="text-xs font-semibold text-brand-ink block">
                       6-digit verification code
                     </label>
                     <div className="flex gap-2">
@@ -629,30 +610,26 @@ export default function RegisterPage() {
                           if (pasted) {
                             e.preventDefault();
                             setOtp(pasted);
-                            if (otpError) setOtpError(null);
                           }
                         }}
-                        onChange={(e) => {
-                          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
-                          if (otpError) setOtpError(null);
-                        }}
+                        onChange={(e) => setOtp(e.target.value)}
                         placeholder="000000"
-                        className="flex-1 h-11 px-3 text-center text-base tracking-[0.35em] font-mono bg-surface border border-forest/25 rounded-xs text-charcoal placeholder:text-charcoal-muted placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-forest transition-colors"
+                        className="flex-1 h-11 px-3 text-center text-base tracking-[0.35em] font-mono bg-background border border-border-strong rounded-sm text-foreground placeholder:text-muted-foreground placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
                       />
                       <Button
                         type="button"
                         disabled={otp.length !== 6 || phoneState === "verifying_otp"}
                         onClick={() => handleVerifyOtp()}
-                        className="h-11 px-4 text-xs font-semibold bg-forest hover:bg-forest-600 text-ivory rounded-xs shrink-0 transition-colors shadow-xs flex items-center gap-1.5"
+                        className="h-11 px-4 text-xs font-semibold shrink-0 flex items-center gap-1.5"
                       >
                         {phoneState === "verifying_otp" ? (
                           <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-sand" />
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             <span>Verifying...</span>
                           </>
                         ) : (
                           <>
-                            <Check className="w-3.5 h-3.5 text-sand" />
+                            <Check className="w-3.5 h-3.5" />
                             <span>Verify OTP</span>
                           </>
                         )}
@@ -661,17 +638,19 @@ export default function RegisterPage() {
                   </div>
 
                   {otpError && (
-                    <p className="text-[11px] text-red-600 font-medium">{otpError}</p>
+                    <p role="alert" className="text-xs text-destructive font-medium">
+                      {otpError}
+                    </p>
                   )}
 
                   {/* Resend Cooldown & Helper Row */}
-                  <div className="flex items-center justify-between text-xs pt-1.5 border-t border-forest/10">
-                    <span className="text-[11px] text-charcoal-muted">Didn&apos;t receive the code?</span>
+                  <div className="flex items-center justify-between text-xs pt-1.5 border-t border-divider">
+                    <span className="text-muted-foreground">Didn&apos;t receive the code?</span>
                     <button
                       type="button"
                       disabled={resendCooldown > 0 || phoneState === "verifying_otp"}
                       onClick={handleSendOtp}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-forest disabled:text-charcoal-muted hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-ink disabled:text-muted-foreground hover:underline min-h-[36px]"
                     >
                       <RefreshCw className="w-3 h-3" />
                       {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend OTP"}
@@ -680,38 +659,47 @@ export default function RegisterPage() {
                 </div>
               )}
 
-              <p className="text-[11px] text-charcoal-muted">
-                We verify your mobile number to keep one trusted account per person.
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                OTP confirms access to your mobile number (one account per phone). It does not replace government ID or trade certification.
               </p>
             </div>
 
             {/* Email Address (Optional) */}
             <div className="space-y-1">
-              <label htmlFor="reg-email" className="text-xs font-semibold text-charcoal block">
+              <label htmlFor="reg-email" className="text-xs font-semibold text-foreground block">
                 Email address (optional)
               </label>
               <input
                 id="reg-email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (fieldErrors.email) {
+                    updateFieldError("email", validateOptionalEmailAddress(e.target.value));
+                  }
+                }}
+                onBlur={() => updateFieldError("email", validateOptionalEmailAddress(email))}
                 placeholder="Enter your email address"
-                className={`w-full h-11 px-3 text-sm bg-surface border rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors ${
-                  fieldErrors.email ? "border-red-400" : "border-forest/20"
+                aria-invalid={Boolean(fieldErrors.email)}
+                className={`w-full h-11 px-3 text-sm bg-background border rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors ${
+                  fieldErrors.email ? "border-destructive" : "border-border-strong"
                 }`}
               />
               {fieldErrors.email && (
-                <p className="text-[11px] text-red-600 font-medium">{fieldErrors.email}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">
+                  {fieldErrors.email}
+                </p>
               )}
-              <p className="text-[11px] text-charcoal-muted">
+              <p className="text-xs text-muted-foreground">
                 Optional. Add an email for account recovery and important updates, or skip this step.
               </p>
             </div>
 
             {/* Password */}
             <div className="space-y-1">
-              <label htmlFor="reg-password" className="text-xs font-medium text-charcoal block">
-                Password <span className="text-red-500">*</span>
+              <label htmlFor="reg-password" className="text-xs font-semibold text-foreground block">
+                Password <span className="text-destructive">*</span>
               </label>
               <div className="relative">
                 <input
@@ -719,64 +707,92 @@ export default function RegisterPage() {
                   type={showPassword ? "text" : "password"}
                   required
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (fieldErrors.password) {
+                      updateFieldError("password", validateRegistrationPassword(e.target.value));
+                    }
+                  }}
+                  onBlur={() => updateFieldError("password", validateRegistrationPassword(password))}
                   placeholder="Minimum 8 characters"
-                  className={`w-full h-11 px-3 pr-10 text-sm bg-surface border rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors ${
-                    fieldErrors.password ? "border-red-400" : "border-forest/20"
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  className={`w-full h-11 px-3 pr-11 text-sm bg-background border rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors ${
+                    fieldErrors.password ? "border-destructive" : "border-border-strong"
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-charcoal-muted hover:text-forest"
-                  tabIndex={-1}
+                  className="absolute right-0 top-0 h-11 w-11 flex items-center justify-center text-muted-foreground hover:text-brand-ink"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
               {fieldErrors.password && (
-                <p className="text-[11px] text-red-600 font-medium">{fieldErrors.password}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">
+                  {fieldErrors.password}
+                </p>
               )}
             </div>
 
             {/* Confirm Password */}
             <div className="space-y-1">
-              <label htmlFor="reg-confirm" className="text-xs font-medium text-charcoal block">
-                Confirm Password <span className="text-red-500">*</span>
+              <label htmlFor="reg-confirm" className="text-xs font-semibold text-foreground block">
+                Confirm Password <span className="text-destructive">*</span>
               </label>
               <input
                 id="reg-confirm"
                 type={showPassword ? "text" : "password"}
                 required
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (fieldErrors.confirmPassword) {
+                    updateFieldError(
+                      "confirmPassword",
+                      validateRegistrationConfirmPassword(password, e.target.value)
+                    );
+                  }
+                }}
+                onBlur={() =>
+                  updateFieldError(
+                    "confirmPassword",
+                    validateRegistrationConfirmPassword(password, confirmPassword)
+                  )
+                }
                 placeholder="Re-enter password"
-                className={`w-full h-11 px-3 text-sm bg-surface border rounded-xs text-charcoal placeholder:text-charcoal-muted focus:outline-none focus:ring-2 focus:ring-forest transition-colors ${
-                  fieldErrors.confirmPassword ? "border-red-400" : "border-forest/20"
+                aria-invalid={Boolean(fieldErrors.confirmPassword)}
+                className={`w-full h-11 px-3 text-sm bg-background border rounded-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring transition-colors ${
+                  fieldErrors.confirmPassword ? "border-destructive" : "border-border-strong"
                 }`}
               />
               {fieldErrors.confirmPassword && (
-                <p className="text-[11px] text-red-600 font-medium">{fieldErrors.confirmPassword}</p>
+                <p role="alert" className="text-xs text-destructive font-medium">
+                  {fieldErrors.confirmPassword}
+                </p>
               )}
             </div>
 
             {/* Consent Checkbox */}
             <div className="pt-1">
-              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none min-h-[44px]">
                 <input
                   type="checkbox"
                   required
                   checked={termsAccepted}
-                  onChange={(e) => setTermsAccepted(e.target.checked)}
-                  className="mt-1 w-4 h-4 rounded-xs border-forest/30 text-forest focus:ring-forest cursor-pointer"
+                  onChange={(e) => {
+                    setTermsAccepted(e.target.checked);
+                    if (e.target.checked) updateFieldError("termsAccepted", null);
+                  }}
+                  className="mt-1 w-4 h-4 rounded-xs border-border-strong cursor-pointer"
                 />
-                <span className="text-xs text-charcoal-muted leading-relaxed">
+                <span className="text-xs text-muted-foreground leading-relaxed">
                   I agree to the{" "}
                   <Link
                     href="/terms"
                     target="_blank"
-                    className="font-medium text-forest hover:text-forest-600 underline"
+                    className="font-semibold text-brand-ink underline"
                   >
                     Terms of Service
                   </Link>{" "}
@@ -784,7 +800,7 @@ export default function RegisterPage() {
                   <Link
                     href="/privacy"
                     target="_blank"
-                    className="font-medium text-forest hover:text-forest-600 underline"
+                    className="font-semibold text-brand-ink underline"
                   >
                     Privacy Policy
                   </Link>
@@ -792,7 +808,9 @@ export default function RegisterPage() {
                 </span>
               </label>
               {fieldErrors.termsAccepted && (
-                <p className="text-[11px] text-red-600 font-medium mt-1">{fieldErrors.termsAccepted}</p>
+                <p role="alert" className="text-xs text-destructive font-medium mt-1">
+                  {fieldErrors.termsAccepted}
+                </p>
               )}
             </div>
 
@@ -801,7 +819,7 @@ export default function RegisterPage() {
               <Button
                 type="submit"
                 disabled={isRegistering || phoneState !== "verified"}
-                className="w-full h-11 bg-forest hover:bg-forest-600 text-ivory text-sm font-semibold rounded-xs shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full h-11 text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isRegistering ? (
                   <>
@@ -816,18 +834,18 @@ export default function RegisterPage() {
                 )}
               </Button>
               {phoneState !== "verified" && (
-                <p className="text-[11px] text-center text-charcoal-muted">
-                  * Please verify your mobile number above before creating your account.
+                <p className="text-xs text-center text-muted-foreground">
+                  Verify your mobile number above to unlock account creation.
                 </p>
               )}
             </div>
           </form>
 
           {/* Sign In Link */}
-          <div className="pt-2 text-center border-t border-forest/10">
-            <p className="text-xs text-charcoal-muted">
+          <div className="pt-3 text-center border-t border-divider">
+            <p className="text-xs text-muted-foreground">
               Already have an account?{" "}
-              <Link href="/login" className="font-semibold text-forest hover:text-forest-600 underline">
+              <Link href="/login" prefetch={false} className="font-semibold text-brand-ink underline">
                 Sign In
               </Link>
             </p>

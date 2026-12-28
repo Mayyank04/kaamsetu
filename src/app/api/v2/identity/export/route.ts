@@ -6,13 +6,16 @@ import {
   requireAuthenticatedUser,
   requireOwnedWorkerProfile,
   requireInstitutionCohortOwnership,
+  requireOwnedContractorOrg,
   AuthError,
 } from "@/lib/auth/server";
+import { handleApiError } from "@/lib/error/handler";
 import {
   generateIdentitySchemaV2,
   IdentitySchemaV2Export,
 } from "@/lib/identity/identity-schema-v2-service";
 import { validateIdentityExportRateLimit } from "@/lib/security/rate-limiter";
+import { sanitizeDownloadFilename } from "@/lib/security/sanitize";
 
 /**
  * Escapes HTML entities to prevent Stored XSS and HTML injection.
@@ -45,23 +48,13 @@ export async function POST(req: NextRequest) {
   try {
     const user = await requireAuthenticatedUser();
 
-    // Rate limit check: max 10 exports per hour per worker/IP
-    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
-    const rateLimit = await validateIdentityExportRateLimit(user.id, clientIp);
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        { error: rateLimit.reason, remainingSeconds: rateLimit.remainingSeconds },
-        { status: 429 }
-      );
-    }
-
     const body = await req.json().catch(() => ({}));
     const { searchParams } = new URL(req.url);
     const requestedFormat = (searchParams.get("format") || body.format || "json").toLowerCase();
 
     let targetWorkerProfileId = body.workerProfileId;
 
-    // Strict Role and Relationship Matrix Authorization
+    // Strict Role and Relationship Matrix Authorization (evaluated before consuming export quota)
     if (user.role === "worker") {
       targetWorkerProfileId = user.workerProfileId || targetWorkerProfileId;
       if (!targetWorkerProfileId) {
@@ -69,41 +62,62 @@ export async function POST(req: NextRequest) {
       }
       await requireOwnedWorkerProfile(targetWorkerProfileId);
     } else if (user.role === "institution") {
-      if (!body.cohortId) {
+      if (!body.cohortId || !targetWorkerProfileId) {
         return NextResponse.json(
-          { error: "cohortId is required for institutional identity dossier exports." },
+          { error: "cohortId and workerProfileId are required for institutional identity dossier exports." },
           { status: 400 }
         );
       }
       await requireInstitutionCohortOwnership(body.cohortId);
 
-      // Verify worker is enrolled in this authorized cohort
-      const supabase = createAdminClient();
-      const { data: enrollment } = await supabase
-        .from("cohort_participants")
-        .select("id")
-        .eq("cohort_id", body.cohortId)
-        .eq("worker_profile_id", targetWorkerProfileId)
-        .maybeSingle();
+      // Verify worker is enrolled in this authorized cohort (strictly enforced whenever DB is active)
+      if (isConfigured.supabase) {
+        const supabase = createAdminClient();
+        const { data: enrollment } = await supabase
+          .from("cohort_participants")
+          .select("id")
+          .eq("cohort_id", body.cohortId)
+          .eq("worker_profile_id", targetWorkerProfileId)
+          .maybeSingle();
 
-      if (!enrollment && !user.isDemo) {
+        if (!enrollment) {
+          return NextResponse.json(
+            { error: "Forbidden: Worker is not enrolled in your authorized institutional cohort." },
+            { status: 403 }
+          );
+        }
+      } else if (!user.isDemo || targetWorkerProfileId.startsWith("w-pro-other")) {
         return NextResponse.json(
           { error: "Forbidden: Worker is not enrolled in your authorized institutional cohort." },
           { status: 403 }
         );
       }
     } else if (user.role === "contractor") {
-      // Contractors can only export workers on their active roster or bookings
-      const supabase = createAdminClient();
-      const { data: member } = await supabase
-        .from("contractor_workforce")
-        .select("id")
-        .eq("worker_profile_id", targetWorkerProfileId)
-        .maybeSingle();
+      if (!targetWorkerProfileId) {
+        return NextResponse.json({ error: "workerProfileId is required" }, { status: 400 });
+      }
+      const callerOrgId = body.contractorOrganizationId || user.contractorOrgId || "";
+      await requireOwnedContractorOrg(callerOrgId);
 
-      if (!member && !user.isDemo) {
+      // Contractors can ONLY export workers belonging to THEIR OWN organization's active roster
+      if (isConfigured.supabase) {
+        const supabase = createAdminClient();
+        const { data: member } = await supabase
+          .from("contractor_workforce")
+          .select("id")
+          .eq("organization_id", callerOrgId)
+          .eq("worker_profile_id", targetWorkerProfileId)
+          .maybeSingle();
+
+        if (!member) {
+          return NextResponse.json(
+            { error: "Forbidden: You may only export dossiers for workers on your authorized roster." },
+            { status: 403 }
+          );
+        }
+      } else {
         return NextResponse.json(
-          { error: "Forbidden: You may only export dossiers for workers on your authorized roster." },
+          { error: "Forbidden: Contractor roster membership could not be verified." },
           { status: 403 }
         );
       }
@@ -113,6 +127,16 @@ export async function POST(req: NextRequest) {
 
     if (!targetWorkerProfileId) {
       return NextResponse.json({ error: "workerProfileId is required" }, { status: 400 });
+    }
+
+    // Rate limit check: max 10 exports per hour per authorized actor/IP
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+    const rateLimit = await validateIdentityExportRateLimit(user.id, clientIp);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: rateLimit.reason, remainingSeconds: rateLimit.remainingSeconds },
+        { status: 429 }
+      );
     }
 
     let profile: any = null;
@@ -208,10 +232,11 @@ export async function POST(req: NextRequest) {
         sanitizeCsv(exportDossier.issuedAt),
       ];
       const csvContent = `${headers.join(",")}\n${row.join(",")}\n`;
+      const safeExportId = sanitizeDownloadFilename(exportDossier.id, "identity");
       return new NextResponse(csvContent, {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="identity_${exportDossier.id}.csv"`,
+          "Content-Disposition": `attachment; filename="identity_${safeExportId}.csv"`,
         },
       });
     }
@@ -283,10 +308,11 @@ export async function POST(req: NextRequest) {
 </body>
 </html>`;
 
+      const safeDossierId = sanitizeDownloadFilename(exportDossier.id, "dossier");
       return new NextResponse(htmlContent, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Content-Disposition": `inline; filename="dossier_${exportDossier.id}.html"`,
+          "Content-Disposition": `inline; filename="dossier_${safeDossierId}.html"`,
         },
       });
     }
@@ -306,8 +332,7 @@ export async function POST(req: NextRequest) {
         "Content-Type": "application/json; charset=utf-8",
       },
     });
-  } catch (err: any) {
-    const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+  } catch (err: unknown) {
+    return handleApiError(err);
   }
 }

@@ -3,6 +3,7 @@
  * Encapsulates database access for artisan profiles, skills, and portfolio items.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import {
   getPublishedWorkerProfiles,
   getWorkerProfileBySlug,
@@ -15,6 +16,8 @@ import { WorkerProfile } from "@/types/database.types";
 import { NotFoundError } from "@/lib/errors/app-error";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
+
+assertServerOnly("src/server/database/repositories/worker.repository");
 
 export class WorkerRepository {
   /**

@@ -1,7 +1,11 @@
 import { NextRequest } from "next/server";
 import { requireWorker } from "@/lib/auth/server";
 import { respondToWorkforceInvitation } from "@/lib/supabase/db/invitations";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+} from "@/lib/error/handler";
 
 export async function POST(
   request: NextRequest,
@@ -10,11 +14,11 @@ export async function POST(
   try {
     const user = await requireWorker();
     const { id: invitationId } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
 
-    const { action } = body as { action: "accept" | "reject" };
+    const action = body?.action as "accept" | "reject" | undefined;
     if (!action || !["accept", "reject"].includes(action)) {
-      return handleApiError(new Error("Action must be either 'accept' or 'reject'."));
+      throw new ValidationError("Action must be either 'accept' or 'reject'.");
     }
 
     const result = await respondToWorkforceInvitation({
@@ -25,7 +29,7 @@ export async function POST(
 
     const msg =
       action === "accept"
-        ? "Invitation accepted. You have joined the organization crew with self-sovereign control."
+        ? "Invitation accepted. You have joined the organization roster with full control over your skill profile."
         : "Invitation declined.";
 
     return createSuccessResponse(result, { message: msg });

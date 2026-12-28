@@ -16,6 +16,8 @@ export function MobileBottomNav() {
   const dashboardHref = React.useMemo(() => {
     if (!isAuthenticated || !user) return "/onboarding";
     switch (user.role) {
+      case "admin":
+        return "/admin/dashboard";
       case "contractor":
         return "/contractor/dashboard";
       case "vendor":
@@ -54,6 +56,7 @@ export function MobileBottomNav() {
       icon: isAuthenticated ? LayoutDashboard : UserCheck,
       active:
         pathname.startsWith("/dashboard") ||
+        pathname.startsWith("/admin") ||
         pathname.startsWith("/vendor") ||
         pathname.startsWith("/contractor") ||
         pathname.startsWith("/institution") ||
@@ -65,7 +68,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile Primary Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-forest/15 safe-area-bottom"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 surface-glass-card-nav border-t border-border safe-area-bottom"
     >
       <div className="grid grid-cols-4 h-16">
         {items.map((item) => {
@@ -74,11 +77,12 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={item.active ? "page" : undefined}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 min-h-[44px] text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest focus-visible:ring-inset",
+                "flex flex-col items-center justify-center gap-1 min-h-[48px] text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                 item.active
-                  ? "text-forest font-bold bg-forest/5 border-t-2 border-forest"
-                  : "text-charcoal-muted hover:text-forest"
+                  ? "text-brand-ink font-bold bg-surface-subtle/70 border-t-2 border-brand-ink"
+                  : "text-muted-foreground hover:text-brand-ink"
               )}
             >
               <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />

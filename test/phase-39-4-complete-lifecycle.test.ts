@@ -452,7 +452,7 @@ describe("PHASE 39.4 COMPLETE AUTHENTICATION & LIFECYCLE TEST SUITE", () => {
   // ==========================================================================
   describe("Section 8: Logout Route Clean Cookie Deletion", () => {
     it("Logout clears kaamsetu_session with maxAge 0 across path '/'", async () => {
-      const res = await logoutApiHandler();
+      const res = await logoutApiHandler(new NextRequest("http://localhost:3000/api/auth/logout", { method: "POST" }));
       assert.equal(res.status, 200);
 
       const cookie = res.cookies.get("kaamsetu_session");
@@ -566,7 +566,7 @@ describe("PHASE 39.4 COMPLETE AUTHENTICATION & LIFECYCLE TEST SUITE", () => {
       assert.equal(regVerify.user?.role, "worker");
 
       // 2. Simulate Logout
-      const logoutRes = await logoutApiHandler();
+      const logoutRes = await logoutApiHandler(new NextRequest("http://localhost:3000/api/auth/logout", { method: "POST" }));
       assert.equal(logoutRes.status, 200);
 
       // Reset rate limit cooldown so immediate login test succeeds

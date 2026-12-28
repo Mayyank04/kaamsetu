@@ -137,11 +137,23 @@ export function handleApiError(
   // 3. Duck-typed AuthError or errors with statusCode
   if (error instanceof Error && ("statusCode" in error || error.name === "AuthError")) {
     const statusCode = (error as unknown as { statusCode: number }).statusCode || 401;
+    const code =
+      statusCode === 403
+        ? "FORBIDDEN"
+        : statusCode === 404
+          ? "NOT_FOUND"
+          : statusCode === 400
+            ? "BAD_REQUEST"
+            : statusCode === 409
+              ? "CONFLICT"
+              : statusCode === 429
+                ? "RATE_LIMITED"
+                : "UNAUTHENTICATED";
     return NextResponse.json(
       {
         success: false,
         error: {
-          code: statusCode === 403 ? "FORBIDDEN" : "UNAUTHENTICATED",
+          code,
           message: error.message,
           requestId,
           timestamp,

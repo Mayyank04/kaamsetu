@@ -58,6 +58,7 @@ export interface TranslationRequest {
   preserveEntities?: boolean;
   includeTransliteration?: boolean;
   includeEnglishMeaning?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface TranslationResult {

@@ -1,51 +1,69 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { BookingService } from "@/server/services/booking.service";
-import { handleApiError, createSuccessResponse } from "@/lib/errors";
+import { assertZeroCommission, ZERO_COMMISSION_INR } from "@/server/domain/booking-rules";
+import { createApiHandler, parseJsonBody } from "@/server/http/api-handler";
+import { createBookingRequestSchema } from "@/schemas/booking.schema";
+import { AppError, createSuccessResponse, ValidationError } from "@/lib/errors";
 import { requireAuthenticatedUser } from "@/lib/auth/server";
 import { GeographicAuthorizationService } from "@/lib/geo/geographic-authorization-service";
-import { isDemoPersistenceAllowed, localDemoStore } from "@/lib/demo/local-demo-store";
-import { z } from "zod";
+import { validateBookingCreationRateLimit } from "@/lib/security/rate-limiter";
+import { extractClientIp } from "@/server/auth/cookie";
 
-const createBookingSchema = z.object({
-  worker_profile_id: z.string().min(1, "Worker profile ID is required"),
-  service_title: z.string().min(3, "Service title must be at least 3 characters"),
-  description: z.string().optional().default(""),
-  location_address: z.string().min(5, "Address must be at least 5 characters"),
-  location_city: z.string().min(2, "City must be specified"),
-  location_state: z.string().optional().default("Assam"),
-  location_pincode: z.string().regex(/^[1-9][0-9]{5}$/, "A valid 6-digit Indian Postal PIN code is required"),
-  latitude: z.number().optional().nullable(),
-  longitude: z.number().optional().nullable(),
-  scheduled_start: z.string().refine((val) => !isNaN(Date.parse(val)), {
-    message: "Invalid scheduled start timestamp",
-  }),
-  scheduled_end: z.string().optional(),
-  estimated_cost: z.number().positive("Estimated cost must be positive").default(2000),
-  platform_commission_amount: z.number().optional(),
-});
-
-export async function POST(request: NextRequest) {
-  try {
+export const POST = createApiHandler(
+  async (request) => {
     const user = await requireAuthenticatedUser();
-    const json = await request.json();
-
-    // Reject explicit non-zero commission attempts
-    if (
-      json.platform_commission_amount !== undefined &&
-      Number(json.platform_commission_amount) !== 0
-    ) {
+    const clientIp = extractClientIp(request);
+    const rate = await validateBookingCreationRateLimit(user.id, clientIp);
+    if (!rate.allowed) {
       return NextResponse.json(
         {
-          error: "Constitutional Invariant Violation: platform_commission_amount must be exactly 0.00",
-          code: "ZERO_COMMISSION_INVARIANT_VIOLATION",
+          success: false,
+          error: rate.reason || "Too many booking requests. Please wait before submitting another.",
+          code: "RATE_LIMITED",
+        },
+        {
+          status: rate.statusCode || 429,
+          headers: rate.remainingSeconds ? { "Retry-After": String(rate.remainingSeconds) } : undefined,
+        }
+      );
+    }
+
+    const data = await parseJsonBody(request, createBookingRequestSchema, { maxBytes: 32 * 1024 });
+
+    // Optional Idempotency-Key header (or body field) for safe network retries
+    const headerIdempotencyKey = request.headers.get("idempotency-key")?.trim() || undefined;
+    const idempotencyKey = headerIdempotencyKey || data.idempotency_key?.trim() || null;
+
+    // Fast anti-self-booking guard before DB call
+    if (user.workerProfileId && user.workerProfileId === data.worker_profile_id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "You cannot create a booking for your own worker profile.",
+          code: "SELF_BOOKING_FORBIDDEN",
         },
         { status: 400 }
       );
     }
 
-    const data = createBookingSchema.parse(json);
+    // Reject explicit non-zero commission attempts (permanent constitutional invariant)
+    try {
+      assertZeroCommission(data.platform_commission_amount);
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: err.message,
+            code: "ZERO_COMMISSION_INVARIANT_VIOLATION",
+          },
+          { status: 400 }
+        );
+      }
+      throw err;
+    }
 
-    // Geographic boundary validation (Guwahati Urban & Shillong Urban permitted)
+    // Geographic boundary validation (Guwahati Urban & Shillong Urban permitted under CLASS_B_CONTROLLED_ROLLOUT)
     const geoValidation = GeographicAuthorizationService.validateLocation({
       city: data.location_city,
       state: data.location_state || "Assam",
@@ -57,7 +75,9 @@ export async function POST(request: NextRequest) {
     if (!geoValidation.allowed) {
       return NextResponse.json(
         {
+          success: false,
           error: `Commercial booking dispatch is currently restricted to Guwahati Urban (PIN 781001-781039) and Shillong Urban (PIN 793001-793022) under CLASS_B_CONTROLLED_ROLLOUT. ${geoValidation.reason || ""}`.trim(),
+          code: "OUTSIDE_ROLLOUT_SCOPE",
           status: geoValidation.status,
           district: geoValidation.district,
         },
@@ -65,46 +85,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Duplicate submission prevention (same customer, worker, service & schedule within 5 min)
-    if (isDemoPersistenceAllowed()) {
-      const duplicate = localDemoStore.findDuplicateBooking(
-        user.id,
-        data.worker_profile_id,
-        data.service_title,
-        data.scheduled_start
-      );
-      if (duplicate) {
+    try {
+      const { booking, idempotentReplay } = await BookingService.requestBookingAtomic(user.id, {
+        worker_profile_id: data.worker_profile_id,
+        service_title: data.service_title,
+        description: data.description,
+        location_address: data.location_address,
+        location_city: data.location_city,
+        location_pincode: data.location_pincode,
+        scheduled_start: data.scheduled_start,
+        scheduled_end: data.scheduled_end,
+        estimated_cost: data.estimated_cost,
+        status: "requested",
+        platform_commission_amount: ZERO_COMMISSION_INR,
+        idempotency_key: idempotencyKey,
+      });
+
+      return createSuccessResponse(booking, {
+        message: idempotentReplay
+          ? "Booking request already recorded for this submission key."
+          : "Booking request transmitted to professional. 100% of wages go directly to the worker with ₹0.00 commission.",
+        platformCommissionAmount: ZERO_COMMISSION_INR,
+        idempotentReplay,
+      });
+    } catch (err) {
+      if (err instanceof AppError) {
+        const details = (err.details || {}) as Record<string, unknown>;
         return NextResponse.json(
           {
             success: false,
-            error: "You already sent this exact booking request a moment ago.",
-            code: "DUPLICATE_BOOKING",
-            bookingReference: duplicate.booking_reference,
+            error: err.message,
+            code: err.code,
+            ...(details.bookingReference ? { bookingReference: details.bookingReference } : {}),
+            ...(details.conflictingReference ? { conflictingReference: details.conflictingReference } : {}),
           },
-          { status: 409 }
+          { status: err.statusCode }
         );
       }
+      throw err;
     }
-
-    // Constitutional Invariant: 100% of estimated_cost belongs to worker, platform commission = 0.00
-    const booking = await BookingService.requestBooking(user.id, {
-      worker_profile_id: data.worker_profile_id,
-      service_title: data.service_title,
-      description: data.description,
-      location_address: data.location_address,
-      location_city: data.location_city,
-      scheduled_start: data.scheduled_start,
-      scheduled_end: data.scheduled_end,
-      estimated_cost: data.estimated_cost,
-      status: "requested",
-      platform_commission_amount: 0.00,
-    } as any);
-
-    return createSuccessResponse(booking, {
-      message: "Booking request transmitted to worker. 100% of payment goes directly to the professional with zero commission.",
-      platformCommissionAmount: 0.00,
-    });
-  } catch (error) {
-    return handleApiError(error);
-  }
-}
+  },
+  { route: "/api/bookings" }
+);

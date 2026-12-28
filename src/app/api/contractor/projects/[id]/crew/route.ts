@@ -1,75 +1,42 @@
 import { NextRequest } from "next/server";
 import { requireContractor } from "@/lib/auth/server";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isConfigured } from "@/lib/env";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
-import { logger } from "@/lib/security/privacy-logger";
+import {
+  resolveContractorAccess,
+  listProjectCrew,
+  assignCrewToProject,
+  releaseProjectCrew,
+} from "@/lib/supabase/db/contractors";
+import { hasContractorPermission } from "@/server/domain/contractor-rules";
+import { assignCrewSchema } from "@/schemas/contractor.schema";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+  AuthorizationError,
+  NotFoundError,
+} from "@/lib/error/handler";
 
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireContractor();
     const { id: projectId } = await params;
 
-    if (!isConfigured.supabase) {
-      return createSuccessResponse({
-        projectId,
-        crew: [
-          {
-            assignmentId: "crew-demo-1",
-            workforceId: "wf-demo-1",
-            workerName: "Rameshwar Sharma",
-            trade: "Master Teak Wood Carpenter",
-            assignedRole: "Site Carpenter Lead",
-            status: "active",
-            startDate: "2026-11-01",
-          },
-        ],
-      });
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
+      // Return 404 to prevent cross-tenant project existence leak
+      throw new NotFoundError("Project not found or inaccessible.");
     }
 
-    const supabase = await createServerSupabaseClient();
-
-    // Verify contractor ownership of project
-    const { data: project } = await supabase
-      .from("contractor_projects")
-      .select("id, organization_id, contractor_organizations!inner(owner_id)")
-      .eq("id", projectId)
-      .single();
-
-    if (!project) {
-      return handleApiError(new Error("Project not found or unauthorized."));
+    if (!hasContractorPermission(access.memberRole, "projects:read")) {
+      throw new AuthorizationError("You do not have permission to view project crew.");
     }
 
-    const { data: assignments, error } = await supabase
-      .from("project_crew_assignments")
-      .select(`
-        id,
-        project_id,
-        workforce_id,
-        assigned_role,
-        start_date,
-        end_date,
-        status,
-        contractor_workforce!inner (
-          id,
-          project_role,
-          worker_profiles (
-            id,
-            registry_id,
-            headline,
-            kaamscore,
-            profiles (full_name, phone)
-          )
-        )
-      `)
-      .eq("project_id", projectId);
-
-    if (error) throw error;
-    return createSuccessResponse({ projectId, crew: assignments || [] });
-  } catch (err: any) {
+    const crew = await listProjectCrew(access.organization.id, projectId);
+    return createSuccessResponse({ projectId, crew });
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -81,58 +48,41 @@ export async function POST(
   try {
     const user = await requireContractor();
     const { id: projectId } = await params;
-    const body = await request.json();
-    const { workforceId, assignedRole, startDate, endDate } = body;
 
-    if (!workforceId || !assignedRole) {
-      return handleApiError(new Error("workforceId and assignedRole are required fields."));
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
+      throw new NotFoundError("Project not found or inaccessible.");
     }
 
-    if (!isConfigured.supabase) {
-      return createSuccessResponse({
-        id: `assign-demo-${Date.now()}`,
-        projectId,
-        workforceId,
-        assignedRole,
-        startDate: startDate || new Date().toISOString().split("T")[0],
-        status: "active",
-      });
+    if (!hasContractorPermission(access.memberRole, "crew:assign")) {
+      throw new AuthorizationError("Your organization role does not permit assigning crew members.");
     }
 
-    const supabase = await createServerSupabaseClient();
-
-    // Verify contractor owns the project
-    const { data: project } = await supabase
-      .from("contractor_projects")
-      .select("id, organization_id, contractor_organizations!inner(owner_id)")
-      .eq("id", projectId)
-      .single();
-
-    if (!project) {
-      return handleApiError(new Error("Project not found or unauthorized."));
+    const body = await request.json().catch(() => null);
+    const parsed = assignCrewSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message || "workforceId and assignedRole are required fields.",
+        parsed.error.issues
+      );
     }
 
-    const { data: assignment, error } = await supabase
-      .from("project_crew_assignments")
-      .insert({
-        project_id: projectId,
-        workforce_id: workforceId,
-        assigned_by: user.id,
-        assigned_role: assignedRole,
-        start_date: startDate || new Date().toISOString().split("T")[0],
-        end_date: endDate || null,
-        status: "active",
-      })
-      .select("*")
-      .single();
+    const assignment = await assignCrewToProject({
+      organizationId: access.organization.id,
+      projectId,
+      workforceId: parsed.data.workforceId,
+      assignedBy: user.id,
+      assignedRole: parsed.data.assignedRole,
+      startDate: parsed.data.startDate,
+      endDate: parsed.data.endDate,
+    });
 
-    if (error) {
-      logger.error("Failed to assign worker to project crew", { error: String(error) });
-      throw error;
-    }
-
-    return createSuccessResponse(assignment);
-  } catch (err: any) {
+    return createSuccessResponse(
+      assignment,
+      { message: "Consented worker assigned to project crew." },
+      201
+    );
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -148,23 +98,21 @@ export async function DELETE(
     const assignmentId = searchParams.get("assignmentId");
 
     if (!assignmentId) {
-      return handleApiError(new Error("assignmentId query parameter required."));
+      throw new ValidationError("assignmentId query parameter required.");
     }
 
-    if (!isConfigured.supabase) {
-      return createSuccessResponse({ success: true, released: true });
+    const access = await resolveContractorAccess(user.id);
+    if (!access) {
+      throw new NotFoundError("Project not found or inaccessible.");
     }
 
-    const supabase = await createServerSupabaseClient();
-    const { error } = await supabase
-      .from("project_crew_assignments")
-      .delete()
-      .eq("id", assignmentId)
-      .eq("project_id", projectId);
+    if (!hasContractorPermission(access.memberRole, "crew:assign")) {
+      throw new AuthorizationError("Your organization role does not permit releasing crew members.");
+    }
 
-    if (error) throw error;
+    await releaseProjectCrew(access.organization.id, projectId, assignmentId);
     return createSuccessResponse({ success: true, released: true });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }

@@ -5,6 +5,7 @@ import { Mic, MicOff, Square, Play, RefreshCw, AlertCircle, FileText } from "luc
 import { SupportedLanguageCode } from "@/schemas/onboarding.schema";
 import { ONBOARDING_I18N } from "@/lib/i18n/onboarding";
 import { Button } from "@/components/ui/button";
+import { getSpeechBCP47Tag } from "@/lib/translation/speech";
 
 interface AudioRecorderProps {
   language: SupportedLanguageCode;
@@ -41,49 +42,6 @@ interface SpeechRecognitionInstance {
   onend: () => void;
 }
 
-// Map language codes to BCP-47 for Web Speech API
-const BCP47_MAP: Record<string, string> = {
-  hi: "hi-IN",
-  en: "en-IN",
-  as: "as-IN",
-  bn: "bn-IN",
-  or: "or-IN",
-  pa: "pa-IN",
-  gu: "gu-IN",
-  mr: "mr-IN",
-  ur: "ur-IN",
-  ta: "ta-IN",
-  te: "te-IN",
-  kn: "kn-IN",
-  ml: "ml-IN",
-  ne: "ne-IN",
-  brx: "brx-IN",
-  mni: "mni-IN",
-  ks: "ks-IN",
-  sa: "sa-IN",
-  doi: "doi-IN",
-  kok: "kok-IN",
-  mai: "mai-IN",
-  sat: "sat-IN",
-  sd: "sd-IN",
-  bho: "bho-IN",
-  raj: "raj-IN",
-  hne: "hne-IN",
-  bgc: "bgc-IN",
-  tcy: "tcy-IN",
-  kha: "kha-IN",
-  grt: "grt-IN",
-  lus: "lus-IN",
-  trp: "trp-IN",
-  anp: "anp-IN",
-  mag: "mag-IN",
-  gbm: "gbm-IN",
-  kfy: "kfy-IN",
-  bhb: "bhb-IN",
-  hoc: "hoc-IN",
-  unr: "unr-IN",
-};
-
 export function AudioRecorder({
   language,
   transcript,
@@ -104,23 +62,28 @@ export function AudioRecorder({
   const onChangeTranscriptRef = React.useRef(onChangeTranscript);
   onChangeTranscriptRef.current = onChangeTranscript;
 
+  const speechBcp47 = getSpeechBCP47Tag(language);
+  const languageSpeechSupported = Boolean(speechBcp47);
+
   React.useEffect(() => {
-    // Check Web Speech API availability
+    // Check Web Speech API availability AND whether the selected language has a real BCP-47 speech model
     const SpeechRecognitionClass =
       (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionInstance }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionInstance }).webkitSpeechRecognition;
 
-    if (!SpeechRecognitionClass) {
+    if (!SpeechRecognitionClass || !speechBcp47) {
       setSpeechSupported(false);
       setActiveMode("text");
       return;
     }
 
+    setSpeechSupported(true);
+
     try {
       const recognition = new SpeechRecognitionClass();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = BCP47_MAP[language] || "hi-IN";
+      recognition.lang = speechBcp47;
 
       recognition.onresult = (event: SpeechRecognitionEvent) => {
         let currentTranscript = "";
@@ -172,11 +135,11 @@ export function AudioRecorder({
         clearInterval(timerRef.current);
       }
     };
-  }, [language]);
+  }, [language, speechBcp47]);
 
   const toggleRecording = () => {
     setMicError(null);
-    if (!speechSupported) {
+    if (!speechSupported || !speechBcp47) {
       setActiveMode("text");
       return;
     }
@@ -190,7 +153,7 @@ export function AudioRecorder({
       // Start
       try {
         if (recognitionRef.current) {
-          recognitionRef.current.lang = BCP47_MAP[language] || "hi-IN";
+          recognitionRef.current.lang = speechBcp47;
           recognitionRef.current.start();
         }
         setIsRecording(true);
@@ -220,14 +183,18 @@ export function AudioRecorder({
     <div className="space-y-6 max-w-3xl mx-auto">
       {/* Speech Support Warning if voice recognition unavailable */}
       {!speechSupported && (
-        <div className="rounded-sm bg-sand/20 border border-sand/40 p-4 flex items-start gap-3 text-xs text-charcoal">
-          <AlertCircle className="h-5 w-5 text-sand-800 shrink-0 mt-0.5" />
+        <div className="rounded-sm bg-status-warning-bg border border-status-warning/30 p-4 flex items-start gap-3 text-xs text-status-warning">
+          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
           <div className="space-y-1">
-            <strong className="text-forest block">
-              Browser Voice Recognition Not Detected
+            <strong className="block font-semibold">
+              {!languageSpeechSupported
+                ? `Browser voice input is not available for ${language.toUpperCase()}`
+                : "Browser voice recognition not detected"}
             </strong>
-            <p className="text-charcoal-muted leading-relaxed">
-              Your browser does not natively expose the Web Speech API. You can type or paste your craft details below, or load realistic sample testimonies to test the AI extractor.
+            <p className="leading-relaxed text-foreground">
+              {!languageSpeechSupported
+                ? "Most browsers do not ship a speech recognition model for this regional language yet. Type or paste your trade details below, or load a sample description."
+                : "Your browser does not expose the Web Speech API. Type or paste your craft details below, or load a sample testimony to continue."}
             </p>
           </div>
         </div>
@@ -235,12 +202,12 @@ export function AudioRecorder({
 
       {/* Voice Attestation Controls Box */}
       {activeMode === "voice" && speechSupported && (
-        <div className="rounded-md border border-forest/15 bg-card p-4 sm:p-6 shadow-sovereign-sm text-center space-y-6">
+        <div className="rounded-md border border-border bg-card p-4 sm:p-6 shadow-sovereign-sm text-center space-y-6">
           <div className="space-y-2">
-            <span className="text-xs font-bold uppercase tracking-widest text-forest">
+            <span className="text-xs font-bold uppercase tracking-widest text-brand-ink">
               {isRecording ? i18n.recordingActive : i18n.recordPrompt}
             </span>
-            <div className="font-mono text-2xl font-bold text-forest">
+            <div className="font-mono text-2xl font-bold text-brand-ink tabular-nums">
               {formatTimer(recordingSeconds)}
             </div>
           </div>
@@ -265,26 +232,42 @@ export function AudioRecorder({
           </div>
 
           {micError && (
-            <div className="rounded-xs bg-terracotta/10 border border-terracotta/30 p-3 text-xs text-terracotta flex items-center justify-between gap-2 text-left">
+            <div
+              role="alert"
+              className="rounded-sm bg-status-warning-bg border border-status-warning/35 p-3 text-xs text-foreground flex flex-wrap items-center justify-between gap-2 text-left"
+            >
               <span>{micError}</span>
-              <button
-                type="button"
-                onClick={() => setMicError(null)}
-                className="font-bold underline text-[11px] shrink-0"
-              >
-                Dismiss
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMicError(null);
+                    setActiveMode("text");
+                  }}
+                  className="font-semibold underline text-brand-ink text-xs"
+                >
+                  Type instead
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMicError(null)}
+                  className="font-semibold underline text-muted-foreground text-xs"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
-            <span className="text-charcoal-muted">
+            <span className="text-muted-foreground">
               {isRecording ? "Click square to finish speaking" : "Click mic to speak in your language"}
             </span>
-            <span>•</span>
+            <span aria-hidden="true">•</span>
             <button
+              type="button"
               onClick={() => setActiveMode("text")}
-              className="text-forest hover:underline font-semibold"
+              className="text-brand-ink hover:underline font-semibold min-h-[36px]"
             >
               Switch to text typing
             </button>
@@ -293,15 +276,15 @@ export function AudioRecorder({
       )}
 
       {/* Real-Time Transcript & Review Editor */}
-      <div className="rounded-md border border-forest/15 bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-forest/10 pb-3">
+      <div className="rounded-md border border-border bg-card p-4 sm:p-6 shadow-sovereign-sm space-y-4">
+        <div className="flex items-center justify-between border-b border-divider pb-3">
           <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-forest" />
-            <h3 className="font-bold text-sm text-forest uppercase tracking-wide">
+            <FileText className="h-4 w-4 text-brand-ink" />
+            <h3 className="font-bold text-sm text-brand-ink uppercase tracking-wide">
               {i18n.reviewTranscript}
             </h3>
           </div>
-          <span className="text-[11px] text-charcoal-muted">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {transcript.trim().length} characters
           </span>
         </div>
@@ -310,24 +293,28 @@ export function AudioRecorder({
           value={transcript}
           onChange={(e) => onChangeTranscript(e.target.value)}
           rows={5}
+          lang={language}
+          dir={language === "ur" || language === "ks" || language === "sd" ? "rtl" : "ltr"}
           placeholder={i18n.placeholderTranscript}
-          className="w-full rounded-sm border border-forest/20 p-4 text-sm text-foreground bg-paper-grid focus:outline-none focus:border-forest focus:ring-1 focus:ring-forest leading-relaxed font-sans"
+          aria-label={i18n.reviewTranscript}
+          className="w-full rounded-sm border border-border-strong p-4 text-sm text-foreground bg-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring leading-relaxed font-sans"
         />
 
         {/* Quick Sample Testimonies Loader for Testing */}
         {i18n.sampleTestimonies && i18n.sampleTestimonies.length > 0 && (
-          <div className="space-y-2 pt-1 border-t border-forest/10">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-muted block">
-              Quick Test Samples ({language.toUpperCase()}):
+          <div className="space-y-2 pt-2 border-t border-divider">
+            <span className="text-xs font-semibold text-muted-foreground block">
+              Example Craft Descriptions ({language.toUpperCase()}):
             </span>
             <div className="flex flex-wrap gap-2">
               {i18n.sampleTestimonies.map((s, idx) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => handleLoadSample(s.text)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xs bg-forest/5 hover:bg-forest/10 text-forest text-xs font-medium border border-forest/10 transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-sm bg-surface-subtle hover:bg-surface-elevated text-brand-ink text-xs font-medium border border-border transition-colors"
                 >
-                  <Play className="h-3 w-3 text-forest" />
+                  <Play className="h-3 w-3 shrink-0" />
                   <span>{s.title}</span>
                 </button>
               ))}
@@ -336,27 +323,28 @@ export function AudioRecorder({
         )}
       </div>
 
-      {/* Action CTA to trigger Gemini Extraction */}
+      {/* Action CTA to trigger Structured Extraction */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-        <p className="text-xs text-charcoal-muted max-w-sm">
-          Gemini strictly structures only what you stated without inventing unstated details.
+        <p className="text-xs text-muted-foreground max-w-sm">
+          We structure only the craft details you state above without inventing experience or credentials.
         </p>
 
         <Button
+          type="button"
           variant="default"
           size="lg"
-          onClick={onAnalyze}
+          onClick={() => onAnalyze()}
           disabled={isAnalyzing || transcript.trim().length < 10}
-          className="bg-forest hover:bg-forest-500 text-ivory font-bold h-12 px-8 w-full sm:w-auto shadow-sm"
+          className="font-bold h-12 px-8 w-full sm:w-auto shadow-sm"
         >
           {isAnalyzing ? (
             <>
-              <RefreshCw className="mr-2 h-4 w-4 animate-spin text-sand" />
-              Analyzing with Gemini AI...
+              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              Extracting Trade Details...
             </>
           ) : (
             <>
-              <FileText className="mr-2 h-4 w-4 text-sand" />
+              <FileText className="mr-2 h-4 w-4" />
               {i18n.analyzeBtn}
             </>
           )}

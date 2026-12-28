@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { WorkerDashboardData } from "@/types/dashboard";
 import { ProfileHero } from "@/components/profile/profile-hero";
 import { ProfileSkills } from "@/components/profile/profile-skills";
@@ -8,8 +9,21 @@ import { ProfileServices } from "@/components/profile/profile-services";
 import { ProfilePortfolio } from "@/components/profile/profile-portfolio";
 import { WorkHistoryView } from "@/components/dashboard/work-history-view";
 import { ReviewsView } from "@/components/dashboard/reviews-view";
-import { BookingRequestDialog } from "@/components/profile/booking-request-dialog";
-import { QRDialog } from "@/components/profile/qr-dialog";
+import { getCanonicalAppUrl } from "@/lib/config/site";
+
+// Lazy-load interactive modals only when the user opens them
+const BookingRequestDialog = dynamic(
+  () =>
+    import("@/components/profile/booking-request-dialog").then(
+      (mod) => mod.BookingRequestDialog
+    ),
+  { ssr: false }
+);
+
+const QRDialog = dynamic(
+  () => import("@/components/profile/qr-dialog").then((mod) => mod.QRDialog),
+  { ssr: false }
+);
 
 interface PublicProfileContainerProps {
   data: WorkerDashboardData;
@@ -25,16 +39,20 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
     setIsBookingOpen(true);
   };
 
-  const profileUrl =
-    typeof window !== "undefined"
-      ? window.location.href
-      : `https://kaamsetu.in/profile/${data.profile.slug}`;
+  const verificationUrl =
+    data.credential?.verificationUrl ||
+    `${
+      typeof window !== "undefined"
+        ? window.location.origin
+        : getCanonicalAppUrl()
+    }/verify/${encodeURIComponent(data.profile.registryId)}`;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-in fade-in duration-500">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       {/* 1. Hero Identity & Trust Card */}
       <ProfileHero
         profile={data.profile}
+        credential={data.credential}
         onRequestBooking={() => handleOpenBooking()}
         onOpenQR={() => setIsQROpen(true)}
       />
@@ -56,29 +74,35 @@ export function PublicProfileContainer({ data }: PublicProfileContainerProps) {
       {/* 4. Portfolio Projects Gallery */}
       <ProfilePortfolio portfolio={data.portfolio} />
 
-      {/* 5. Immutable Work History */}
+      {/* 5. Work History */}
       <WorkHistoryView workRecords={data.workRecords} />
 
       {/* 6. Customer & Contractor Reviews */}
       <ReviewsView reviews={data.reviews} />
 
-      {/* Booking Dialog Modal */}
-      <BookingRequestDialog
-        isOpen={isBookingOpen}
-        onClose={() => setIsBookingOpen(false)}
-        workerProfileId={data.profile.id}
-        workerName={data.profile.fullName}
-        prefilledService={selectedService}
-      />
+      {/* Booking Dialog Modal (mounted lazily on open) */}
+      {isBookingOpen && (
+        <BookingRequestDialog
+          isOpen={isBookingOpen}
+          onClose={() => setIsBookingOpen(false)}
+          workerProfileId={data.profile.id}
+          workerName={data.profile.fullName}
+          prefilledService={selectedService}
+          offeredServices={data.skills.map((s) => s.name)}
+          dailyRateEstimate={data.profile.dailyRateMin}
+        />
+      )}
 
-      {/* QR Verification Modal */}
-      <QRDialog
-        isOpen={isQROpen}
-        onClose={() => setIsQROpen(false)}
-        registryId={data.profile.registryId}
-        fullName={data.profile.fullName}
-        profileUrl={profileUrl}
-      />
+      {/* QR Verification Modal (mounted lazily on open) */}
+      {isQROpen && (
+        <QRDialog
+          isOpen={isQROpen}
+          onClose={() => setIsQROpen(false)}
+          registryId={data.profile.registryId}
+          fullName={data.profile.fullName}
+          verificationUrl={verificationUrl}
+        />
+      )}
     </div>
   );
 }

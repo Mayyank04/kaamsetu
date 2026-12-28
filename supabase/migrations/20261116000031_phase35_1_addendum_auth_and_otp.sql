@@ -115,8 +115,16 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS trg_check_worker_booking_eligibility ON public.service_bookings;
-CREATE TRIGGER trg_check_worker_booking_eligibility
-    BEFORE INSERT ON public.service_bookings
-    FOR EACH ROW
-    EXECUTE FUNCTION public.check_worker_booking_eligibility();
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_name = 'service_bookings'
+    ) THEN
+        DROP TRIGGER IF EXISTS trg_check_worker_booking_eligibility ON public.service_bookings;
+        CREATE TRIGGER trg_check_worker_booking_eligibility
+            BEFORE INSERT ON public.service_bookings
+            FOR EACH ROW
+            EXECUTE FUNCTION public.check_worker_booking_eligibility();
+    END IF;
+END $$;

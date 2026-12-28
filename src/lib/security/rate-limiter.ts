@@ -8,8 +8,11 @@
  * Domain separation prevents key collisions across phone:send, phone:verify, and ip:send.
  */
 
+import { assertServerOnly } from "@/server/guard/server-only";
 import * as crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+assertServerOnly("src/lib/security/rate-limiter");
 import { isConfigured } from "@/lib/env";
 import { assertCryptographicKeyQuality } from "@/lib/crypto/key-validator";
 
@@ -821,5 +824,100 @@ export async function validatePayoutRateLimit(
       remainingSeconds: 60,
       reason: "Payout service temporarily unavailable. Please try again shortly.",
     };
+  }
+}
+
+/**
+ * Distributed rate limiter for public / compute-expensive endpoints
+ * (Translation, TTS, Gemini AI skill extraction).
+ * Strictly fails closed in live production; degrades safely in offline non-prod tests.
+ */
+export async function validatePublicUtilityRateLimit(
+  namespace: "api:translate" | "api:translate:detect" | "api:voice:tts" | "api:ai:extract",
+  clientIp: string = "127.0.0.1",
+  maxRequests: number = 30,
+  windowSeconds: number = 60
+): Promise<RateLimitResult> {
+  const isStrictLiveProduction =
+    (process.env.NODE_ENV as string) === "production" &&
+    process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo";
+
+  try {
+    const key = hashRateLimitKey(namespace, clientIp);
+    const result = await checkRateLimit(key, maxRequests, windowSeconds, windowSeconds);
+    if (!result.allowed) {
+      return {
+        allowed: false,
+        remainingSeconds: result.remainingSeconds || windowSeconds,
+        statusCode: result.isInfrastructureError ? 503 : 429,
+        errorCode: result.errorCode || "RATE_LIMITED",
+        reason:
+          result.reason ||
+          `Too many requests. Please wait ${result.remainingSeconds || windowSeconds} seconds and try again.`,
+      };
+    }
+    return { allowed: true };
+  } catch {
+    if (isStrictLiveProduction) {
+      return {
+        allowed: false,
+        remainingSeconds: 60,
+        statusCode: 503,
+        isInfrastructureError: true,
+        errorCode: "RATE_LIMIT_INFRASTRUCTURE_UNAVAILABLE",
+        reason: "Service rate limiter temporarily unavailable. Please retry shortly.",
+      };
+    }
+    return { allowed: true };
+  }
+}
+
+/**
+ * Distributed rate limiter for booking creation (anti-spam / booking flood protection).
+ * Max 10 bookings per 10 minutes per user; max 25 per 10 minutes per IP.
+ */
+export async function validateBookingCreationRateLimit(
+  userId: string,
+  clientIp: string = "127.0.0.1"
+): Promise<RateLimitResult> {
+  const isStrictLiveProduction =
+    (process.env.NODE_ENV as string) === "production" &&
+    process.env.KAAMSETU_DEPLOYMENT_ENV !== "demo";
+
+  try {
+    const userKey = hashRateLimitKey("booking:create:user", userId);
+    const userCheck = await checkRateLimit(userKey, 10, 600, 600);
+    if (!userCheck.allowed) {
+      return {
+        allowed: false,
+        remainingSeconds: userCheck.remainingSeconds || 600,
+        statusCode: userCheck.isInfrastructureError ? 503 : 429,
+        reason: "Too many booking requests created recently. Please wait before submitting another.",
+      };
+    }
+
+    const ipKey = hashRateLimitKey("booking:create:ip", clientIp);
+    const ipCheck = await checkRateLimit(ipKey, 25, 600, 600);
+    if (!ipCheck.allowed) {
+      return {
+        allowed: false,
+        remainingSeconds: ipCheck.remainingSeconds || 600,
+        statusCode: ipCheck.isInfrastructureError ? 503 : 429,
+        reason: "Too many booking requests from your network. Please wait and try again.",
+      };
+    }
+
+    return { allowed: true };
+  } catch {
+    if (isStrictLiveProduction) {
+      return {
+        allowed: false,
+        remainingSeconds: 60,
+        statusCode: 503,
+        isInfrastructureError: true,
+        reason: "Booking rate limiter temporarily unavailable. Please retry shortly.",
+      };
+    }
+    return { allowed: true };
   }
 }

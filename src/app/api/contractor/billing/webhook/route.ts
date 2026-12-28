@@ -42,19 +42,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Malformed JSON payload" }, { status: 400 });
     }
 
-    const eventId = parsed.id || parsed.event_id || req.headers.get("x-razorpay-event-id") || `evt_${Date.now()}`;
+    const eventId =
+      parsed.id ||
+      parsed.event_id ||
+      req.headers.get("x-razorpay-event-id") ||
+      `evt_${Date.now()}`;
     const eventType = parsed.event || parsed.event_type || "payment.captured";
-    const payload = parsed.payload?.payment?.entity || parsed.payload || parsed;
+    const gateway = parsed.gateway || (req.headers.get("x-razorpay-signature") ? "razorpay" : "sandbox");
+    const payload =
+      parsed.payload?.refund?.entity ||
+      parsed.payload?.payment?.entity ||
+      parsed.payload ||
+      parsed;
 
-    // 4. Process Event with Idempotency
+    // 4. Process Event with Durable & Sandbox Event-ID Idempotency
     const result = await processPaymentWebhookEvent({
       eventId,
       eventType,
       payload,
+      gateway,
+      signatureVerified: true,
+      eventTimestampIso: replayCheck.eventTimestampIso,
     });
 
     if (!result.success) {
-      return NextResponse.json({ error: result.error || "Event processing failed" }, { status: 500 });
+      return NextResponse.json(
+        { error: result.error || "Event processing failed" },
+        { status: result.statusCode || 500 }
+      );
     }
 
     return NextResponse.json({
@@ -62,6 +77,7 @@ export async function POST(req: NextRequest) {
       duplicate: result.duplicate,
       processed: !result.duplicate,
       orderReference: result.order?.order_reference,
+      orderStatus: result.order?.status,
     });
   } catch (err: any) {
     logger.error("Unhandled exception in payment webhook endpoint", { error: String(err) });

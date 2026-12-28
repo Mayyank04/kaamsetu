@@ -6,84 +6,92 @@ import {
   RegionalOperatingReviewRecord,
 } from "@/lib/regional/regional-operating-standard-service";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 
 export async function GET(req: NextRequest) {
-  try { await requireAdmin(); } catch (authError) { return handleApiError(authError); }
   try {
-    const supabase = createAdminClient();
+    await requireAdmin();
+  } catch (authError) {
+    return handleApiError(authError);
+  }
+
+  try {
     const { searchParams } = new URL(req.url);
     const regionCode = searchParams.get("region");
+    const isStrictLive = process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
 
-    const reviews: RegionalOperatingReviewRecord[] = [
-      evaluateRegionalOperatingStandard({
-        regionCode: "IN-AS",
-        regionName: "Assam",
-        districtName: "Kamrup Metropolitan (Guwahati)",
-        reviewCycle: "2026-Q4-CYCLE-01",
-        operatingStatus: "active",
-        supply: {
-          registeredWorkers: 1450,
-          contactableWorkers: 1380,
-          availableWorkers: 850,
-          verifiedWorkers: 1200,
-          recentCompletedWork: 395,
-          independentlyVerifiedPayments: 388,
-          inactiveWorkers: 400,
-        },
-        sropChecksPassed: 12, // 100% SROP compliance
-        leadReviewer: "KAAMSETU-SROP-AUDITOR-ASSAM-01",
-      }),
-      evaluateRegionalOperatingStandard({
-        regionCode: "IN-ML",
-        regionName: "Meghalaya",
-        districtName: "East Khasi Hills (Shillong)",
-        reviewCycle: "2026-Q4-CYCLE-01",
-        operatingStatus: "active",
-        supply: {
-          registeredWorkers: 420,
-          contactableWorkers: 390,
-          availableWorkers: 280,
-          verifiedWorkers: 350,
-          recentCompletedWork: 138,
-          independentlyVerifiedPayments: 135,
-          inactiveWorkers: 100,
-        },
-        sropChecksPassed: 11, // 91.7% SROP compliance
-        leadReviewer: "KAAMSETU-SROP-AUDITOR-MEGHALAYA-01",
-      }),
-      evaluateRegionalOperatingStandard({
-        regionCode: "IN-WB-SIL",
-        regionName: "Siliguri Transit Corridor",
-        districtName: "Darjeeling / Jalpaiguri border",
-        reviewCycle: "2026-Q4-CYCLE-01",
-        operatingStatus: "conditionally_ready",
-        supply: {
-          registeredWorkers: 180,
-          contactableWorkers: 160,
-          availableWorkers: 95,
-          verifiedWorkers: 140,
-          recentCompletedWork: 38,
-          independentlyVerifiedPayments: 35,
-          inactiveWorkers: 60,
-        },
-        sropChecksPassed: 8,
-        leadReviewer: "KAAMSETU-SROP-AUDITOR-SILIGURI-01",
-        limitationsNotes: "Field office lease pending. Anti-override invariant strictly blocks activation.",
-      }),
-    ];
-
-    let filtered = reviews;
-    if (regionCode) {
-      filtered = reviews.filter((r) => r.regionCode.toLowerCase() === regionCode.toLowerCase());
+    if (!isConfigured.supabase) {
+      if (isStrictLive) {
+        return NextResponse.json(
+          { success: false, error: "Database unavailable for regional operating reviews." },
+          { status: 503 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        dataSource: "empty_unconfigured_local",
+        containsSimulatedData: false,
+        count: 0,
+        reviews: [],
+        timestamp: new Date().toISOString(),
+      });
     }
+
+    const supabase = createAdminClient();
+    let query = supabase
+      .from("regional_market_evaluations")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (regionCode) {
+      query = query.ilike("region_code", regionCode);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      return NextResponse.json(
+        { success: false, error: "Failed to query regional operating review records." },
+        { status: 500 }
+      );
+    }
+
+    const reviews: RegionalOperatingReviewRecord[] = (data || []).map((row) => {
+      const registered = Number(row.registered_workers_count || 0);
+      const available = Number(row.available_workers_count || 0);
+      return evaluateRegionalOperatingStandard({
+        regionCode: row.region_code,
+        regionName: row.region_name,
+        districtName: row.district_name,
+        reviewCycle: String(row.created_at || "").slice(0, 10) || "db-recorded",
+        operatingStatus: row.operational_status === "active" ? "active" : "conditionally_ready",
+        supply: {
+          registeredWorkers: registered,
+          contactableWorkers: Number(row.consenting_workers_count || 0),
+          availableWorkers: available,
+          verifiedWorkers: Number(row.discoverable_workers_count || 0),
+          recentCompletedWork: Number(row.completed_jobs_count || 0),
+          independentlyVerifiedPayments: Number(row.paid_work_count || 0),
+          inactiveWorkers: Math.max(0, registered - available),
+        },
+        sropChecksPassed: row.mandatory_gates_satisfied ? 12 : 6,
+        leadReviewer: row.evaluator_identity || "database_record",
+        limitationsNotes: row.limitations_notes || undefined,
+      });
+    });
 
     return NextResponse.json({
       success: true,
-      count: filtered.length,
-      reviews: filtered,
+      dataSource: "authoritative_database",
+      containsSimulatedData: false,
+      count: reviews.length,
+      reviews,
       timestamp: new Date().toISOString(),
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch {
+    return NextResponse.json(
+      { error: "An internal server error occurred. Please try again later." },
+      { status: 500 }
+    );
   }
 }

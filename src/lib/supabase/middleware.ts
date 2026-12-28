@@ -83,8 +83,11 @@ async function verifyMiddlewareSessionToken(token: string): Promise<any | null> 
 }
 
 export async function updateSession(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
   let supabaseResponse = NextResponse.next({
-    request,
+    request: {
+      headers: requestHeaders,
+    },
   });
 
   // 1. Supabase Auth Session (if live Supabase is configured)
@@ -103,8 +106,11 @@ export async function updateSession(request: NextRequest) {
               cookiesToSet.forEach(({ name, value }) =>
                 request.cookies.set(name, value)
               );
+              const updatedHeaders = new Headers(request.headers);
               supabaseResponse = NextResponse.next({
-                request,
+                request: {
+                  headers: updatedHeaders,
+                },
               });
               cookiesToSet.forEach(({ name, value, options }) =>
                 supabaseResponse.cookies.set(name, value, options)
@@ -120,7 +126,23 @@ export async function updateSession(request: NextRequest) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        return { supabaseResponse, user, isDemo: false };
+        // Resolve authoritative role strictly from public.profiles (never client-editable user_metadata)
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("role, account_status")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (!profile || (profile.account_status && profile.account_status !== "active")) {
+          return { supabaseResponse, user: null, trustedRole: undefined, isDemo: false };
+        }
+
+        return {
+          supabaseResponse,
+          user,
+          trustedRole: profile.role as string | undefined,
+          isDemo: false,
+        };
       }
     } catch {
       // Supabase connection error fallback
@@ -138,17 +160,13 @@ export async function updateSession(request: NextRequest) {
           id: verifiedPayload.userId,
           role: verifiedPayload.role,
           email: verifiedPayload.email || verifiedPayload.phone || null,
-          user_metadata: {
-            phone: verifiedPayload.phone || null,
-            email: verifiedPayload.email || null,
-            role: verifiedPayload.role,
-          },
         } as any,
+        trustedRole: String(verifiedPayload.role),
         isDemo: false,
       };
     }
   }
 
   // Truly unauthenticated visitor
-  return { supabaseResponse, user: null, isDemo: false };
+  return { supabaseResponse, user: null, trustedRole: undefined, isDemo: false };
 }

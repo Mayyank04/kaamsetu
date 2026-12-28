@@ -5,26 +5,66 @@ import {
   Briefcase,
   MapPin,
   Calendar,
-  Clock,
   CheckCircle2,
   XCircle,
   Phone,
   IndianRupee,
-  Layers,
-  Filter,
+  Wrench,
+  Lock,
+  Bell,
+  CheckCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { DashboardBooking } from "@/types/dashboard";
+import type { DemoNotificationRecord } from "@/lib/demo/local-demo-store";
 
 interface JobRequestsProps {
   bookings: DashboardBooking[];
-  onUpdateStatus: (bookingId: string, status: "confirmed" | "completed" | "cancelled") => Promise<void>;
+  onUpdateStatus: (
+    bookingId: string,
+    status: "confirmed" | "in_progress" | "completed" | "cancelled",
+    cancellationReason?: string
+  ) => Promise<void>;
 }
 
 export function JobRequests({ bookings, onUpdateStatus }: JobRequestsProps) {
-  const [filter, setFilter] = React.useState<"all" | "requested" | "confirmed" | "completed">("all");
+  const [filter, setFilter] = React.useState<
+    "all" | "requested" | "confirmed" | "in_progress" | "completed"
+  >("all");
   const [updatingId, setUpdatingId] = React.useState<string | null>(null);
+  const [declineId, setDeclineId] = React.useState<string | null>(null);
+  const [declineReason, setDeclineReason] = React.useState("");
+  const [notifications, setNotifications] = React.useState<DemoNotificationRecord[]>([]);
+  const [unreadCount, setUnreadCount] = React.useState(0);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch("/api/notifications", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.success) return;
+        setNotifications(Array.isArray(json.data) ? json.data : []);
+        setUnreadCount(Number(json.meta?.unreadCount ?? 0));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [bookings]);
+
+  const handleMarkAllRead = async () => {
+    const res = await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markAllRead: true }),
+    });
+    if (res.ok) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadCount(0);
+    }
+  };
 
   const filteredBookings = bookings.filter((b) => {
     if (filter === "all") return true;
@@ -33,11 +73,16 @@ export function JobRequests({ bookings, onUpdateStatus }: JobRequestsProps) {
 
   const handleAction = async (
     bookingId: string,
-    status: "confirmed" | "completed" | "cancelled"
+    status: "confirmed" | "in_progress" | "completed" | "cancelled",
+    reason?: string
   ) => {
     setUpdatingId(bookingId);
     try {
-      await onUpdateStatus(bookingId, status);
+      await onUpdateStatus(bookingId, status, reason);
+      if (status === "cancelled") {
+        setDeclineId(null);
+        setDeclineReason("");
+      }
     } finally {
       setUpdatingId(null);
     }
@@ -47,26 +92,32 @@ export function JobRequests({ bookings, onUpdateStatus }: JobRequestsProps) {
     switch (status) {
       case "requested":
         return (
-          <Badge className="bg-sand/30 text-sand-800 border-sand/40 text-[10px] font-mono">
+          <Badge variant="provisional" className="text-[10px] font-mono">
             PENDING APPROVAL
           </Badge>
         );
       case "confirmed":
         return (
-          <Badge className="bg-emerald-500/15 text-emerald-800 border-emerald-500/30 text-[10px] font-mono">
-            CONFIRMED
+          <Badge variant="verified" className="text-[10px] font-mono">
+            ACCEPTED
+          </Badge>
+        );
+      case "in_progress":
+        return (
+          <Badge variant="verified" className="text-[10px] font-mono">
+            WORK IN PROGRESS
           </Badge>
         );
       case "completed":
         return (
-          <Badge className="bg-forest/15 text-forest border-forest/30 text-[10px] font-mono">
+          <Badge variant="default" className="text-[10px] font-mono">
             COMPLETED
           </Badge>
         );
       case "cancelled":
         return (
-          <Badge variant="outline" className="text-charcoal-muted text-[10px] font-mono">
-            DECLINED
+          <Badge variant="outline" className="text-[10px] font-mono">
+            CANCELLED / DECLINED
           </Badge>
         );
       default:
@@ -75,153 +126,278 @@ export function JobRequests({ bookings, onUpdateStatus }: JobRequestsProps) {
   };
 
   return (
-    <div className="rounded-md bg-card border border-forest/15 shadow-sovereign-sm p-6 sm:p-8 space-y-6">
+    <div className="rounded-md bg-card border border-border shadow-sovereign-sm p-5 sm:p-7 space-y-6">
+      {/* Unread Booking Notifications Strip */}
+      {unreadCount > 0 && (
+        <div
+          className="p-3.5 rounded-sm bg-surface-elevated border border-border-strong flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+          data-testid="worker-notifications-banner"
+        >
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex items-center gap-2 text-xs font-bold text-brand-ink">
+              <Bell className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{unreadCount} unread booking update{unreadCount === 1 ? "" : "s"}</span>
+            </div>
+            {notifications[0] && (
+              <p className="text-xs text-muted-foreground truncate">
+                {notifications[0].title} — {notifications[0].body}
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleMarkAllRead}
+            className="min-h-[40px] text-xs gap-1.5 shrink-0 self-start sm:self-center"
+          >
+            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            Mark read
+          </Button>
+        </div>
+      )}
+
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-forest/10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-divider">
         <div>
           <div className="flex items-center gap-2">
-            <Briefcase className="w-5 h-5 text-forest" />
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-forest">
-              Client Service Inquiries
+            <Briefcase className="w-5 h-5 text-brand-ink" aria-hidden="true" />
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-brand-ink">
+              Client Service Bookings
             </h2>
           </div>
-          <p className="text-xs text-charcoal-muted mt-0.5">
-            Manage incoming direct service requests from clients and commercial contractors.
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Accept, start on-site, complete, or decline incoming requests. Completed bookings update your earnings ledger with ₹0.00 commission.
           </p>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 bg-forest/5 p-1 rounded-md border border-forest/10 self-start sm:self-auto text-xs">
-          {(["all", "requested", "confirmed", "completed"] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setFilter(tab)}
-              className={`px-3 py-1.5 rounded-lg font-medium transition-all capitalize text-xs ${
-                filter === tab
-                  ? "bg-forest text-ivory shadow-xs"
-                  : "text-charcoal-muted hover:text-forest"
-              }`}
-            >
-              {tab === "all" ? "All Inquiries" : tab}
-            </button>
-          ))}
+        {/* Filter Controls */}
+        <div
+          role="group"
+          aria-label="Filter bookings by status"
+          className="flex flex-wrap items-center gap-1 bg-surface-subtle p-1 rounded-sm border border-border self-start sm:self-auto"
+        >
+          {(["all", "requested", "confirmed", "in_progress", "completed"] as const).map(
+            (tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setFilter(tab)}
+                className={`px-3 py-2 rounded-xs font-semibold transition-colors capitalize text-xs min-h-[40px] ${
+                  filter === tab
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-brand-ink"
+                }`}
+              >
+                {tab === "in_progress" ? "In Progress" : tab}
+              </button>
+            )
+          )}
         </div>
       </div>
 
       {/* Bookings List */}
       {filteredBookings.length === 0 ? (
-        <div className="p-8 text-center rounded-md bg-forest/5 border border-forest/10 text-xs text-charcoal-muted">
-          No bookings matching &quot;{filter}&quot; filter.
+        <div className="p-8 text-center rounded-md bg-surface-elevated border border-border text-xs text-muted-foreground">
+          {bookings.length === 0
+            ? "No client bookings recorded yet. When customers request your service, bookings will appear here."
+            : `No bookings matching the "${filter}" filter.`}
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredBookings.map((b) => (
-            <div
-              key={b.id}
-              className="p-5 rounded-md border border-forest/15 bg-card hover:border-forest/30 shadow-sovereign-xs transition-all space-y-3"
-            >
-              {/* Top Meta */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-forest/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-forest">
-                    {b.bookingReference}
-                  </span>
-                  <span className="text-charcoal-muted text-xs">•</span>
-                  <span className="font-semibold text-xs text-forest">
-                    {b.clientName}
-                  </span>
+          {filteredBookings.map((b) => {
+            const amount = b.finalCost ?? b.estimatedCost;
+            const contactUnlocked = b.status === "confirmed" || b.status === "in_progress";
+            return (
+              <div
+                key={b.id}
+                className="p-5 rounded-md border border-border bg-surface-elevated space-y-3"
+                data-testid={`worker-booking-card-${b.bookingReference}`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-divider pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-brand-ink">
+                      {b.bookingReference}
+                    </span>
+                    <span className="text-muted-foreground text-xs">·</span>
+                    <span className="font-semibold text-xs text-foreground">
+                      {b.clientName}
+                    </span>
+                    {(b.rescheduleCount || 0) > 0 && (
+                      <Badge variant="outline" className="text-[10px] font-mono">
+                        Rescheduled ×{b.rescheduleCount}
+                      </Badge>
+                    )}
+                    {b.disputeStatus === "open" && (
+                      <Badge variant="provisional" className="text-[10px] font-mono">
+                        Support Open
+                      </Badge>
+                    )}
+                  </div>
+                  <div>{getStatusBadge(b.status)}</div>
                 </div>
-                <div>{getStatusBadge(b.status)}</div>
-              </div>
 
-              {/* Service Details */}
-              <div className="space-y-1">
-                <h4 className="font-serif font-bold text-base text-forest">
-                  {b.serviceTitle}
-                </h4>
-                {b.description && (
-                  <p className="text-xs text-charcoal-muted leading-relaxed">
-                    {b.description}
-                  </p>
-                )}
-              </div>
+                <div className="space-y-1">
+                  <h4 className="font-serif font-bold text-base text-brand-ink">
+                    {b.serviceTitle}
+                  </h4>
+                  {b.description && (
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {b.description}
+                    </p>
+                  )}
+                </div>
 
-              {/* Info Chips */}
-              <div className="flex flex-wrap items-center gap-3 text-xs text-charcoal-muted pt-1">
-                <span className="inline-flex items-center gap-1.5 bg-forest/5 px-2.5 py-1 rounded border border-forest/10 font-mono">
-                  <Calendar className="w-3.5 h-3.5 text-forest" />
-                  {new Date(b.scheduledStart).toLocaleDateString("en-IN", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-
-                <span className="inline-flex items-center gap-1.5 bg-forest/5 px-2.5 py-1 rounded border border-forest/10">
-                  <MapPin className="w-3.5 h-3.5 text-forest" />
-                  {b.locationAddress}, {b.locationCity}
-                </span>
-
-                {b.estimatedCost && (
-                  <span className="inline-flex items-center gap-1.5 bg-sand/20 px-2.5 py-1 rounded border border-sand/30 font-bold text-forest">
-                    <IndianRupee className="w-3.5 h-3.5 text-forest" />
-                    Est. ₹{b.estimatedCost.toLocaleString("en-IN")}
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground pt-1">
+                  <span className="inline-flex items-center gap-1.5 bg-surface-subtle px-2.5 py-1 rounded-xs border border-border font-mono">
+                    <Calendar className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
+                    {new Date(b.scheduledStart).toLocaleString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
                   </span>
+
+                  <span className="inline-flex items-center gap-1.5 bg-surface-subtle px-2.5 py-1 rounded-xs border border-border">
+                    <MapPin className="w-3.5 h-3.5 text-brand-ink" aria-hidden="true" />
+                    {b.locationAddress}, {b.locationCity}
+                  </span>
+
+                  {amount !== null && amount !== undefined && amount > 0 && (
+                    <span className="inline-flex items-center gap-1 bg-surface-subtle px-2.5 py-1 rounded-xs border border-border font-bold text-brand-ink tabular-nums">
+                      <IndianRupee className="w-3.5 h-3.5" aria-hidden="true" />
+                      {amount.toLocaleString("en-IN")} (₹0.00 fee)
+                    </span>
+                  )}
+
+                  {contactUnlocked && b.clientPhone ? (
+                    <a
+                      href={`tel:${b.clientPhone}`}
+                      className="inline-flex items-center gap-1.5 bg-status-success-bg text-status-success px-2.5 py-1 rounded-xs border border-status-success/25 font-medium"
+                    >
+                      <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                      {b.clientPhone}
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 bg-surface-subtle px-2.5 py-1 rounded-xs border border-border text-[11px]">
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                      {b.status === "requested"
+                        ? "Phone unlocks after acceptance"
+                        : "Contact privacy archived"}
+                    </span>
+                  )}
+                </div>
+
+                {/* Inline Decline Reason Input */}
+                {declineId === b.id && b.status === "requested" && (
+                  <div className="p-3 rounded-sm bg-destructive/5 border border-destructive/25 flex flex-col sm:flex-row gap-2">
+                    <Input
+                      type="text"
+                      placeholder="Optional reason for declining (e.g. schedule full)..."
+                      value={declineReason}
+                      onChange={(e) => setDeclineReason(e.target.value)}
+                      className="h-11 text-xs flex-1"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={updatingId === b.id}
+                        onClick={() => handleAction(b.id, "cancelled", declineReason)}
+                        className="min-h-[44px] text-xs px-4"
+                      >
+                        Confirm Decline
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDeclineId(null)}
+                        className="min-h-[44px] text-xs"
+                      >
+                        Back
+                      </Button>
+                    </div>
+                  </div>
                 )}
 
-                {b.clientPhone && b.status === "confirmed" && (
-                  <a
-                    href={`tel:${b.clientPhone}`}
-                    className="inline-flex items-center gap-1.5 bg-emerald-500/10 text-emerald-800 px-2.5 py-1 rounded border border-emerald-500/20 hover:bg-emerald-500/20 font-medium"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    {b.clientPhone}
-                  </a>
-                )}
-              </div>
+                <div className="pt-2 flex flex-wrap items-center gap-2 justify-end">
+                  {b.status === "requested" && declineId !== b.id && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingId === b.id}
+                        onClick={() => setDeclineId(b.id)}
+                        data-testid={`btn-worker-decline-${b.bookingReference}`}
+                        className="text-destructive border-destructive/30 hover:bg-destructive/10 min-h-[44px] text-xs"
+                      >
+                        <XCircle className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                        Decline
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={updatingId === b.id}
+                        onClick={() => handleAction(b.id, "confirmed")}
+                        data-testid={`btn-worker-accept-${b.bookingReference}`}
+                        className="min-h-[44px] text-xs px-4"
+                      >
+                        <CheckCircle2 className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                        Accept Booking
+                      </Button>
+                    </>
+                  )}
 
-              {/* Action Buttons */}
-              <div className="pt-2 flex flex-wrap items-center gap-2 justify-end">
-                {b.status === "requested" && (
-                  <>
+                  {b.status === "confirmed" && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingId === b.id}
+                        onClick={() => handleAction(b.id, "in_progress")}
+                        data-testid={`btn-worker-start-${b.bookingReference}`}
+                        className="min-h-[44px] text-xs px-4"
+                      >
+                        <Wrench className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                        Start Work On-Site
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={updatingId === b.id}
+                        onClick={() => handleAction(b.id, "completed")}
+                        data-testid={`btn-worker-complete-${b.bookingReference}`}
+                        className="min-h-[44px] text-xs px-4"
+                      >
+                        <CheckCircle2 className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                        Mark Job Completed
+                      </Button>
+                    </>
+                  )}
+
+                  {b.status === "in_progress" && (
                     <Button
-                      variant="outline"
+                      type="button"
                       size="sm"
                       disabled={updatingId === b.id}
-                      onClick={() => handleAction(b.id, "cancelled")}
-                      className="border-forest/20 text-terracotta hover:bg-terracotta/10 h-8 text-xs"
+                      onClick={() => handleAction(b.id, "completed")}
+                      data-testid={`btn-worker-complete-${b.bookingReference}`}
+                      className="min-h-[44px] text-xs px-4"
                     >
-                      <XCircle className="w-3.5 h-3.5 mr-1.5" />
-                      Decline
+                      <CheckCircle2 className="w-4 h-4 mr-1.5" aria-hidden="true" />
+                      Mark Job Completed
                     </Button>
-                    <Button
-                      size="sm"
-                      disabled={updatingId === b.id}
-                      onClick={() => handleAction(b.id, "confirmed")}
-                      className="bg-forest hover:bg-forest-600 text-ivory h-8 text-xs px-4"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-sand" />
-                      Accept Booking
-                    </Button>
-                  </>
-                )}
-
-                {b.status === "confirmed" && (
-                  <Button
-                    size="sm"
-                    disabled={updatingId === b.id}
-                    onClick={() => handleAction(b.id, "completed")}
-                    className="bg-forest hover:bg-forest-600 text-ivory h-8 text-xs px-4"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-emerald-300" />
-                    Mark Job Completed
-                  </Button>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

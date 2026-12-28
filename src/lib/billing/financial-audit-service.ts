@@ -10,6 +10,19 @@
  */
 
 import { SupabaseClient } from "@supabase/supabase-js";
+import { paiseToRupees, rupeesToPaise } from "@/server/domain/financial-rules";
+
+export type FinancialExceptionType =
+  | "refund"
+  | "chargeback"
+  | "duplicate_webhook_attempt"
+  | "disputed_tax"
+  | "unreconciled_gateway_difference"
+  | "gateway_fee_mismatch"
+  | "amount_mismatch"
+  | "currency_mismatch"
+  | "orphaned_gateway_payment"
+  | "worker_commission_violation";
 
 export interface TransactionReconciliationReport {
   grossCollections: number;
@@ -24,6 +37,17 @@ export interface TransactionReconciliationReport {
   oneTimeFeesExcludedFromArr: number;
   workerCommissionAmount: number; // MUST BE EXACTLY 0.00
   workerCommissionPercentage: number; // MUST BE EXACTLY 0.00
+  // Exact integer minor units (paise)
+  grossCollectionsPaise: number;
+  netRevenuePaise: number;
+  cgstTotalPaise: number;
+  sgstTotalPaise: number;
+  igstTotalPaise: number;
+  refundsTotalPaise: number;
+  activeRecurringMrrPaise: number;
+  annualRecurringRevenuePaise: number;
+  oneTimeFeesExcludedFromArrPaise: number;
+  workerCommissionPaise: number;
 }
 
 export interface RegionalUnitEconomicsInput {
@@ -49,29 +73,29 @@ export interface RegionalUnitEconomicsOutput {
 }
 
 /**
- * Computes regional unit economics and contribution margin.
+ * Computes regional unit economics and contribution margin using exact integer paise math.
  */
 export function computeRegionalUnitEconomics(input: RegionalUnitEconomicsInput): RegionalUnitEconomicsOutput {
-  const netRevenue = input.monthlySaaSRecurringRevenue;
-  const totalDirectCosts =
-    input.directFieldCoordinatorCosts +
-    input.cloudHostingAndAiCosts +
-    input.smsOtpAndPaymentGatewayFees;
+  const netRevenuePaise = rupeesToPaise(input.monthlySaaSRecurringRevenue);
+  const totalDirectCostsPaise =
+    rupeesToPaise(input.directFieldCoordinatorCosts) +
+    rupeesToPaise(input.cloudHostingAndAiCosts) +
+    rupeesToPaise(input.smsOtpAndPaymentGatewayFees);
 
-  const contributionMargin = Math.round((netRevenue - totalDirectCosts) * 100) / 100;
+  const contributionMarginPaise = netRevenuePaise - totalDirectCostsPaise;
   const marginPercentage =
-    netRevenue > 0
-      ? Math.round((contributionMargin / netRevenue) * 10000) / 100
+    netRevenuePaise > 0
+      ? Math.round((contributionMarginPaise / netRevenuePaise) * 10000) / 100
       : -100.0;
 
   const costPerActiveWorker =
     input.activeWorkerCount > 0
-      ? Math.round((totalDirectCosts / input.activeWorkerCount) * 100) / 100
+      ? paiseToRupees(Math.round(totalDirectCostsPaise / input.activeWorkerCount))
       : 0;
 
   const revenuePerContractor =
     input.verifiedContractorCount > 0
-      ? Math.round((netRevenue / input.verifiedContractorCount) * 100) / 100
+      ? paiseToRupees(Math.round(netRevenuePaise / input.verifiedContractorCount))
       : 0;
 
   let operationalRating: RegionalUnitEconomicsOutput["operationalRating"] = "sustainable";
@@ -89,9 +113,9 @@ export function computeRegionalUnitEconomics(input: RegionalUnitEconomicsInput):
 
   return {
     regionId: input.regionId,
-    netSaasRevenue: netRevenue,
-    totalDirectCosts,
-    contributionMargin,
+    netSaasRevenue: paiseToRupees(netRevenuePaise),
+    totalDirectCosts: paiseToRupees(totalDirectCostsPaise),
+    contributionMargin: paiseToRupees(contributionMarginPaise),
     contributionMarginPercentage: marginPercentage,
     costPerActiveWorker,
     revenuePerContractor,
@@ -100,7 +124,8 @@ export function computeRegionalUnitEconomics(input: RegionalUnitEconomicsInput):
 }
 
 /**
- * Reconciles batch transactions ensuring 0% worker commission and accounting purity.
+ * Reconciles batch transactions strictly in integer minor units (paise),
+ * ensuring 0% worker commission and accounting purity with zero float drift.
  */
 export function reconcileFinancialTransactions(transactions: Array<{
   id: string;
@@ -112,57 +137,73 @@ export function reconcileFinancialTransactions(transactions: Array<{
   status: string;
   workerCommissionExtracted?: number;
 }>): TransactionReconciliationReport {
-  let gross = 0;
-  let net = 0;
-  let cgst = 0;
-  let sgst = 0;
-  let igst = 0;
-  let refunds = 0;
-  let mrr = 0;
-  let oneTime = 0;
-  let workerCommission = 0;
+  let grossPaise = 0;
+  let netPaise = 0;
+  let cgstPaise = 0;
+  let sgstPaise = 0;
+  let igstPaise = 0;
+  let refundsPaise = 0;
+  let mrrPaise = 0;
+  let oneTimePaise = 0;
+  let workerCommissionPaise = 0;
 
   for (const tx of transactions) {
     if (tx.workerCommissionExtracted && tx.workerCommissionExtracted > 0) {
-      workerCommission += tx.workerCommissionExtracted;
+      workerCommissionPaise += rupeesToPaise(tx.workerCommissionExtracted);
     }
 
+    const baseP = rupeesToPaise(tx.baseAmount);
+
     if (tx.type === "refund") {
-      refunds += tx.baseAmount;
+      refundsPaise += baseP;
       continue;
     }
 
-    if (tx.status === "paid") {
-      net += tx.baseAmount;
-      cgst += tx.cgst;
-      sgst += tx.sgst;
-      igst += tx.igst;
-      gross += tx.baseAmount + tx.cgst + tx.sgst + tx.igst;
+    if (tx.status === "paid" || tx.status === "captured") {
+      const cP = rupeesToPaise(tx.cgst);
+      const sP = rupeesToPaise(tx.sgst);
+      const iP = rupeesToPaise(tx.igst);
+
+      netPaise += baseP;
+      cgstPaise += cP;
+      sgstPaise += sP;
+      igstPaise += iP;
+      grossPaise += baseP + cP + sP + iP;
 
       if (tx.type === "subscription") {
-        mrr += tx.baseAmount;
+        mrrPaise += baseP;
       } else {
-        oneTime += tx.baseAmount;
+        oneTimePaise += baseP;
       }
     }
   }
 
   // Strict ARR = MRR * 12 (oneTime is strictly excluded from ARR)
-  const arr = mrr * 12;
+  const arrPaise = mrrPaise * 12;
 
   return {
-    grossCollections: Math.round(gross * 100) / 100,
-    netRevenue: Math.round(net * 100) / 100,
-    cgstTotal: Math.round(cgst * 100) / 100,
-    sgstTotal: Math.round(sgst * 100) / 100,
-    igstTotal: Math.round(igst * 100) / 100,
-    refundsTotal: Math.round(refunds * 100) / 100,
+    grossCollections: paiseToRupees(grossPaise),
+    netRevenue: paiseToRupees(netPaise),
+    cgstTotal: paiseToRupees(cgstPaise),
+    sgstTotal: paiseToRupees(sgstPaise),
+    igstTotal: paiseToRupees(igstPaise),
+    refundsTotal: paiseToRupees(refundsPaise),
     discountsTotal: 0.0,
-    activeRecurringMrr: Math.round(mrr * 100) / 100,
-    annualRecurringRevenue: Math.round(arr * 100) / 100,
-    oneTimeFeesExcludedFromArr: Math.round(oneTime * 100) / 100,
-    workerCommissionAmount: workerCommission,
+    activeRecurringMrr: paiseToRupees(mrrPaise),
+    annualRecurringRevenue: paiseToRupees(arrPaise),
+    oneTimeFeesExcludedFromArr: paiseToRupees(oneTimePaise),
+    workerCommissionAmount: paiseToRupees(workerCommissionPaise),
     workerCommissionPercentage: 0.0,
+    grossCollectionsPaise: grossPaise,
+    netRevenuePaise: netPaise,
+    cgstTotalPaise: cgstPaise,
+    sgstTotalPaise: sgstPaise,
+    igstTotalPaise: igstPaise,
+    refundsTotalPaise: refundsPaise,
+    activeRecurringMrrPaise: mrrPaise,
+    annualRecurringRevenuePaise: arrPaise,
+    oneTimeFeesExcludedFromArrPaise: oneTimePaise,
+    workerCommissionPaise,
   };
 }
 
@@ -174,20 +215,33 @@ export async function recordFinancialException(
   input: {
     ledgerEntryId?: string | null;
     invoiceNumber?: string | null;
-    exceptionType: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+    orderReference?: string | null;
+    exceptionType: FinancialExceptionType;
     amount: number;
+    amountPaise?: number;
+    isTestMode?: boolean;
     resolutionNotes?: string;
+    metadata?: Record<string, unknown>;
   }
 ): Promise<{ success: boolean; exceptionId: string }> {
+  const amountPaise =
+    typeof input.amountPaise === "number" && Number.isSafeInteger(input.amountPaise)
+      ? input.amountPaise
+      : rupeesToPaise(input.amount);
+
   const { data, error } = await supabase
     .from("financial_reconciliation_exceptions")
     .insert({
       ledger_entry_id: input.ledgerEntryId || null,
       invoice_number: input.invoiceNumber || null,
+      order_reference: input.orderReference || null,
       exception_type: input.exceptionType,
-      amount: input.amount,
+      amount: paiseToRupees(amountPaise),
+      amount_paise: amountPaise,
+      is_test_mode: input.isTestMode ?? true,
       status: "open",
       resolution_notes: input.resolutionNotes || null,
+      metadata: input.metadata || {},
     })
     .select("id")
     .single();

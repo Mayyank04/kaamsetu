@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { UniversalTranslatorWorkspace } from "./universal-translator-workspace";
+import { useModalFocusTrap } from "@/lib/a11y/use-modal-focus";
 
 interface TranslationDialogProps {
   isOpen: boolean;
@@ -21,10 +22,13 @@ export function TranslationDialog({
   initialTargetLanguage = "as",
   initialSourceLanguage = "auto",
 }: TranslationDialogProps) {
+  const dialogRef = useModalFocusTrap<HTMLDivElement>(isOpen, onClose);
+
   if (!isOpen) return null;
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Universal Language Translator"

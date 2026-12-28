@@ -1,12 +1,13 @@
 import { env, isConfigured } from "@/lib/env";
-import { createSuccessResponse } from "@/lib/error/handler";
+import { SITE_CONFIG, getCanonicalAppUrl } from "@/lib/config/site";
+import { createSuccessResponse } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const commitSha = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT || "local-build";
   const vercelEnv = process.env.VERCEL_ENV || env.NODE_ENV;
-  const authMode = process.env.AUTH_VERIFICATION_MODE || "production";
+  const authMode = process.env.PHONE_OTP_MODE || process.env.AUTH_VERIFICATION_MODE || "production";
 
   return createSuccessResponse({
     status: "healthy",
@@ -22,33 +23,29 @@ export async function GET() {
       region: process.env.VERCEL_REGION || "local",
       deploymentId: process.env.VERCEL_DEPLOYMENT_ID || null,
       deploymentUrl: process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
-      productionUrl: process.env.VERCEL_PROJECT_PRODUCTION_URL
-        ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-        : env.NEXT_PUBLIC_APP_URL || "https://kaamsetu-neon.vercel.app",
+      productionUrl: getCanonicalAppUrl(),
       gitBranch: process.env.VERCEL_GIT_COMMIT_REF || null,
       gitRepository:
         process.env.VERCEL_GIT_REPO_OWNER && process.env.VERCEL_GIT_REPO_SLUG
           ? `${process.env.VERCEL_GIT_REPO_OWNER}/${process.env.VERCEL_GIT_REPO_SLUG}`
-          : "Mayyank04/kaamsetu",
+          : SITE_CONFIG.repository,
       nodeVersion: process.version,
     },
     governance: {
-      classification: "CLASS_B_CONTROLLED_ROLLOUT",
-      platformCommissionAmount: "0.00",
+      classification: SITE_CONFIG.operatingClassification,
+      platformCommissionAmount: SITE_CONFIG.platformCommissionFormatted,
     },
     services: {
       supabase: {
         configured: isConfigured.supabase,
-        url: env.NEXT_PUBLIC_SUPABASE_URL
-          ? env.NEXT_PUBLIC_SUPABASE_URL.replace(/https?:\/\//, "").split(".")[0] + ".supabase.co"
-          : "unconfigured",
+        hostConfigured: Boolean(env.NEXT_PUBLIC_SUPABASE_URL),
       },
       auth: {
         verificationMode: authMode,
       },
       gemini: {
         configured: isConfigured.gemini,
-        model: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+        model: process.env.GEMINI_MODEL || SITE_CONFIG.defaultGeminiModel,
       },
       billing: {
         configured: true,

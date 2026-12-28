@@ -11,6 +11,15 @@ import {
 } from "@/lib/auth/server";
 import { evaluatePayoutProvenance, computeWorkerIncomeTimeline } from "@/lib/worker/worker-outcome-service";
 import { validatePayoutRateLimit } from "@/lib/security/rate-limiter";
+import {
+  isDemoPersistenceAllowed,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
+import {
+  assertFullWageDisbursementPaise,
+  rupeesToPaise,
+} from "@/server/domain/financial-rules";
+import { recordFinancialAuditEvent } from "@/lib/billing/payment-service";
 
 const createPayoutSchema = z.object({
   paymentRecordId: z.string().uuid("Invalid paymentRecordId UUID").optional().nullable(),
@@ -20,6 +29,7 @@ const createPayoutSchema = z.object({
   contractorDeclaredAmount: z.number().positive("contractorDeclaredAmount must be > 0").max(10000000, "Amount exceeds permissible limit"),
   workerAgreedAmount: z.number().positive("workerAgreedAmount must be > 0").max(10000000, "Amount exceeds permissible limit"),
   actualPayoutAmount: z.number().positive("actualPayoutAmount must be > 0").max(10000000, "Amount exceeds permissible limit"),
+  platformCommissionAmount: z.number().optional().default(0),
   currency: z.literal("INR").default("INR"),
   payoutMethod: z.enum(["bank_transfer", "upi", "cash_voucher_verified", "direct_debit"]),
   payoutReference: z.string().min(3, "payoutReference must be at least 3 characters").max(100),
@@ -58,30 +68,47 @@ export async function GET(req: NextRequest) {
       await requireOwnedWorkerProfile(targetWorkerId);
       query = query.eq("worker_profile_id", targetWorkerId);
 
-      if (!isConfigured.supabase) {
-        const demoPayouts = [
-          {
-            id: "payout-mock-01",
-            workerProfileId: targetWorkerId,
-            contractorDeclaredAmount: 1850.0,
-            workerAgreedAmount: 1850.0,
-            actualPayoutAmount: 1850.0,
-            currency: "INR",
-            payoutMethod: "bank_transfer",
-            payoutReference: "REF-VERIFIED-01",
-            payoutDate: new Date().toISOString(),
-            workerConfirmationStatus: "confirmed_received",
-            workerConfirmedAt: new Date().toISOString(),
-            workerDisputedAmount: 0.0,
-          },
-        ];
-        return NextResponse.json({
-          payouts: demoPayouts,
-          totalCount: 1,
-          limit,
-          offset,
-          incomeSummary: computeWorkerIncomeTimeline(targetWorkerId, demoPayouts as any),
-        });
+      if (!isConfigured.supabase || isDemoPersistenceAllowed()) {
+        const localWp = localDemoStore.findWorkerProfileBySlugOrId(targetWorkerId);
+        if (localWp || !isConfigured.supabase) {
+          const completedBookings = localDemoStore
+            .getWorkerBookings(localWp?.id || targetWorkerId)
+            .filter((b) => b.status === "completed");
+
+          const realDemoPayouts = completedBookings.map((b) => {
+            const amount = Number(b.final_cost ?? b.estimated_cost ?? 0);
+            return {
+              id: `payout-bk-${b.id}`,
+              workerProfileId: targetWorkerId,
+              bookingId: b.id,
+              contractorDeclaredAmount: amount,
+              workerAgreedAmount: amount,
+              actualPayoutAmount: amount,
+              platformCommissionAmount: 0.0,
+              currency: "INR",
+              payoutMethod: "upi",
+              payoutReference: b.booking_reference,
+              payoutDate: b.updated_at || b.created_at,
+              workerConfirmationStatus: "confirmed_received",
+              workerConfirmedAt: b.updated_at || b.created_at,
+              workerDisputedAmount: 0.0,
+            };
+          });
+
+          if (!isConfigured.supabase || localWp) {
+            return NextResponse.json({
+              payouts: realDemoPayouts.slice(offset, offset + limit),
+              totalCount: realDemoPayouts.length,
+              limit,
+              offset,
+              platformCommissionAmount: 0.0,
+              incomeSummary: computeWorkerIncomeTimeline(
+                targetWorkerId,
+                realDemoPayouts as any
+              ),
+            });
+          }
+        }
       }
     } else if (user.role === "contractor") {
       // Contractors may strictly only access payouts for organizations they own
@@ -128,7 +155,7 @@ export async function GET(req: NextRequest) {
       .range(offset, offset + limit - 1);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to load payout records." }, { status: 500 });
     }
 
     // Mask sensitive financial fields if accessed across administrative boundaries
@@ -162,7 +189,11 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: any) {
     const status = err.statusCode || (err.name === "AuthError" ? 401 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to load payout records.";
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -182,6 +213,36 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}));
     const parsed = createPayoutSchema.parse(body);
+
+    // Constitutional Zero-Commission & Full-Wage Disbursement Invariant (exact integer paise)
+    try {
+      assertFullWageDisbursementPaise({
+        declaredAmountPaise: rupeesToPaise(parsed.contractorDeclaredAmount),
+        actualPayoutPaise: rupeesToPaise(parsed.actualPayoutAmount),
+        platformCommissionPaise: rupeesToPaise(parsed.platformCommissionAmount ?? 0, {
+          allowNegative: true,
+        }),
+      });
+    } catch (invErr: unknown) {
+      await recordFinancialAuditEvent({
+        organizationId: parsed.contractorOrganizationId,
+        actorUserId: user.id,
+        actorRole: user.role,
+        eventType: "commission_violation_blocked",
+        amountPaise: rupeesToPaise(parsed.contractorDeclaredAmount),
+        summary: invErr instanceof Error ? invErr.message : "Blocked worker wage deduction/commission attempt.",
+      });
+      return NextResponse.json(
+        {
+          error:
+            invErr instanceof Error
+              ? invErr.message
+              : "Constitutional invariant violation: ₹0.00 commission on worker wages is permanently enforced.",
+          code: "CONSTITUTIONAL_COMMISSION_VIOLATION",
+        },
+        { status: 422 }
+      );
+    }
 
     const supabase = createAdminClient();
 
@@ -251,6 +312,7 @@ export async function POST(req: NextRequest) {
           contractor_declared_amount: parsed.contractorDeclaredAmount,
           worker_agreed_amount: parsed.workerAgreedAmount,
           actual_payout_amount: parsed.actualPayoutAmount,
+          platform_commission_amount: 0.0,
           payout_method: parsed.payoutMethod,
           payout_reference: parsed.payoutReference,
           payout_date: parsed.payoutDate || new Date().toISOString(),
@@ -269,6 +331,7 @@ export async function POST(req: NextRequest) {
         contractor_declared_amount: parsed.contractorDeclaredAmount,
         worker_agreed_amount: parsed.workerAgreedAmount,
         actual_payout_amount: parsed.actualPayoutAmount,
+        platform_commission_amount: 0.0,
         payout_method: parsed.payoutMethod,
         payout_reference: parsed.payoutReference,
         payout_date: parsed.payoutDate || new Date().toISOString(),
@@ -281,7 +344,7 @@ export async function POST(req: NextRequest) {
       if (error.code === "23505") {
         return NextResponse.json({ error: "Duplicate payout submission rejected by uniqueness constraint." }, { status: 409 });
       }
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to create payout confirmation." }, { status: 500 });
     }
 
     return NextResponse.json({ payoutConfirmation: data }, { status: 201 });
@@ -290,7 +353,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Validation error", details: err.errors }, { status: 422 });
     }
     const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to record payout confirmation.";
+    return NextResponse.json({ error: message }, { status });
   }
 }
 
@@ -389,7 +456,7 @@ export async function PATCH(req: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json({ error: "Failed to update payout confirmation." }, { status: 500 });
     }
 
     const evaluation = evaluatePayoutProvenance({
@@ -409,6 +476,10 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Validation error", details: err.errors }, { status: 422 });
     }
     const status = err.statusCode || (err.name === "AuthError" ? 403 : 500);
-    return NextResponse.json({ error: err.message }, { status });
+    const message =
+      err?.name === "AuthError" || err?.statusCode
+        ? err.message
+        : "Failed to update payout confirmation.";
+    return NextResponse.json({ error: message }, { status });
   }
 }

@@ -33,13 +33,20 @@ export interface Database {
           id: string;
           role: AppRole;
           full_name: string;
+          email?: string | null;
+          email_verified?: boolean;
           phone: string | null;
+          phone_e164?: string | null;
           avatar_url: string | null;
           is_verified: boolean;
           account_status?: string;
           phone_verification_status?: string;
           verification_method?: string;
           phone_verified?: boolean;
+          mfa_enabled?: boolean;
+          password_changed_at?: string | null;
+          suspended_at?: string | null;
+          deleted_at?: string | null;
           state?: string | null;
           district?: string | null;
           city?: string | null;
@@ -51,13 +58,20 @@ export interface Database {
           id: string;
           role?: AppRole;
           full_name: string;
+          email?: string | null;
+          email_verified?: boolean;
           phone?: string | null;
+          phone_e164?: string | null;
           avatar_url?: string | null;
           is_verified?: boolean;
           account_status?: string;
           phone_verification_status?: string;
           verification_method?: string;
           phone_verified?: boolean;
+          mfa_enabled?: boolean;
+          password_changed_at?: string | null;
+          suspended_at?: string | null;
+          deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -65,13 +79,20 @@ export interface Database {
           id?: string;
           role?: AppRole;
           full_name?: string;
+          email?: string | null;
+          email_verified?: boolean;
           phone?: string | null;
+          phone_e164?: string | null;
           avatar_url?: string | null;
           is_verified?: boolean;
           account_status?: string;
           phone_verification_status?: string;
           verification_method?: string;
           phone_verified?: boolean;
+          mfa_enabled?: boolean;
+          password_changed_at?: string | null;
+          suspended_at?: string | null;
+          deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -189,6 +210,11 @@ export interface Database {
           product_catalog?: VendorProduct[] | Json;
           delivery_available?: boolean;
           contact_preference?: ContactPreference;
+          phone_verification_status?: string;
+          category_slug?: string | null;
+          subcategories?: string[];
+          is_dispatch_eligible?: boolean;
+          dispatch_status?: string;
           created_at: string;
           updated_at: string;
         };
@@ -263,6 +289,11 @@ export interface Database {
           product_catalog?: VendorProduct[] | Json;
           delivery_available?: boolean;
           contact_preference?: ContactPreference;
+          phone_verification_status?: string;
+          category_slug?: string | null;
+          subcategories?: string[];
+          is_dispatch_eligible?: boolean;
+          dispatch_status?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -385,10 +416,20 @@ export interface Database {
           description: string | null;
           location_address: string;
           location_city: string;
+          location_pincode?: string | null;
           scheduled_start: string;
           scheduled_end: string | null;
           estimated_cost: number | null;
           final_cost: number | null;
+          platform_commission_amount?: number;
+          payment_status?: "direct_on_completion" | "pending_settlement" | "settled_direct" | "disputed" | "waived_cancelled";
+          idempotency_key?: string | null;
+          rescheduled_at?: string | null;
+          reschedule_count?: number;
+          reschedule_reason?: string | null;
+          worker_completed_at?: string | null;
+          customer_confirmed_at?: string | null;
+          dispute_status?: "none" | "open" | "under_review" | "resolved";
           status: BookingStatus;
           cancellation_reason: string | null;
           created_at: string;
@@ -403,10 +444,20 @@ export interface Database {
           description?: string | null;
           location_address: string;
           location_city: string;
+          location_pincode?: string | null;
           scheduled_start: string;
           scheduled_end?: string | null;
           estimated_cost?: number | null;
           final_cost?: number | null;
+          platform_commission_amount?: number;
+          payment_status?: "direct_on_completion" | "pending_settlement" | "settled_direct" | "disputed" | "waived_cancelled";
+          idempotency_key?: string | null;
+          rescheduled_at?: string | null;
+          reschedule_count?: number;
+          reschedule_reason?: string | null;
+          worker_completed_at?: string | null;
+          customer_confirmed_at?: string | null;
+          dispute_status?: "none" | "open" | "under_review" | "resolved";
           status?: BookingStatus;
           cancellation_reason?: string | null;
           created_at?: string;
@@ -421,10 +472,20 @@ export interface Database {
           description?: string | null;
           location_address?: string;
           location_city?: string;
+          location_pincode?: string | null;
           scheduled_start?: string;
           scheduled_end?: string | null;
           estimated_cost?: number | null;
           final_cost?: number | null;
+          platform_commission_amount?: number;
+          payment_status?: "direct_on_completion" | "pending_settlement" | "settled_direct" | "disputed" | "waived_cancelled";
+          idempotency_key?: string | null;
+          rescheduled_at?: string | null;
+          reschedule_count?: number;
+          reschedule_reason?: string | null;
+          worker_completed_at?: string | null;
+          customer_confirmed_at?: string | null;
+          dispute_status?: "none" | "open" | "under_review" | "resolved";
           status?: BookingStatus;
           cancellation_reason?: string | null;
           created_at?: string;
@@ -446,6 +507,103 @@ export interface Database {
             referencedColumns: ["id"];
           }
         ];
+      };
+
+      user_notifications: {
+        Row: {
+          id: string;
+          user_id: string;
+          booking_id: string | null;
+          type:
+          | "booking_requested"
+          | "booking_accepted"
+          | "booking_declined"
+          | "booking_started"
+          | "booking_completed"
+          | "booking_rescheduled"
+          | "booking_cancelled"
+          | "booking_dispute_opened"
+          | "review_received"
+          | "system_notice";
+          title: string;
+          body: string;
+          action_url: string | null;
+          is_read: boolean;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          booking_id?: string | null;
+          type:
+          | "booking_requested"
+          | "booking_accepted"
+          | "booking_declined"
+          | "booking_started"
+          | "booking_completed"
+          | "booking_rescheduled"
+          | "booking_cancelled"
+          | "booking_dispute_opened"
+          | "review_received"
+          | "system_notice";
+          title: string;
+          body: string;
+          action_url?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          is_read?: boolean;
+          read_at?: string | null;
+        };
+        Relationships: [];
+      };
+
+      booking_disputes: {
+        Row: {
+          id: string;
+          booking_id: string;
+          raised_by_user_id: string;
+          raised_by_role: "customer" | "worker" | "contractor" | "admin";
+          category:
+          | "no_show"
+          | "work_quality"
+          | "pricing_mismatch"
+          | "safety_conduct"
+          | "cancellation_dispute"
+          | "support_help";
+          reason: string;
+          status: "open" | "under_review" | "resolved" | "closed";
+          resolution_notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          booking_id: string;
+          raised_by_user_id: string;
+          raised_by_role: "customer" | "worker" | "contractor" | "admin";
+          category:
+          | "no_show"
+          | "work_quality"
+          | "pricing_mismatch"
+          | "safety_conduct"
+          | "cancellation_dispute"
+          | "support_help";
+          reason: string;
+          status?: "open" | "under_review" | "resolved" | "closed";
+          resolution_notes?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: "open" | "under_review" | "resolved" | "closed";
+          resolution_notes?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
 
       reviews: {
@@ -676,7 +834,9 @@ export interface Database {
           title: string;
           client_name: string;
           location: string;
-          status: "planning" | "in_progress" | "completed" | "on_hold";
+          description?: string | null;
+          staffing_requirements?: Json;
+          status: "planning" | "in_progress" | "completed" | "on_hold" | "cancelled";
           budget: number | null;
           start_date: string;
           end_date: string | null;
@@ -689,7 +849,9 @@ export interface Database {
           title: string;
           client_name: string;
           location: string;
-          status?: "planning" | "in_progress" | "completed" | "on_hold";
+          description?: string | null;
+          staffing_requirements?: Json;
+          status?: "planning" | "in_progress" | "completed" | "on_hold" | "cancelled";
           budget?: number | null;
           start_date: string;
           end_date?: string | null;
@@ -702,7 +864,9 @@ export interface Database {
           title?: string;
           client_name?: string;
           location?: string;
-          status?: "planning" | "in_progress" | "completed" | "on_hold";
+          description?: string | null;
+          staffing_requirements?: Json;
+          status?: "planning" | "in_progress" | "completed" | "on_hold" | "cancelled";
           budget?: number | null;
           start_date?: string;
           end_date?: string | null;
@@ -712,13 +876,53 @@ export interface Database {
         Relationships: [];
       };
 
+      contractor_team_members: {
+        Row: {
+          id: string;
+          organization_id: string;
+          user_id: string;
+          role: string;
+          member_role: "owner" | "manager" | "supervisor" | "viewer";
+          permissions?: Json;
+          invited_by: string | null;
+          status: "active" | "revoked";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          user_id: string;
+          role?: string;
+          member_role: "owner" | "manager" | "supervisor" | "viewer";
+          permissions?: Json;
+          invited_by?: string | null;
+          status?: "active" | "revoked";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          role?: string;
+          member_role?: "owner" | "manager" | "supervisor" | "viewer";
+          permissions?: Json;
+          status?: "active" | "revoked";
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
       institutions: {
         Row: {
           id: string;
+          user_id?: string | null;
           name: string;
           institution_type: "state_mission" | "vocational_iti" | "polytechnic" | "ngo" | "industry_association";
           state: string;
           district: string;
+          city?: string | null;
+          pincode?: string | null;
+          accreditation_code?: string | null;
+          primary_trades?: string[] | null;
           contact_email: string;
           contact_phone: string | null;
           partner_status: "identified" | "contacted" | "in_discussion" | "pilot_proposal" | "agreement_signed" | "operational";
@@ -728,10 +932,15 @@ export interface Database {
         };
         Insert: {
           id?: string;
+          user_id?: string | null;
           name: string;
           institution_type: "state_mission" | "vocational_iti" | "polytechnic" | "ngo" | "industry_association";
           state?: string;
           district: string;
+          city?: string | null;
+          pincode?: string | null;
+          accreditation_code?: string | null;
+          primary_trades?: string[] | null;
           contact_email: string;
           contact_phone?: string | null;
           partner_status?: "identified" | "contacted" | "in_discussion" | "pilot_proposal" | "agreement_signed" | "operational";
@@ -741,16 +950,232 @@ export interface Database {
         };
         Update: {
           id?: string;
+          user_id?: string | null;
           name?: string;
           institution_type?: "state_mission" | "vocational_iti" | "polytechnic" | "ngo" | "industry_association";
           state?: string;
           district?: string;
+          city?: string | null;
+          pincode?: string | null;
+          accreditation_code?: string | null;
+          primary_trades?: string[] | null;
           contact_email?: string;
           contact_phone?: string | null;
           partner_status?: "identified" | "contacted" | "in_discussion" | "pilot_proposal" | "agreement_signed" | "operational";
           verification_status?: "registered" | "in_review" | "verified" | "rejected" | "suspended";
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      institution_members: {
+        Row: {
+          id: string;
+          institution_id: string;
+          user_id: string;
+          member_role: "owner" | "lead_verifier" | "assessor" | "auditor";
+          designation: string | null;
+          status: "active" | "revoked";
+          invited_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          institution_id: string;
+          user_id: string;
+          member_role?: "owner" | "lead_verifier" | "assessor" | "auditor";
+          designation?: string | null;
+          status?: "active" | "revoked";
+          invited_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          institution_id?: string;
+          user_id?: string;
+          member_role?: "owner" | "lead_verifier" | "assessor" | "auditor";
+          designation?: string | null;
+          status?: "active" | "revoked";
+          invited_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      institutional_assessments: {
+        Row: {
+          id: string;
+          institution_id: string;
+          cohort_id: string | null;
+          worker_profile_id: string;
+          trade_title: string;
+          nsqf_level: number;
+          assessment_reference: string;
+          is_sensitive_attestation: boolean;
+          requires_dual_approval: boolean;
+          evidence_origin: "real" | "simulated_sandbox";
+          worker_consent_granted: boolean;
+          status: "draft" | "submitted" | "primary_approved" | "approved" | "rejected" | "credential_issued";
+          score: number | null;
+          practical_passed: boolean;
+          primary_reviewer_id: string | null;
+          primary_reviewed_at: string | null;
+          primary_notes: string | null;
+          secondary_approver_id: string | null;
+          secondary_approved_at: string | null;
+          secondary_notes: string | null;
+          rejection_reason: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          institution_id: string;
+          cohort_id?: string | null;
+          worker_profile_id: string;
+          trade_title: string;
+          nsqf_level?: number;
+          assessment_reference: string;
+          is_sensitive_attestation?: boolean;
+          requires_dual_approval?: boolean;
+          evidence_origin?: "real" | "simulated_sandbox";
+          worker_consent_granted?: boolean;
+          status?: "draft" | "submitted" | "primary_approved" | "approved" | "rejected" | "credential_issued";
+          score?: number | null;
+          practical_passed?: boolean;
+          primary_reviewer_id?: string | null;
+          primary_reviewed_at?: string | null;
+          primary_notes?: string | null;
+          secondary_approver_id?: string | null;
+          secondary_approved_at?: string | null;
+          secondary_notes?: string | null;
+          rejection_reason?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          institution_id?: string;
+          cohort_id?: string | null;
+          worker_profile_id?: string;
+          trade_title?: string;
+          nsqf_level?: number;
+          assessment_reference?: string;
+          is_sensitive_attestation?: boolean;
+          requires_dual_approval?: boolean;
+          evidence_origin?: "real" | "simulated_sandbox";
+          worker_consent_granted?: boolean;
+          status?: "draft" | "submitted" | "primary_approved" | "approved" | "rejected" | "credential_issued";
+          score?: number | null;
+          practical_passed?: boolean;
+          primary_reviewer_id?: string | null;
+          primary_reviewed_at?: string | null;
+          primary_notes?: string | null;
+          secondary_approver_id?: string | null;
+          secondary_approved_at?: string | null;
+          secondary_notes?: string | null;
+          rejection_reason?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      assessment_evidence_items: {
+        Row: {
+          id: string;
+          assessment_id: string;
+          institution_id: string;
+          worker_profile_id: string;
+          evidence_type: "practical_rubric" | "workshop_photo" | "video_demonstration" | "attendance_log" | "exam_sheet" | "external_certificate";
+          title: string;
+          artifact_summary: string;
+          artifact_url: string | null;
+          artifact_sha256: string | null;
+          evidence_origin: "real" | "simulated_sandbox";
+          submitted_by: string;
+          worker_disclosure_allowed: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          assessment_id: string;
+          institution_id: string;
+          worker_profile_id: string;
+          evidence_type: "practical_rubric" | "workshop_photo" | "video_demonstration" | "attendance_log" | "exam_sheet" | "external_certificate";
+          title: string;
+          artifact_summary: string;
+          artifact_url?: string | null;
+          artifact_sha256?: string | null;
+          evidence_origin?: "real" | "simulated_sandbox";
+          submitted_by: string;
+          worker_disclosure_allowed?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          assessment_id?: string;
+          institution_id?: string;
+          worker_profile_id?: string;
+          evidence_type?: "practical_rubric" | "workshop_photo" | "video_demonstration" | "attendance_log" | "exam_sheet" | "external_certificate";
+          title?: string;
+          artifact_summary?: string;
+          artifact_url?: string | null;
+          artifact_sha256?: string | null;
+          evidence_origin?: "real" | "simulated_sandbox";
+          submitted_by?: string;
+          worker_disclosure_allowed?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      credential_verification_history: {
+        Row: {
+          id: string;
+          institution_id: string;
+          credential_id: string | null;
+          assessment_id: string | null;
+          event_type: string;
+          actor_user_id: string | null;
+          actor_role: string;
+          actor_name: string;
+          is_simulated: boolean;
+          details: Json | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          institution_id: string;
+          credential_id?: string | null;
+          assessment_id?: string | null;
+          event_type: string;
+          actor_user_id?: string | null;
+          actor_role: string;
+          actor_name: string;
+          is_simulated?: boolean;
+          details?: Json | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          institution_id?: string;
+          credential_id?: string | null;
+          assessment_id?: string | null;
+          event_type?: string;
+          actor_user_id?: string | null;
+          actor_role?: string;
+          actor_name?: string;
+          is_simulated?: boolean;
+          details?: Json | null;
+          created_at?: string;
         };
         Relationships: [];
       };
@@ -835,6 +1260,10 @@ export interface Database {
           reason: string;
           details: string | null;
           status: "pending" | "under_review" | "resolved" | "dismissed";
+          resolution_reason?: string | null;
+          moderator_id?: string | null;
+          resolved_at?: string | null;
+          updated_at?: string;
           created_at: string;
         };
         Insert: {
@@ -845,6 +1274,10 @@ export interface Database {
           reason: string;
           details?: string | null;
           status?: "pending" | "under_review" | "resolved" | "dismissed";
+          resolution_reason?: string | null;
+          moderator_id?: string | null;
+          resolved_at?: string | null;
+          updated_at?: string;
           created_at?: string;
         };
         Update: {
@@ -855,7 +1288,222 @@ export interface Database {
           reason?: string;
           details?: string | null;
           status?: "pending" | "under_review" | "resolved" | "dismissed";
+          resolution_reason?: string | null;
+          moderator_id?: string | null;
+          resolved_at?: string | null;
+          updated_at?: string;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      admin_governance_audit_logs: {
+        Row: {
+          id: string;
+          actor_user_id: string;
+          actor_role: string;
+          mfa_verified: boolean;
+          action: string;
+          target_type: string;
+          target_id: string;
+          reason: string;
+          previous_state: Json | null;
+          new_state: Json | null;
+          dual_approval_id: string | null;
+          redacted_export_meta: Json | null;
+          prev_entry_digest: string | null;
+          entry_digest: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          actor_user_id: string;
+          actor_role?: string;
+          mfa_verified?: boolean;
+          action: string;
+          target_type: string;
+          target_id: string;
+          reason: string;
+          previous_state?: Json | null;
+          new_state?: Json | null;
+          dual_approval_id?: string | null;
+          redacted_export_meta?: Json | null;
+          prev_entry_digest?: string | null;
+          entry_digest: string;
+          created_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
+
+      platform_feature_flags: {
+        Row: {
+          flag_key: string;
+          display_name: string;
+          description: string;
+          category: "rollout" | "trust_safety" | "payments" | "ai_voice" | "marketplace" | "operations";
+          is_enabled: boolean;
+          requires_dual_approval: boolean;
+          rollout_scope: string;
+          updated_by: string | null;
+          last_change_reason: string | null;
+          updated_at: string;
+          created_at: string;
+        };
+        Insert: {
+          flag_key: string;
+          display_name: string;
+          description: string;
+          category: "rollout" | "trust_safety" | "payments" | "ai_voice" | "marketplace" | "operations";
+          is_enabled?: boolean;
+          requires_dual_approval?: boolean;
+          rollout_scope?: string;
+          updated_by?: string | null;
+          last_change_reason?: string | null;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          flag_key?: string;
+          display_name?: string;
+          description?: string;
+          category?: "rollout" | "trust_safety" | "payments" | "ai_voice" | "marketplace" | "operations";
+          is_enabled?: boolean;
+          requires_dual_approval?: boolean;
+          rollout_scope?: string;
+          updated_by?: string | null;
+          last_change_reason?: string | null;
+          updated_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      admin_dual_approval_requests: {
+        Row: {
+          id: string;
+          operation_type:
+            | "regional_activation"
+            | "regional_suspension"
+            | "regional_expansion"
+            | "feature_flag_critical_change"
+            | "account_permanent_deletion"
+            | "bulk_credential_revocation"
+            | "live_payment_policy_change";
+          target_type: string;
+          target_id: string;
+          proposed_payload: Json;
+          reason: string;
+          primary_admin_id: string;
+          primary_approved_at: string;
+          secondary_admin_id: string | null;
+          secondary_approved_at: string | null;
+          secondary_decision_reason: string | null;
+          status: "pending_secondary" | "approved" | "rejected" | "expired" | "executed";
+          executed_at: string | null;
+          expires_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          operation_type:
+            | "regional_activation"
+            | "regional_suspension"
+            | "regional_expansion"
+            | "feature_flag_critical_change"
+            | "account_permanent_deletion"
+            | "bulk_credential_revocation"
+            | "live_payment_policy_change";
+          target_type: string;
+          target_id: string;
+          proposed_payload?: Json;
+          reason: string;
+          primary_admin_id: string;
+          primary_approved_at?: string;
+          secondary_admin_id?: string | null;
+          secondary_approved_at?: string | null;
+          secondary_decision_reason?: string | null;
+          status?: "pending_secondary" | "approved" | "rejected" | "expired" | "executed";
+          executed_at?: string | null;
+          expires_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          secondary_admin_id?: string | null;
+          secondary_approved_at?: string | null;
+          secondary_decision_reason?: string | null;
+          status?: "pending_secondary" | "approved" | "rejected" | "expired" | "executed";
+          executed_at?: string | null;
+        };
+        Relationships: [];
+      };
+
+      user_consents: {
+        Row: {
+          id: string;
+          user_id: string;
+          consent_type: string;
+          consent_version: string;
+          consent_purpose: string;
+          granted: boolean;
+          action: "granted" | "withdrawn";
+          source_surface: string;
+          granted_at: string;
+          withdrawn_at: string | null;
+          ip_hash: string | null;
+          context_metadata: Json | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          consent_type: string;
+          consent_version?: string;
+          consent_purpose?: string;
+          granted?: boolean;
+          action?: "granted" | "withdrawn";
+          source_surface?: string;
+          granted_at?: string;
+          withdrawn_at?: string | null;
+          ip_hash?: string | null;
+          context_metadata?: Json | null;
+        };
+        Update: never;
+        Relationships: [];
+      };
+
+      privacy_data_requests: {
+        Row: {
+          id: string;
+          user_id: string;
+          request_type: "data_export" | "account_deletion" | "consent_withdrawal";
+          status: "requested" | "processing" | "completed" | "rejected";
+          export_format: "json" | "csv" | "html" | null;
+          export_sha256: string | null;
+          retention_basis: string | null;
+          reason: string | null;
+          summary_metadata: Json;
+          requested_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          request_type: "data_export" | "account_deletion" | "consent_withdrawal";
+          status?: "requested" | "processing" | "completed" | "rejected";
+          export_format?: "json" | "csv" | "html" | null;
+          export_sha256?: string | null;
+          retention_basis?: string | null;
+          reason?: string | null;
+          summary_metadata?: Json;
+          requested_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          status?: "requested" | "processing" | "completed" | "rejected";
+          export_sha256?: string | null;
+          retention_basis?: string | null;
+          summary_metadata?: Json;
+          completed_at?: string | null;
         };
         Relationships: [];
       };
@@ -900,10 +1548,12 @@ export interface Database {
           proposed_role: string;
           proposed_daily_wage: number | null;
           message: string | null;
-          status: "pending" | "accepted" | "rejected" | "cancelled" | "expired";
+          status: "pending" | "accepted" | "rejected" | "cancelled" | "revoked" | "expired";
           token: string;
           expires_at: string;
           responded_at: string | null;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
           created_at: string;
         };
         Insert: {
@@ -914,10 +1564,12 @@ export interface Database {
           proposed_role?: string;
           proposed_daily_wage?: number | null;
           message?: string | null;
-          status?: "pending" | "accepted" | "rejected" | "cancelled" | "expired";
+          status?: "pending" | "accepted" | "rejected" | "cancelled" | "revoked" | "expired";
           token?: string;
           expires_at?: string;
           responded_at?: string | null;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
           created_at?: string;
         };
         Update: {
@@ -928,10 +1580,12 @@ export interface Database {
           proposed_role?: string;
           proposed_daily_wage?: number | null;
           message?: string | null;
-          status?: "pending" | "accepted" | "rejected" | "cancelled" | "expired";
+          status?: "pending" | "accepted" | "rejected" | "cancelled" | "revoked" | "expired";
           token?: string;
           expires_at?: string;
           responded_at?: string | null;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -947,12 +1601,27 @@ export interface Database {
           base_amount: number;
           gst_amount: number;
           total_amount: number;
+          base_amount_paise?: number;
+          gst_amount_paise?: number;
+          cgst_paise?: number;
+          sgst_paise?: number;
+          igst_paise?: number;
+          total_amount_paise?: number;
+          refunded_amount_paise?: number;
           currency: string;
           payment_gateway: "sandbox" | "razorpay" | "stripe" | "manual_invoice";
           gateway_order_id: string | null;
           gateway_payment_id: string | null;
           gateway_signature: string | null;
-          status: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded";
+          status: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded" | "partially_refunded";
+          is_test_mode?: boolean;
+          transaction_mode?: "sandbox" | "razorpay_test" | "live";
+          idempotency_key?: string | null;
+          invoice_number?: string | null;
+          credit_note_number?: string | null;
+          contractor_state_code?: string;
+          verified_at?: string | null;
+          refunded_at?: string | null;
           invoice_url: string | null;
           metadata: Json | null;
           created_at: string;
@@ -967,12 +1636,27 @@ export interface Database {
           base_amount: number;
           gst_amount: number;
           total_amount: number;
+          base_amount_paise?: number;
+          gst_amount_paise?: number;
+          cgst_paise?: number;
+          sgst_paise?: number;
+          igst_paise?: number;
+          total_amount_paise?: number;
+          refunded_amount_paise?: number;
           currency?: string;
           payment_gateway?: "sandbox" | "razorpay" | "stripe" | "manual_invoice";
           gateway_order_id?: string | null;
           gateway_payment_id?: string | null;
           gateway_signature?: string | null;
-          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded";
+          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded" | "partially_refunded";
+          is_test_mode?: boolean;
+          transaction_mode?: "sandbox" | "razorpay_test" | "live";
+          idempotency_key?: string | null;
+          invoice_number?: string | null;
+          credit_note_number?: string | null;
+          contractor_state_code?: string;
+          verified_at?: string | null;
+          refunded_at?: string | null;
           invoice_url?: string | null;
           metadata?: Json | null;
           created_at?: string;
@@ -987,12 +1671,27 @@ export interface Database {
           base_amount?: number;
           gst_amount?: number;
           total_amount?: number;
+          base_amount_paise?: number;
+          gst_amount_paise?: number;
+          cgst_paise?: number;
+          sgst_paise?: number;
+          igst_paise?: number;
+          total_amount_paise?: number;
+          refunded_amount_paise?: number;
           currency?: string;
           payment_gateway?: "sandbox" | "razorpay" | "stripe" | "manual_invoice";
           gateway_order_id?: string | null;
           gateway_payment_id?: string | null;
           gateway_signature?: string | null;
-          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded";
+          status?: "created" | "pending" | "authorized" | "captured" | "failed" | "refunded" | "partially_refunded";
+          is_test_mode?: boolean;
+          transaction_mode?: "sandbox" | "razorpay_test" | "live";
+          idempotency_key?: string | null;
+          invoice_number?: string | null;
+          credit_note_number?: string | null;
+          contractor_state_code?: string;
+          verified_at?: string | null;
+          refunded_at?: string | null;
           invoice_url?: string | null;
           metadata?: Json | null;
           created_at?: string;
@@ -1142,6 +1841,11 @@ export interface Database {
           payload: Json;
           status: "received" | "processed" | "ignored" | "failed";
           error_message: string | null;
+          gateway_signature_verified?: boolean;
+          is_test_mode?: boolean;
+          order_reference?: string | null;
+          event_timestamp?: string | null;
+          received_at?: string;
           processed_at: string;
         };
         Insert: {
@@ -1152,6 +1856,11 @@ export interface Database {
           payload?: Json;
           status?: "received" | "processed" | "ignored" | "failed";
           error_message?: string | null;
+          gateway_signature_verified?: boolean;
+          is_test_mode?: boolean;
+          order_reference?: string | null;
+          event_timestamp?: string | null;
+          received_at?: string;
           processed_at?: string;
         };
         Update: {
@@ -1162,6 +1871,11 @@ export interface Database {
           payload?: Json;
           status?: "received" | "processed" | "ignored" | "failed";
           error_message?: string | null;
+          gateway_signature_verified?: boolean;
+          is_test_mode?: boolean;
+          order_reference?: string | null;
+          event_timestamp?: string | null;
+          received_at?: string;
           processed_at?: string;
         };
         Relationships: [];
@@ -1193,34 +1907,6 @@ export interface Database {
           action?: "joined" | "hidden" | "made_public" | "withdrawn" | "revoked";
           actor_user_id?: string;
           reason?: string | null;
-          created_at?: string;
-        };
-        Relationships: [];
-      };
-
-      contractor_team_members: {
-        Row: {
-          id: string;
-          organization_id: string;
-          user_id: string;
-          role: "owner" | "project_supervisor" | "site_thekedaar" | "finance_admin";
-          permissions: Json;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          organization_id: string;
-          user_id: string;
-          role: "owner" | "project_supervisor" | "site_thekedaar" | "finance_admin";
-          permissions?: Json;
-          created_at?: string;
-        };
-        Update: {
-          id?: string;
-          organization_id?: string;
-          user_id?: string;
-          role?: "owner" | "project_supervisor" | "site_thekedaar" | "finance_admin";
-          permissions?: Json;
           created_at?: string;
         };
         Relationships: [];
@@ -1726,7 +2412,8 @@ export interface Database {
           id: string;
           institution_id: string;
           cohort_id: string;
-          participant_id: string;
+          participant_id: string | null;
+          assessment_id?: string | null;
           worker_profile_id: string;
           credential_identifier: string;
           trade_title: string;
@@ -1734,13 +2421,22 @@ export interface Database {
           assessment_reference: string;
           authorized_issuer_name: string;
           authorized_issuer_role: string;
+          issued_by_user_id?: string | null;
+          approved_by_user_id?: string | null;
           learner_consent_obtained: boolean;
+          worker_disclosure_enabled?: boolean;
           status: "issued" | "active" | "verified" | "suspended" | "revoked" | "expired";
           issued_at: string;
+          expires_at?: string | null;
           verified_at: string | null;
           revoked_at: string | null;
           revocation_reason: string | null;
+          is_simulated?: boolean;
+          evidence_origin?: "real" | "simulated_sandbox";
           schema_version: string;
+          key_version?: string;
+          canonical_payload_hash?: string | null;
+          signing_algorithm?: string;
           integrity_signature: string;
           created_at: string;
           updated_at: string;
@@ -1749,7 +2445,8 @@ export interface Database {
           id?: string;
           institution_id: string;
           cohort_id: string;
-          participant_id: string;
+          participant_id?: string | null;
+          assessment_id?: string | null;
           worker_profile_id: string;
           credential_identifier: string;
           trade_title: string;
@@ -1757,13 +2454,22 @@ export interface Database {
           assessment_reference: string;
           authorized_issuer_name: string;
           authorized_issuer_role: string;
+          issued_by_user_id?: string | null;
+          approved_by_user_id?: string | null;
           learner_consent_obtained?: boolean;
+          worker_disclosure_enabled?: boolean;
           status?: "issued" | "active" | "verified" | "suspended" | "revoked" | "expired";
           issued_at?: string;
+          expires_at?: string | null;
           verified_at?: string | null;
           revoked_at?: string | null;
           revocation_reason?: string | null;
+          is_simulated?: boolean;
+          evidence_origin?: "real" | "simulated_sandbox";
           schema_version?: string;
+          key_version?: string;
+          canonical_payload_hash?: string | null;
+          signing_algorithm?: string;
           integrity_signature: string;
           created_at?: string;
           updated_at?: string;
@@ -1772,7 +2478,8 @@ export interface Database {
           id?: string;
           institution_id?: string;
           cohort_id?: string;
-          participant_id?: string;
+          participant_id?: string | null;
+          assessment_id?: string | null;
           worker_profile_id?: string;
           credential_identifier?: string;
           trade_title?: string;
@@ -1780,13 +2487,22 @@ export interface Database {
           assessment_reference?: string;
           authorized_issuer_name?: string;
           authorized_issuer_role?: string;
+          issued_by_user_id?: string | null;
+          approved_by_user_id?: string | null;
           learner_consent_obtained?: boolean;
+          worker_disclosure_enabled?: boolean;
           status?: "issued" | "active" | "verified" | "suspended" | "revoked" | "expired";
           issued_at?: string;
+          expires_at?: string | null;
           verified_at?: string | null;
           revoked_at?: string | null;
           revocation_reason?: string | null;
+          is_simulated?: boolean;
+          evidence_origin?: "real" | "simulated_sandbox";
           schema_version?: string;
+          key_version?: string;
+          canonical_payload_hash?: string | null;
+          signing_algorithm?: string;
           integrity_signature?: string;
           created_at?: string;
           updated_at?: string;
@@ -2277,17 +2993,27 @@ export interface Database {
         Row: {
           id: string;
           invoice_number: string;
+          order_reference?: string | null;
           organization_id: string;
           region_id: string | null;
           taxable_amount: number;
+          taxable_amount_paise?: number;
           gst_rate: number;
           cgst_amount: number;
+          cgst_paise?: number;
           sgst_amount: number;
+          sgst_paise?: number;
           igst_amount: number;
+          igst_paise?: number;
           total_tax_amount: number;
+          total_tax_paise?: number;
           grand_total: number;
+          grand_total_paise?: number;
           state_code: string;
           is_interstate: boolean;
+          is_test_mode?: boolean;
+          credit_note_number?: string | null;
+          sac_code?: string;
           payment_date: string;
           reconciliation_status: "pending" | "reconciled" | "refunded" | "disputed";
           created_at: string;
@@ -2295,17 +3021,27 @@ export interface Database {
         Insert: {
           id?: string;
           invoice_number: string;
+          order_reference?: string | null;
           organization_id: string;
           region_id?: string | null;
           taxable_amount: number;
+          taxable_amount_paise?: number;
           gst_rate?: number;
           cgst_amount?: number;
+          cgst_paise?: number;
           sgst_amount?: number;
+          sgst_paise?: number;
           igst_amount?: number;
+          igst_paise?: number;
           total_tax_amount: number;
+          total_tax_paise?: number;
           grand_total: number;
+          grand_total_paise?: number;
           state_code: string;
           is_interstate?: boolean;
+          is_test_mode?: boolean;
+          credit_note_number?: string | null;
+          sac_code?: string;
           payment_date?: string;
           reconciliation_status?: "pending" | "reconciled" | "refunded" | "disputed";
           created_at?: string;
@@ -2313,17 +3049,27 @@ export interface Database {
         Update: {
           id?: string;
           invoice_number?: string;
+          order_reference?: string | null;
           organization_id?: string;
           region_id?: string | null;
           taxable_amount?: number;
+          taxable_amount_paise?: number;
           gst_rate?: number;
           cgst_amount?: number;
+          cgst_paise?: number;
           sgst_amount?: number;
+          sgst_paise?: number;
           igst_amount?: number;
+          igst_paise?: number;
           total_tax_amount?: number;
+          total_tax_paise?: number;
           grand_total?: number;
+          grand_total_paise?: number;
           state_code?: string;
           is_interstate?: boolean;
+          is_test_mode?: boolean;
+          credit_note_number?: string | null;
+          sac_code?: string;
           payment_date?: string;
           reconciliation_status?: "pending" | "reconciled" | "refunded" | "disputed";
           created_at?: string;
@@ -2514,41 +3260,138 @@ export interface Database {
           id: string;
           ledger_entry_id: string | null;
           invoice_number: string | null;
-          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+          order_reference?: string | null;
+          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch" | "amount_mismatch" | "currency_mismatch" | "orphaned_gateway_payment" | "worker_commission_violation";
           amount: number;
+          amount_paise?: number;
           currency: string;
           status: "open" | "investigating" | "resolved_credited" | "resolved_adjusted" | "written_off";
+          is_test_mode?: boolean;
           resolution_notes: string | null;
           resolved_by: string | null;
           resolved_at: string | null;
+          metadata?: Json;
           created_at: string;
         };
         Insert: {
           id?: string;
           ledger_entry_id?: string | null;
           invoice_number?: string | null;
-          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+          order_reference?: string | null;
+          exception_type: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch" | "amount_mismatch" | "currency_mismatch" | "orphaned_gateway_payment" | "worker_commission_violation";
           amount?: number;
+          amount_paise?: number;
           currency?: string;
           status?: "open" | "investigating" | "resolved_credited" | "resolved_adjusted" | "written_off";
+          is_test_mode?: boolean;
           resolution_notes?: string | null;
           resolved_by?: string | null;
           resolved_at?: string | null;
+          metadata?: Json;
           created_at?: string;
         };
         Update: {
           id?: string;
           ledger_entry_id?: string | null;
           invoice_number?: string | null;
-          exception_type?: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch";
+          order_reference?: string | null;
+          exception_type?: "refund" | "chargeback" | "duplicate_webhook_attempt" | "disputed_tax" | "unreconciled_gateway_difference" | "gateway_fee_mismatch" | "amount_mismatch" | "currency_mismatch" | "orphaned_gateway_payment" | "worker_commission_violation";
           amount?: number;
+          amount_paise?: number;
           currency?: string;
           status?: "open" | "investigating" | "resolved_credited" | "resolved_adjusted" | "written_off";
+          is_test_mode?: boolean;
           resolution_notes?: string | null;
           resolved_by?: string | null;
           resolved_at?: string | null;
+          metadata?: Json;
           created_at?: string;
         };
+        Relationships: [];
+      };
+
+      financial_audit_events: {
+        Row: {
+          id: string;
+          organization_id: string | null;
+          actor_user_id: string | null;
+          actor_role: string;
+          event_type:
+          | "order_created"
+          | "payment_pending"
+          | "payment_authorized"
+          | "payment_captured"
+          | "payment_failed"
+          | "payment_verification_rejected"
+          | "webhook_received"
+          | "webhook_duplicate_ignored"
+          | "webhook_rejected"
+          | "refund_initiated"
+          | "refund_processed"
+          | "partial_refund_processed"
+          | "subscription_activated"
+          | "subscription_renewed"
+          | "subscription_cancelled"
+          | "subscription_revoked_refund"
+          | "invoice_generated"
+          | "reconciliation_run"
+          | "exception_opened"
+          | "exception_resolved"
+          | "worker_payout_recorded"
+          | "commission_violation_blocked";
+          order_reference: string | null;
+          invoice_number: string | null;
+          gateway: string | null;
+          gateway_reference: string | null;
+          amount_paise: number;
+          worker_commission_paise: number;
+          currency: string;
+          is_test_mode: boolean;
+          summary: string;
+          details: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id?: string | null;
+          actor_user_id?: string | null;
+          actor_role?: string;
+          event_type:
+          | "order_created"
+          | "payment_pending"
+          | "payment_authorized"
+          | "payment_captured"
+          | "payment_failed"
+          | "payment_verification_rejected"
+          | "webhook_received"
+          | "webhook_duplicate_ignored"
+          | "webhook_rejected"
+          | "refund_initiated"
+          | "refund_processed"
+          | "partial_refund_processed"
+          | "subscription_activated"
+          | "subscription_renewed"
+          | "subscription_cancelled"
+          | "subscription_revoked_refund"
+          | "invoice_generated"
+          | "reconciliation_run"
+          | "exception_opened"
+          | "exception_resolved"
+          | "worker_payout_recorded"
+          | "commission_violation_blocked";
+          order_reference?: string | null;
+          invoice_number?: string | null;
+          gateway?: string | null;
+          gateway_reference?: string | null;
+          amount_paise?: number;
+          worker_commission_paise?: number;
+          currency?: string;
+          is_test_mode?: boolean;
+          summary: string;
+          details?: Json;
+          created_at?: string;
+        };
+        Update: never;
         Relationships: [];
       };
 
@@ -2745,6 +3588,7 @@ export interface Database {
           contractor_declared_amount: number;
           worker_agreed_amount: number;
           actual_payout_amount: number;
+          platform_commission_amount?: number;
           payout_method: "bank_transfer" | "upi" | "cash_voucher_verified";
           payout_reference: string | null;
           payout_date: string;
@@ -2763,6 +3607,7 @@ export interface Database {
           contractor_declared_amount: number;
           worker_agreed_amount: number;
           actual_payout_amount: number;
+          platform_commission_amount?: number;
           payout_method: "bank_transfer" | "upi" | "cash_voucher_verified";
           payout_reference?: string | null;
           payout_date?: string;
@@ -4797,22 +5642,22 @@ export interface Database {
           disputed_amount: number;
           agreed_wage_amount: number;
           dispute_reason:
-            | "missing_payment"
-            | "incorrect_amount"
-            | "incorrect_payment_reference"
-            | "duplicate_booking"
-            | "unauthorized_deduction"
-            | "incorrect_expense_deduction"
-            | "incorrect_job_completion"
-            | "unrecognized_customer_payment";
+          | "missing_payment"
+          | "incorrect_amount"
+          | "incorrect_payment_reference"
+          | "duplicate_booking"
+          | "unauthorized_deduction"
+          | "incorrect_expense_deduction"
+          | "incorrect_job_completion"
+          | "unrecognized_customer_payment";
           status:
-            | "opened"
-            | "acknowledged"
-            | "under_investigation"
-            | "resolved_worker_favorable"
-            | "resolved_employer_favorable"
-            | "appealed"
-            | "closed";
+          | "opened"
+          | "acknowledged"
+          | "under_investigation"
+          | "resolved_worker_favorable"
+          | "resolved_employer_favorable"
+          | "appealed"
+          | "closed";
           assigned_investigator_id: string | null;
           retaliation_flag: boolean;
           retaliatory_review_quarantined: boolean;
@@ -4831,22 +5676,22 @@ export interface Database {
           disputed_amount: number;
           agreed_wage_amount: number;
           dispute_reason:
-            | "missing_payment"
-            | "incorrect_amount"
-            | "incorrect_payment_reference"
-            | "duplicate_booking"
-            | "unauthorized_deduction"
-            | "incorrect_expense_deduction"
-            | "incorrect_job_completion"
-            | "unrecognized_customer_payment";
+          | "missing_payment"
+          | "incorrect_amount"
+          | "incorrect_payment_reference"
+          | "duplicate_booking"
+          | "unauthorized_deduction"
+          | "incorrect_expense_deduction"
+          | "incorrect_job_completion"
+          | "unrecognized_customer_payment";
           status?:
-            | "opened"
-            | "acknowledged"
-            | "under_investigation"
-            | "resolved_worker_favorable"
-            | "resolved_employer_favorable"
-            | "appealed"
-            | "closed";
+          | "opened"
+          | "acknowledged"
+          | "under_investigation"
+          | "resolved_worker_favorable"
+          | "resolved_employer_favorable"
+          | "appealed"
+          | "closed";
           assigned_investigator_id?: string | null;
           retaliation_flag?: boolean;
           retaliatory_review_quarantined?: boolean;
@@ -4865,22 +5710,22 @@ export interface Database {
           disputed_amount?: number;
           agreed_wage_amount?: number;
           dispute_reason?:
-            | "missing_payment"
-            | "incorrect_amount"
-            | "incorrect_payment_reference"
-            | "duplicate_booking"
-            | "unauthorized_deduction"
-            | "incorrect_expense_deduction"
-            | "incorrect_job_completion"
-            | "unrecognized_customer_payment";
+          | "missing_payment"
+          | "incorrect_amount"
+          | "incorrect_payment_reference"
+          | "duplicate_booking"
+          | "unauthorized_deduction"
+          | "incorrect_expense_deduction"
+          | "incorrect_job_completion"
+          | "unrecognized_customer_payment";
           status?:
-            | "opened"
-            | "acknowledged"
-            | "under_investigation"
-            | "resolved_worker_favorable"
-            | "resolved_employer_favorable"
-            | "appealed"
-            | "closed";
+          | "opened"
+          | "acknowledged"
+          | "under_investigation"
+          | "resolved_worker_favorable"
+          | "resolved_employer_favorable"
+          | "appealed"
+          | "closed";
           assigned_investigator_id?: string | null;
           retaliation_flag?: boolean;
           retaliatory_review_quarantined?: boolean;
@@ -4936,11 +5781,11 @@ export interface Database {
           scope_domains: string[];
           findings_summary: Record<string, unknown>;
           attestation_status:
-            | "PENDING_REVIEW"
-            | "ATTESTED"
-            | "CONDITIONALLY_ATTESTED"
-            | "REJECTED"
-            | "EXPIRED";
+          | "PENDING_REVIEW"
+          | "ATTESTED"
+          | "CONDITIONALLY_ATTESTED"
+          | "REJECTED"
+          | "EXPIRED";
           effective_from: string | null;
           expires_at: string | null;
           verified_by: string | null;
@@ -4958,11 +5803,11 @@ export interface Database {
           scope_domains: string[];
           findings_summary?: Record<string, unknown>;
           attestation_status:
-            | "PENDING_REVIEW"
-            | "ATTESTED"
-            | "CONDITIONALLY_ATTESTED"
-            | "REJECTED"
-            | "EXPIRED";
+          | "PENDING_REVIEW"
+          | "ATTESTED"
+          | "CONDITIONALLY_ATTESTED"
+          | "REJECTED"
+          | "EXPIRED";
           effective_from?: string | null;
           expires_at?: string | null;
           verified_by?: string | null;
@@ -4980,11 +5825,11 @@ export interface Database {
           scope_domains?: string[];
           findings_summary?: Record<string, unknown>;
           attestation_status?:
-            | "PENDING_REVIEW"
-            | "ATTESTED"
-            | "CONDITIONALLY_ATTESTED"
-            | "REJECTED"
-            | "EXPIRED";
+          | "PENDING_REVIEW"
+          | "ATTESTED"
+          | "CONDITIONALLY_ATTESTED"
+          | "REJECTED"
+          | "EXPIRED";
           effective_from?: string | null;
           expires_at?: string | null;
           verified_by?: string | null;
@@ -5003,22 +5848,22 @@ export interface Database {
           appellant_role: "worker" | "contractor" | "customer";
           tribunal_member_name: string;
           tribunal_member_role:
-            | "independent_ombudsperson"
-            | "legal_counsel"
-            | "worker_advocate"
-            | "district_lead";
+          | "independent_ombudsperson"
+          | "legal_counsel"
+          | "worker_advocate"
+          | "district_lead";
           grounds_of_appeal: string;
           prior_resolution_summary: string;
           worker_relief_sought: number;
           appeal_status:
-            | "filed"
-            | "under_tribunal_review"
-            | "hearing_scheduled"
-            | "evidence_requested"
-            | "upheld_worker"
-            | "upheld_partial"
-            | "denied"
-            | "settled";
+          | "filed"
+          | "under_tribunal_review"
+          | "hearing_scheduled"
+          | "evidence_requested"
+          | "upheld_worker"
+          | "upheld_partial"
+          | "denied"
+          | "settled";
           final_determination: string | null;
           relief_awarded_amount: number;
           non_retaliation_certified: boolean;
@@ -5035,22 +5880,22 @@ export interface Database {
           appellant_role: "worker" | "contractor" | "customer";
           tribunal_member_name: string;
           tribunal_member_role:
-            | "independent_ombudsperson"
-            | "legal_counsel"
-            | "worker_advocate"
-            | "district_lead";
+          | "independent_ombudsperson"
+          | "legal_counsel"
+          | "worker_advocate"
+          | "district_lead";
           grounds_of_appeal: string;
           prior_resolution_summary: string;
           worker_relief_sought: number;
           appeal_status?:
-            | "filed"
-            | "under_tribunal_review"
-            | "hearing_scheduled"
-            | "evidence_requested"
-            | "upheld_worker"
-            | "upheld_partial"
-            | "denied"
-            | "settled";
+          | "filed"
+          | "under_tribunal_review"
+          | "hearing_scheduled"
+          | "evidence_requested"
+          | "upheld_worker"
+          | "upheld_partial"
+          | "denied"
+          | "settled";
           final_determination?: string | null;
           relief_awarded_amount?: number;
           non_retaliation_certified?: boolean;
@@ -5067,22 +5912,22 @@ export interface Database {
           appellant_role?: "worker" | "contractor" | "customer";
           tribunal_member_name?: string;
           tribunal_member_role?:
-            | "independent_ombudsperson"
-            | "legal_counsel"
-            | "worker_advocate"
-            | "district_lead";
+          | "independent_ombudsperson"
+          | "legal_counsel"
+          | "worker_advocate"
+          | "district_lead";
           grounds_of_appeal?: string;
           prior_resolution_summary?: string;
           worker_relief_sought?: number;
           appeal_status?:
-            | "filed"
-            | "under_tribunal_review"
-            | "hearing_scheduled"
-            | "evidence_requested"
-            | "upheld_worker"
-            | "upheld_partial"
-            | "denied"
-            | "settled";
+          | "filed"
+          | "under_tribunal_review"
+          | "hearing_scheduled"
+          | "evidence_requested"
+          | "upheld_worker"
+          | "upheld_partial"
+          | "denied"
+          | "settled";
           final_determination?: string | null;
           relief_awarded_amount?: number;
           non_retaliation_certified?: boolean;
@@ -5099,14 +5944,14 @@ export interface Database {
           id: string;
           drill_code: string;
           environment_classification:
-            | "LOCAL_SANDBOX"
-            | "STAGING_SIMULATION"
-            | "PRODUCTION_FAILOVER";
+          | "LOCAL_SANDBOX"
+          | "STAGING_SIMULATION"
+          | "PRODUCTION_FAILOVER";
           drill_type:
-            | "PITR_RESTORE"
-            | "DATABASE_FAILOVER"
-            | "CROSS_REGION_STORAGE"
-            | "FULL_SYSTEM_RECOVERY";
+          | "PITR_RESTORE"
+          | "DATABASE_FAILOVER"
+          | "CROSS_REGION_STORAGE"
+          | "FULL_SYSTEM_RECOVERY";
           authorized_by: string;
           authorization_reference: string;
           primary_region: string;
@@ -5126,14 +5971,14 @@ export interface Database {
           id?: string;
           drill_code: string;
           environment_classification:
-            | "LOCAL_SANDBOX"
-            | "STAGING_SIMULATION"
-            | "PRODUCTION_FAILOVER";
+          | "LOCAL_SANDBOX"
+          | "STAGING_SIMULATION"
+          | "PRODUCTION_FAILOVER";
           drill_type:
-            | "PITR_RESTORE"
-            | "DATABASE_FAILOVER"
-            | "CROSS_REGION_STORAGE"
-            | "FULL_SYSTEM_RECOVERY";
+          | "PITR_RESTORE"
+          | "DATABASE_FAILOVER"
+          | "CROSS_REGION_STORAGE"
+          | "FULL_SYSTEM_RECOVERY";
           authorized_by: string;
           authorization_reference: string;
           primary_region: string;
@@ -5153,14 +5998,14 @@ export interface Database {
           id?: string;
           drill_code?: string;
           environment_classification?:
-            | "LOCAL_SANDBOX"
-            | "STAGING_SIMULATION"
-            | "PRODUCTION_FAILOVER";
+          | "LOCAL_SANDBOX"
+          | "STAGING_SIMULATION"
+          | "PRODUCTION_FAILOVER";
           drill_type?:
-            | "PITR_RESTORE"
-            | "DATABASE_FAILOVER"
-            | "CROSS_REGION_STORAGE"
-            | "FULL_SYSTEM_RECOVERY";
+          | "PITR_RESTORE"
+          | "DATABASE_FAILOVER"
+          | "CROSS_REGION_STORAGE"
+          | "FULL_SYSTEM_RECOVERY";
           authorized_by?: string;
           authorization_reference?: string;
           primary_region?: string;
@@ -5178,12 +6023,666 @@ export interface Database {
         };
         Relationships: [];
       };
+      otp_challenges: {
+        Row: {
+          id: string;
+          phone_hash: string;
+          otp_hash: string;
+          role: string | null;
+          full_name: string | null;
+          intent: string | null;
+          attempts: number;
+          max_attempts: number;
+          expires_at: string;
+          consumed: boolean;
+          consumed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          phone_hash: string;
+          otp_hash: string;
+          role?: string | null;
+          full_name?: string | null;
+          intent?: string | null;
+          attempts?: number;
+          max_attempts?: number;
+          expires_at: string;
+          consumed?: boolean;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          phone_hash?: string;
+          otp_hash?: string;
+          role?: string | null;
+          full_name?: string | null;
+          intent?: string | null;
+          attempts?: number;
+          max_attempts?: number;
+          expires_at?: string;
+          consumed?: boolean;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+
+      consumed_verification_proofs: {
+        Row: {
+          jti: string;
+          phone_hash: string;
+          consumed_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          jti: string;
+          phone_hash: string;
+          consumed_at?: string;
+          expires_at: string;
+        };
+        Update: {
+          jti?: string;
+          phone_hash?: string;
+          consumed_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [];
+      };
+
+      phone_uniqueness_audit: {
+        Row: {
+          id: string;
+          profile_id: string;
+          raw_phone: string | null;
+          normalized_phone_e164: string | null;
+          audit_status: "duplicate_phone" | "invalid_phone" | "normalized";
+          detected_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id: string;
+          raw_phone?: string | null;
+          normalized_phone_e164?: string | null;
+          audit_status: "duplicate_phone" | "invalid_phone" | "normalized";
+          detected_at?: string;
+        };
+        Update: {
+          id?: string;
+          profile_id?: string;
+          raw_phone?: string | null;
+          normalized_phone_e164?: string | null;
+          audit_status?: "duplicate_phone" | "invalid_phone" | "normalized";
+          detected_at?: string;
+        };
+        Relationships: [];
+      };
+
+      service_coverage_areas: {
+        Row: {
+          id: string;
+          zone_code?: string | null;
+          zone_name?: string | null;
+          state: string;
+          district?: string | null;
+          districts?: string[];
+          city?: string | null;
+          pincode_prefix?: string | null;
+          pincode_ranges?: Json;
+          operating_tier: string;
+          capabilities?: Json;
+          is_dispatch_active?: boolean;
+          is_active?: boolean;
+          created_at: string;
+          updated_at?: string;
+        };
+        Insert: {
+          id?: string;
+          zone_code?: string | null;
+          zone_name?: string | null;
+          state: string;
+          district?: string | null;
+          city?: string | null;
+          pincode_prefix?: string | null;
+          operating_tier?: string;
+          is_dispatch_active?: boolean;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          zone_code?: string | null;
+          zone_name?: string | null;
+          state?: string;
+          district?: string | null;
+          city?: string | null;
+          pincode_prefix?: string | null;
+          operating_tier?: string;
+          is_dispatch_active?: boolean;
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+
+      supported_languages: {
+        Row: {
+          code: string;
+          name: string;
+          native_name: string | null;
+          script: string | null;
+          bcp47_tag: string | null;
+          is_active: boolean;
+          created_at?: string;
+        };
+        Insert: {
+          code: string;
+          name: string;
+          native_name?: string | null;
+          script?: string | null;
+          bcp47_tag?: string | null;
+          is_active?: boolean;
+        };
+        Update: {
+          name?: string;
+          native_name?: string | null;
+          script?: string | null;
+          bcp47_tag?: string | null;
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+
+      contractor_jobs: {
+        Row: {
+          id: string;
+          contractor_id: string;
+          title: string;
+          description: string;
+          trade_category: string;
+          required_workers: number;
+          daily_wage: number;
+          city: string;
+          state: string;
+          district: string | null;
+          pincode: string | null;
+          start_date: string;
+          end_date: string | null;
+          status: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          contractor_id: string;
+          title: string;
+          description: string;
+          trade_category: string;
+          required_workers?: number;
+          daily_wage: number;
+          city: string;
+          state: string;
+          district?: string | null;
+          pincode?: string | null;
+          start_date: string;
+          end_date?: string | null;
+          status?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          title?: string;
+          description?: string;
+          trade_category?: string;
+          required_workers?: number;
+          daily_wage?: number;
+          city?: string;
+          state?: string;
+          district?: string | null;
+          pincode?: string | null;
+          start_date?: string;
+          end_date?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+
+      vendors: {
+        Row: {
+          id: string;
+          user_id: string;
+          slug: string | null;
+          business_name: string;
+          display_name: string | null;
+          owner_name: string | null;
+          primary_category_id: string | null;
+          secondary_category_id: string | null;
+          subcategory: string | null;
+          business_description: string | null;
+          preferred_language: string | null;
+          supported_customer_languages: Json;
+          business_phone: string | null;
+          email: string | null;
+          contact_preference: string | null;
+          business_address: string | null;
+          state: string | null;
+          district: string | null;
+          city: string | null;
+          locality: string | null;
+          pincode: string | null;
+          stall_type: string | null;
+          operating_hours: string | null;
+          service_radius_km: number;
+          service_areas: Json;
+          delivery_available: boolean;
+          availability: string;
+          years_in_business: number;
+          license_number: string | null;
+          allow_direct_contact: boolean;
+          show_phone_publicly: boolean;
+          show_address_publicly: boolean;
+          notification_preferences: Json;
+          platform_commission_amount: number;
+          product_catalog: Json;
+          services_catalog: Json;
+          business_images: Json;
+          category_attributes: Json;
+          is_draft: boolean;
+          verification_status: string;
+          profile_completion: number;
+          is_published: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          slug?: string | null;
+          business_name: string;
+          display_name?: string | null;
+          owner_name?: string | null;
+          primary_category_id?: string | null;
+          secondary_category_id?: string | null;
+          subcategory?: string | null;
+          business_description?: string | null;
+          preferred_language?: string | null;
+          supported_customer_languages?: Json;
+          business_phone?: string | null;
+          email?: string | null;
+          contact_preference?: string | null;
+          business_address?: string | null;
+          state?: string | null;
+          district?: string | null;
+          city?: string | null;
+          locality?: string | null;
+          pincode?: string | null;
+          stall_type?: string | null;
+          operating_hours?: string | null;
+          service_radius_km?: number;
+          service_areas?: Json;
+          delivery_available?: boolean;
+          availability?: string;
+          years_in_business?: number;
+          license_number?: string | null;
+          allow_direct_contact?: boolean;
+          show_phone_publicly?: boolean;
+          show_address_publicly?: boolean;
+          notification_preferences?: Json;
+          platform_commission_amount?: number;
+          product_catalog?: Json;
+          services_catalog?: Json;
+          business_images?: Json;
+          category_attributes?: Json;
+          is_draft?: boolean;
+          verification_status?: string;
+          profile_completion?: number;
+          is_published?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          slug?: string | null;
+          business_name?: string;
+          display_name?: string | null;
+          owner_name?: string | null;
+          primary_category_id?: string | null;
+          secondary_category_id?: string | null;
+          subcategory?: string | null;
+          business_description?: string | null;
+          preferred_language?: string | null;
+          supported_customer_languages?: Json;
+          business_phone?: string | null;
+          email?: string | null;
+          contact_preference?: string | null;
+          business_address?: string | null;
+          state?: string | null;
+          district?: string | null;
+          city?: string | null;
+          locality?: string | null;
+          pincode?: string | null;
+          stall_type?: string | null;
+          operating_hours?: string | null;
+          service_radius_km?: number;
+          service_areas?: Json;
+          delivery_available?: boolean;
+          availability?: string;
+          years_in_business?: number;
+          license_number?: string | null;
+          allow_direct_contact?: boolean;
+          show_phone_publicly?: boolean;
+          show_address_publicly?: boolean;
+          notification_preferences?: Json;
+          platform_commission_amount?: number;
+          product_catalog?: Json;
+          services_catalog?: Json;
+          business_images?: Json;
+          category_attributes?: Json;
+          is_draft?: boolean;
+          verification_status?: string;
+          profile_completion?: number;
+          is_published?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      vendor_media_assets: {
+        Row: {
+          id: string;
+          vendor_id: string;
+          user_id: string;
+          kind: "storefront" | "workshop" | "catalog" | "logo";
+          storage_bucket: string;
+          storage_path: string;
+          public_url: string;
+          mime_type: "image/jpeg" | "image/png" | "image/webp";
+          byte_size: number;
+          sha256_digest: string;
+          caption: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          vendor_id: string;
+          user_id: string;
+          kind?: "storefront" | "workshop" | "catalog" | "logo";
+          storage_bucket?: string;
+          storage_path: string;
+          public_url: string;
+          mime_type: "image/jpeg" | "image/png" | "image/webp";
+          byte_size: number;
+          sha256_digest: string;
+          caption?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          caption?: string | null;
+          kind?: "storefront" | "workshop" | "catalog" | "logo";
+        };
+        Relationships: [];
+      };
+      vendor_enquiries: {
+        Row: {
+          id: string;
+          enquiry_reference: string;
+          vendor_id: string;
+          customer_user_id: string;
+          customer_name: string;
+          customer_phone: string | null;
+          enquiry_type: "service_booking" | "quote_request" | "availability_check" | "callback_request";
+          service_or_item_name: string;
+          message: string;
+          requested_date: string | null;
+          location_address: string | null;
+          location_city: string;
+          location_pincode: string;
+          estimated_amount: number | null;
+          platform_commission_amount: number;
+          status: "new" | "accepted" | "scheduled" | "completed" | "declined" | "cancelled";
+          vendor_response_note: string | null;
+          idempotency_key: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          enquiry_reference: string;
+          vendor_id: string;
+          customer_user_id: string;
+          customer_name: string;
+          customer_phone?: string | null;
+          enquiry_type?: "service_booking" | "quote_request" | "availability_check" | "callback_request";
+          service_or_item_name: string;
+          message: string;
+          requested_date?: string | null;
+          location_address?: string | null;
+          location_city: string;
+          location_pincode: string;
+          estimated_amount?: number | null;
+          platform_commission_amount?: number;
+          status?: "new" | "accepted" | "scheduled" | "completed" | "declined" | "cancelled";
+          vendor_response_note?: string | null;
+          idempotency_key?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          status?: "new" | "accepted" | "scheduled" | "completed" | "declined" | "cancelled";
+          vendor_response_note?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_sessions: {
+        Row: {
+          id: string;
+          user_id: string;
+          device_label: string;
+          user_agent_hash: string | null;
+          ip_masked: string | null;
+          mfa_verified: boolean;
+          created_at: string;
+          last_seen_at: string;
+          expires_at: string;
+          revoked_at: string | null;
+          revoked_reason: string | null;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          device_label?: string;
+          user_agent_hash?: string | null;
+          ip_masked?: string | null;
+          mfa_verified?: boolean;
+          created_at?: string;
+          last_seen_at?: string;
+          expires_at: string;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
+        };
+        Update: {
+          device_label?: string;
+          mfa_verified?: boolean;
+          last_seen_at?: string;
+          revoked_at?: string | null;
+          revoked_reason?: string | null;
+        };
+        Relationships: [];
+      };
+      user_mfa_factors: {
+        Row: {
+          id: string;
+          user_id: string;
+          factor_type: string;
+          encrypted_secret: string;
+          is_enabled: boolean;
+          last_verified_step: number | null;
+          enrolled_at: string;
+          verified_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          factor_type?: string;
+          encrypted_secret: string;
+          is_enabled?: boolean;
+          last_verified_step?: number | null;
+          enrolled_at?: string;
+          verified_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          encrypted_secret?: string;
+          is_enabled?: boolean;
+          last_verified_step?: number | null;
+          verified_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_mfa_recovery_codes: {
+        Row: {
+          id: string;
+          user_id: string;
+          code_hash: string;
+          code_salt: string;
+          used_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          code_hash: string;
+          code_salt: string;
+          used_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          used_at?: string | null;
+        };
+        Relationships: [];
+      };
+      email_change_requests: {
+        Row: {
+          id: string;
+          user_id: string;
+          new_email: string;
+          token_hash: string;
+          attempts: number;
+          expires_at: string;
+          consumed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          new_email: string;
+          token_hash: string;
+          attempts?: number;
+          expires_at: string;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          attempts?: number;
+          consumed_at?: string | null;
+        };
+        Relationships: [];
+      };
     };
-    Views: Record<string, never>;
+    Views: {
+      public_worker_profiles: {
+        Row: {
+          worker_profile_id: string;
+          registry_id: string;
+          slug: string;
+          occupation_id: string;
+          headline: string;
+          bio: string | null;
+          years_experience: number;
+          hourly_rate: number | null;
+          daily_rate_min: number | null;
+          daily_rate_max: number | null;
+          city: string;
+          state: string;
+          pincode: string;
+          service_radius_km: number;
+          languages: string[];
+          kaamscore: number;
+          kaamscore_level: number;
+          aadhaar_verified: boolean;
+          digilocker_linked: boolean;
+          availability_status: AvailabilityState;
+          created_at: string;
+          full_name: string;
+          avatar_url: string | null;
+          profile_verified: boolean;
+          occupation_name: string;
+          occupation_hindi_name: string | null;
+          occupation_slug: string;
+          nsqf_level: number;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
       generate_worker_profile_slug: {
         Args: Record<string, never>;
         Returns: string;
+      };
+      normalize_phone_to_e164: {
+        Args: { p_raw: string };
+        Returns: string | null;
+      };
+      verify_and_consume_otp: {
+        Args: { p_phone_hash: string; p_otp_hash: string };
+        Returns: {
+          success: boolean;
+          status_code: string;
+          role: string | null;
+          full_name: string | null;
+        }[];
+      };
+      consume_verification_proof: {
+        Args: { p_jti: string; p_phone_hash: string; p_expires_at: string };
+        Returns: {
+          consumed: boolean;
+          reason: string;
+        }[];
+      };
+      check_and_increment_rate_limit: {
+        Args: {
+          p_key: string;
+          p_max_attempts: number;
+          p_window_seconds: number;
+          p_block_seconds: number;
+        };
+        Returns: {
+          allowed: boolean;
+          current_count: number;
+          remaining_seconds: number;
+        }[];
+      };
+      get_rate_limit_status: {
+        Args: { p_key: string };
+        Returns: {
+          allowed: boolean;
+          current_count: number;
+          remaining_seconds: number;
+          is_blocked: boolean;
+        }[];
+      };
+      clear_rate_limit: {
+        Args: { p_key: string };
+        Returns: boolean;
+      };
+      revoke_user_sessions: {
+        Args: {
+          p_user_id: string;
+          p_except_session_id?: string | null;
+          p_reason?: string;
+        };
+        Returns: number;
       };
     };
     Enums: {
@@ -5250,6 +6749,12 @@ export type RegionalDualApproval = Database["public"]["Tables"]["regional_dual_a
 export type ReviewModerationAppeal = Database["public"]["Tables"]["review_moderation_appeals"]["Row"];
 export type OperationalIncidentLifecycle = Database["public"]["Tables"]["operational_incidents_lifecycle"]["Row"];
 export type FinancialReconciliationException = Database["public"]["Tables"]["financial_reconciliation_exceptions"]["Row"];
+export type FinancialAuditEvent = Database["public"]["Tables"]["financial_audit_events"]["Row"];
+export type AdminGovernanceAuditLog = Database["public"]["Tables"]["admin_governance_audit_logs"]["Row"];
+export type PlatformFeatureFlag = Database["public"]["Tables"]["platform_feature_flags"]["Row"];
+export type AdminDualApprovalRequest = Database["public"]["Tables"]["admin_dual_approval_requests"]["Row"];
+export type UserConsentRecord = Database["public"]["Tables"]["user_consents"]["Row"];
+export type PrivacyDataRequest = Database["public"]["Tables"]["privacy_data_requests"]["Row"];
 export type RegionalOperationalScorecard = Database["public"]["Tables"]["regional_operational_scorecards"]["Row"];
 export type WorkerConsentAuditEvent = Database["public"]["Tables"]["worker_consent_audit_events"]["Row"];
 export type RegionalNetworkLiquiditySnapshot = Database["public"]["Tables"]["regional_network_liquidity_snapshots"]["Row"];

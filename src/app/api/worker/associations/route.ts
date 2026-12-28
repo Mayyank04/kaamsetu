@@ -1,30 +1,25 @@
 import { NextRequest } from "next/server";
-import { requireWorker } from "@/lib/auth/server";
+import { AuthError, requireWorker } from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isConfigured } from "@/lib/env";
 import { workerLeaveOrganization, updateWorkerRosterVisibility } from "@/lib/supabase/db/invitations";
 import { recordWorkerAssociationEvent } from "@/lib/billing/payment-service";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+  NotFoundError,
+} from "@/lib/error/handler";
 
 export async function GET() {
   try {
     const user = await requireWorker();
 
     if (!isConfigured.supabase) {
-      return createSuccessResponse({
-        associations: [
-          {
-            id: "assoc-demo-1",
-            organizationId: "org-demo-aarav-001",
-            companyName: "Aarav Builders & Construction",
-            projectRole: "Lead Carpenter",
-            dailyWageRate: 1400,
-            isPublicOnRoster: true,
-            status: "active",
-            joinedAt: new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString(),
-          },
-        ],
-      });
+      if (process.env.NODE_ENV === "production") {
+        throw new AuthError("Database service unavailable.", 503);
+      }
+      return createSuccessResponse({ associations: [] });
     }
 
     const supabase = await createServerSupabaseClient();
@@ -32,7 +27,7 @@ export async function GET() {
       .from("worker_profiles")
       .select("id")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
     if (!wp) {
       return createSuccessResponse({ associations: [] });
@@ -84,25 +79,42 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { action, organizationId, workforceId, isPublic, reason } = body;
 
+    if (!isConfigured.supabase && process.env.NODE_ENV === "production") {
+      throw new AuthError("Database service unavailable.", 503);
+    }
+
     const supabase = await createServerSupabaseClient();
     const { data: wp } = await supabase
       .from("worker_profiles")
       .select("id")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
     if (!wp) {
-      return handleApiError(new Error("Worker profile not found"));
+      throw new NotFoundError("Worker profile not found.");
     }
 
     if (action === "toggle_visibility") {
       if (!workforceId || typeof isPublic !== "boolean") {
-        return handleApiError(new Error("workforceId and isPublic boolean required"));
+        throw new ValidationError("workforceId and isPublic boolean are required.");
       }
+
+      // Enforce ownership of the target workforce membership row
+      const { data: membership } = await supabase
+        .from("contractor_workforce")
+        .select("id, organization_id")
+        .eq("id", workforceId)
+        .eq("worker_profile_id", wp.id)
+        .maybeSingle();
+
+      if (!membership) {
+        throw new AuthError("Forbidden: You do not own this workforce association record.", 403);
+      }
+
       await updateWorkerRosterVisibility(workforceId, user.id, isPublic);
       await recordWorkerAssociationEvent({
         workerId: wp.id,
-        organizationId,
+        organizationId: membership.organization_id || organizationId,
         action: isPublic ? "made_public" : "hidden",
         actorUserId: user.id,
         reason: reason || "Worker adjusted public roster visibility preference",
@@ -112,7 +124,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "withdraw") {
       if (!organizationId) {
-        return handleApiError(new Error("organizationId required to withdraw"));
+        throw new ValidationError("organizationId is required to withdraw.");
       }
       await workerLeaveOrganization(organizationId, wp.id, user.id);
       await recordWorkerAssociationEvent({
@@ -125,7 +137,7 @@ export async function POST(req: NextRequest) {
       return createSuccessResponse({ success: true, withdrawn: true });
     }
 
-    return handleApiError(new Error("Invalid action. Supported: 'toggle_visibility', 'withdraw'"));
+    throw new ValidationError("Invalid action. Supported: 'toggle_visibility', 'withdraw'.");
   } catch (error) {
     return handleApiError(error);
   }

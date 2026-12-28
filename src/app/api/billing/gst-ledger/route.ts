@@ -1,12 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isConfigured } from "@/lib/env";
-import { AuthError, requireAdmin, requireAuthenticatedUser, requireOwnedContractorOrg } from "@/lib/auth/server";
-import { handleApiError } from "@/lib/error/handler";
+import { isConfigured, isIsolatedDemoEnvironment } from "@/lib/env";
 import {
-  calculateGstInvoice,
-  recordGstInvoice,
-} from "@/lib/billing/financial-reconciliation-service";
+  isDemoPersistenceAllowed,
+  isNetworkOrConnectivityError,
+  localDemoStore,
+} from "@/lib/demo/local-demo-store";
+import {
+  AuthError,
+  requireAdmin,
+  requireAuthenticatedUser,
+  requireOwnedContractorOrg,
+} from "@/lib/auth/server";
+import { handleApiError, ValidationError } from "@/lib/error/handler";
+import { recordGstInvoice } from "@/lib/billing/financial-reconciliation-service";
+
+const createGstInvoiceSchema = z.object({
+  organizationId: z.string().trim().min(1, "organizationId is required"),
+  orderReference: z.string().trim().max(80).optional().nullable(),
+  regionId: z.string().uuid().optional().nullable(),
+  taxableAmount: z.number().positive("taxableAmount must be positive").max(100_000_000),
+  contractorStateCode: z
+    .string()
+    .trim()
+    .regex(/^[0-3][0-9]$/, "contractorStateCode must be a valid 2-digit Indian GST state code"),
+  platformStateCode: z
+    .string()
+    .trim()
+    .regex(/^[0-3][0-9]$/)
+    .optional(),
+  isTestMode: z.boolean().optional(),
+});
 
 export async function GET(req: NextRequest) {
   try {
@@ -16,7 +41,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const organizationId = searchParams.get("organizationId");
+    const organizationId = searchParams.get("organizationId")?.trim();
 
     if (!organizationId) {
       return NextResponse.json({ error: "Missing organizationId" }, { status: 400 });
@@ -24,37 +49,45 @@ export async function GET(req: NextRequest) {
 
     await requireOwnedContractorOrg(organizationId);
 
-    if (!isConfigured.supabase) {
-      if (process.env.NODE_ENV === "production") {
-        return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
-      }
-      const demo = calculateGstInvoice({
-        organizationId,
-        taxableAmount: 2499.0,
-        contractorStateCode: "18", // Assam intra-state
-      });
+    const isStrictLive = process.env.NODE_ENV === "production" && !isIsolatedDemoEnvironment();
+
+    // Return real persisted org invoices from isolated demo store (NEVER fabricated hardcoded ₹2,499 entries)
+    if (
+      isDemoPersistenceAllowed() &&
+      (!isConfigured.supabase || localDemoStore.findContractorOrgById(organizationId))
+    ) {
       return NextResponse.json({
         success: true,
-        invoices: [demo],
+        invoices: localDemoStore.listOrganizationGstInvoices(organizationId),
       });
     }
 
-    const supabase = createAdminClient();
-    if (!supabase) {
+    if (!isConfigured.supabase) {
       return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
     }
 
-    const { data, error } = await supabase
-      .from("financial_gst_ledger")
-      .select("*")
-      .eq("organization_id", organizationId)
-      .order("created_at", { ascending: false });
+    try {
+      const supabase = createAdminClient();
+      const { data, error } = await supabase
+        .from("financial_gst_ledger")
+        .select("*")
+        .eq("organization_id", organizationId)
+        .order("created_at", { ascending: false });
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      if (error) {
+        throw new Error("Failed to load GST ledger invoices.");
+      }
+
+      return NextResponse.json({ success: true, invoices: data || [] });
+    } catch (err) {
+      if (!isStrictLive && isDemoPersistenceAllowed() && isNetworkOrConnectivityError(err)) {
+        return NextResponse.json({
+          success: true,
+          invoices: localDemoStore.listOrganizationGstInvoices(organizationId),
+        });
+      }
+      throw err;
     }
-
-    return NextResponse.json({ success: true, invoices: data || [] });
   } catch (err: unknown) {
     return handleApiError(err);
   }
@@ -63,21 +96,24 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     await requireAdmin();
-    const body = await req.json();
-
-    if (!body.organizationId || !body.taxableAmount || !body.contractorStateCode) {
-      return NextResponse.json(
-        { error: "Missing required fields: organizationId, taxableAmount, contractorStateCode" },
-        { status: 400 }
+    const body = await req.json().catch(() => null);
+    const parsed = createGstInvoiceSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues[0]?.message ||
+          "Missing or invalid fields: organizationId, taxableAmount, contractorStateCode",
+        parsed.error.issues
       );
     }
 
     const invoice = await recordGstInvoice({
-      organizationId: body.organizationId,
-      regionId: body.regionId,
-      taxableAmount: body.taxableAmount,
-      contractorStateCode: body.contractorStateCode,
-      platformStateCode: body.platformStateCode,
+      organizationId: parsed.data.organizationId,
+      orderReference: parsed.data.orderReference,
+      regionId: parsed.data.regionId,
+      taxableAmount: parsed.data.taxableAmount,
+      contractorStateCode: parsed.data.contractorStateCode,
+      platformStateCode: parsed.data.platformStateCode,
+      isTestMode: parsed.data.isTestMode,
     });
 
     return NextResponse.json({ success: true, invoice }, { status: 201 });

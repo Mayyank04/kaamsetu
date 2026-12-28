@@ -687,7 +687,7 @@ export function getCategoryBySlug(slug: string): MarketplaceCategory | undefined
 }
 
 /**
- * Search categories and subcategories by query string
+ * Search categories and subcategories by query string across English, Hindi, Assamese, and Bengali
  */
 export function searchCategories(query: string): MarketplaceCategory[] {
   const q = query.toLowerCase().trim();
@@ -696,8 +696,11 @@ export function searchCategories(query: string): MarketplaceCategory[] {
   return MARKETPLACE_CATEGORIES.filter((cat) => {
     if (cat.title.toLowerCase().includes(q)) return true;
     if (cat.hindiTitle.toLowerCase().includes(q)) return true;
+    if (cat.assameseTitle.toLowerCase().includes(q)) return true;
+    if (cat.bengaliTitle.toLowerCase().includes(q)) return true;
     if (cat.slug.toLowerCase().includes(q)) return true;
     if (cat.description.toLowerCase().includes(q)) return true;
+    if (cat.hindiDescription.toLowerCase().includes(q)) return true;
     if (cat.serviceKeywords.some((k) => k.toLowerCase().includes(q))) return true;
     if (cat.popularSearchTerms.some((t) => t.toLowerCase().includes(q))) return true;
     if (
@@ -714,6 +717,27 @@ export function searchCategories(query: string): MarketplaceCategory[] {
     }
     return false;
   });
+}
+
+/**
+ * Resolves canonical category slugs matching a localized or vernacular search query
+ */
+export function resolveLocalizedCategorySlugsForQuery(query: string): string[] {
+  const q = query.toLowerCase().trim();
+  if (!q) return [];
+  return searchCategories(q).map((c) => c.slug);
+}
+
+/**
+ * Returns the localized secondary category label for the active UI locale
+ */
+export function getCategoryLocalizedSubtitle(
+  cat: MarketplaceCategory,
+  locale: string
+): string {
+  if (locale === "as") return cat.assameseTitle;
+  if (locale === "bn") return cat.bengaliTitle;
+  return cat.hindiTitle;
 }
 
 /**

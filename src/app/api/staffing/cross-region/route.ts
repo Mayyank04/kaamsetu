@@ -1,7 +1,18 @@
 import { NextRequest } from "next/server";
-import { requireAuthenticatedUser, requireContractor, requireWorker } from "@/lib/auth/server";
+import {
+  requireAuthenticatedUser,
+  requireContractor,
+  requireOwnedContractorOrg,
+  requireWorker,
+} from "@/lib/auth/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { handleApiError, createSuccessResponse } from "@/lib/error/handler";
+import { isConfigured } from "@/lib/env";
+import {
+  handleApiError,
+  createSuccessResponse,
+  ValidationError,
+  NotFoundError,
+} from "@/lib/error/handler";
 import {
   createStaffingOffer,
   respondToStaffingOffer,
@@ -11,9 +22,12 @@ import {
 export async function GET(req: NextRequest) {
   try {
     const user = await requireAuthenticatedUser();
-    const supabase = await createServerSupabaseClient();
 
     if (user.role === "worker") {
+      if (!isConfigured.supabase && user.isDemo) {
+        return createSuccessResponse({ offers: [] });
+      }
+      const supabase = await createServerSupabaseClient();
       const { data: wp } = await supabase
         .from("worker_profiles")
         .select("id")
@@ -25,12 +39,22 @@ export async function GET(req: NextRequest) {
       return createSuccessResponse({ offers });
     }
 
-    // Contractor viewing their offers
-    const organizationId = req.nextUrl.searchParams.get("organizationId");
+    // Strict contractor/admin role & organization ownership enforcement
+    await requireContractor();
+    const organizationId = req.nextUrl.searchParams.get("organizationId") || user.contractorOrgId || "";
     if (!organizationId) {
-      return handleApiError(new Error("organizationId required for contractor inquiry"));
+      throw new ValidationError("organizationId is required for contractor staffing inquiries.");
+    }
+    await requireOwnedContractorOrg(organizationId);
+
+    if (!isConfigured.supabase) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("Database unavailable");
+      }
+      return createSuccessResponse({ offers: [] });
     }
 
+    const supabase = await createServerSupabaseClient();
     const { data: offers, error } = await supabase
       .from("cross_region_project_staffing")
       .select(`
@@ -48,7 +72,7 @@ export async function GET(req: NextRequest) {
 
     if (error) throw error;
     return createSuccessResponse({ offers: offers || [] });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -57,6 +81,13 @@ export async function POST(req: NextRequest) {
   try {
     await requireContractor();
     const body = await req.json();
+
+    if (!body.organizationId || !body.workerProfileId) {
+      throw new ValidationError("organizationId and workerProfileId are required.");
+    }
+
+    // Enforce caller actually owns the target contractor organization
+    await requireOwnedContractorOrg(body.organizationId);
 
     const offer = await createStaffingOffer({
       organizationId: body.organizationId,
@@ -76,7 +107,7 @@ export async function POST(req: NextRequest) {
       offer,
       message: "Cross-region staffing offer dispatched for worker consent",
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }
@@ -86,14 +117,18 @@ export async function PATCH(req: NextRequest) {
     const user = await requireWorker();
     const body = await req.json();
 
+    if (!body.staffingId) {
+      throw new ValidationError("staffingId is required.");
+    }
+
     const supabase = await createServerSupabaseClient();
     const { data: wp } = await supabase
       .from("worker_profiles")
       .select("id")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
-    if (!wp) throw new Error("Worker profile not found");
+    if (!wp) throw new NotFoundError("Worker profile not found.");
 
     const updated = await respondToStaffingOffer(
       body.staffingId,
@@ -105,7 +140,7 @@ export async function PATCH(req: NextRequest) {
       offer: updated,
       message: `Staffing offer successfully ${body.accept ? "accepted" : "declined"}`,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return handleApiError(err);
   }
 }

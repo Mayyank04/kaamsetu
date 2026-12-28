@@ -12,23 +12,34 @@ export default function RootGlobalError({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-screen flex items-center justify-center bg-[#F7F5F0] text-[#171D1A] font-sans p-4">
-        <div className="w-full max-w-md rounded-md border border-[#153E35]/20 bg-white p-8 shadow-md text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xs bg-[#C46849]/15 text-[#C46849] mb-4">
-            <ShieldAlert className="h-6 w-6" />
+      <body className="min-h-screen flex items-center justify-center bg-[#F7F5F0] dark:bg-[#0D1714] text-[#171D1A] dark:text-[#F4F1EA] font-sans p-4">
+        <div
+          role="alert"
+          className="w-full max-w-md rounded-md border border-[#153E35]/20 dark:border-[#88CEBC]/25 bg-white dark:bg-[#13221D] p-8 shadow-md text-center space-y-5"
+        >
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-sm bg-[#991B1B]/10 text-[#991B1B] dark:text-[#F87171]">
+            <ShieldAlert className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h2 className="text-xl font-bold text-[#153E35] mb-2">
-            System Level Exception
-          </h2>
-          <p className="text-xs text-[#414846] mb-6">
-            A root-level layout disruption occurred. Please refresh the sovereign portal.
-          </p>
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-[#153E35] dark:text-[#88CEBC]">
+              KAAMSETU could not finish loading
+            </h1>
+            <p className="text-sm text-[#414846] dark:text-[#B1C2BC] leading-relaxed">
+              An unexpected error interrupted this page. Your saved data is safe. Reload to continue.
+            </p>
+            {error.digest && (
+              <p className="text-xs font-mono text-[#616B68] dark:text-[#93A7A0]">
+                Reference: {error.digest}
+              </p>
+            )}
+          </div>
           <button
+            type="button"
             onClick={() => reset()}
-            className="inline-flex items-center justify-center rounded-xs bg-[#153E35] text-[#F7F5F0] px-5 py-2.5 text-xs font-semibold hover:bg-[#1A4B40] transition-colors"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-sm bg-[#153E35] text-[#F7F5F0] px-5 py-2.5 text-sm font-semibold hover:bg-[#1A4B40] transition-colors cursor-pointer"
           >
-            <RefreshCw className="mr-2 h-3.5 w-3.5" />
-            Restart Application
+            <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+            Reload Page
           </button>
         </div>
       </body>
