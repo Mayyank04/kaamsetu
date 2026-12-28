@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "policy": "Only time-bounded breaking-major upstream advisories with verified runtime mitigations may be waived. Any unwaived high/critical production CVE or expired waiver fails CI.",
+  "waivers": [
+    {
+      "id": "GHSA-postcss-next15-bundled",
+      "package": "postcss",
+      "advisories": [
+        "GHSA-qx2v-qp2m-jg93",
+        "GHSA-6g55-p6wh-862q",
+        "GHSA-fxqj-rqcc-2cmp",
+        "GHSA-r28c-9q8g-f849"
+      ],
+      "severity": "high",
+      "requiresBreakingMajor": "next@16.x",
+      "mitigation": "Bundled inside next@15.5.31; PostCSS executes strictly at build time over trusted first-party CSS files and never parses attacker-controlled CSS or sourceMappingURL inputs at runtime.",
+      "reviewedAt": "2026-12-28",
+      "expiresAt": "2027-06-30"
+    },
+    {
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "advisories": [
+        "GHSA-mrhx-c7xc-m3w5"
+      ],
+      "severity": "high",
+      "requiresBreakingMajor": "zod@4.x",
+      "mitigation": "KAAMSETU enforces strict pre-parse request body byte caps in parseJsonBody() before Zod schema execution and bounds collection lengths on all API schemas.",
+      "reviewedAt": "2026-12-28",
+      "expiresAt": "2027-06-30"
+    }
+  ]
+}

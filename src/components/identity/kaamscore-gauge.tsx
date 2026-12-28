@@ -55,20 +55,20 @@ export function KaamScoreGauge({
             cx={radius + strokeWidth}
             cy={radius + strokeWidth}
             r={radius}
-            stroke="#153E35"
+            stroke="currentColor"
             strokeWidth={strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
             fill="transparent"
-            className="transition-all duration-1000 ease-out"
+            className="text-brand-ink transition-all duration-1000 ease-out"
           />
         </svg>
 
         {/* Center Display */}
         <div className="absolute flex flex-col items-center justify-center text-center">
           <span
-            className={`font-black tracking-tight text-forest ${
+            className={`font-black tracking-tight text-brand-ink tabular-nums ${
               size === "lg"
                 ? "text-3xl"
                 : size === "md"
@@ -78,29 +78,29 @@ export function KaamScoreGauge({
           >
             {score}
           </span>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-charcoal-muted">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
             KAAMSCORE
           </span>
         </div>
       </div>
 
       {/* Tier Label */}
-      <div className="mt-3 flex items-center gap-1.5 rounded-xs bg-sand/20 px-2.5 py-1 border border-sand/40">
-        <ShieldCheck className="h-3.5 w-3.5 text-forest" />
-        <span className="text-xs font-bold text-forest">
+      <div className="mt-3 flex items-center gap-1.5 rounded-xs bg-sand/20 dark:bg-sand/10 px-2.5 py-1 border border-sand/40 dark:border-sand/25">
+        <ShieldCheck className="h-3.5 w-3.5 text-brand-ink" aria-hidden="true" />
+        <span className="text-xs font-bold text-brand-ink">
           {tierInfo.tier} (L{tierInfo.level})
         </span>
       </div>
 
       {showBreakdown && (
         <div className="mt-4 grid grid-cols-2 gap-2 text-xs w-full max-w-xs">
-          <div className="flex items-center justify-between p-2 rounded-xs bg-forest/5 border border-forest/10">
-            <span className="text-charcoal-muted">Peer Trust</span>
-            <span className="font-bold text-forest">Verified</span>
+          <div className="flex items-center justify-between p-2 rounded-xs bg-surface-subtle border border-border">
+            <span className="text-muted-foreground">Peer Trust</span>
+            <span className="font-bold text-brand-ink">Verified</span>
           </div>
-          <div className="flex items-center justify-between p-2 rounded-xs bg-forest/5 border border-forest/10">
-            <span className="text-charcoal-muted">Sovereign Proof</span>
-            <span className="font-bold text-forest">DigiLocker</span>
+          <div className="flex items-center justify-between p-2 rounded-xs bg-surface-subtle border border-border">
+            <span className="text-muted-foreground">Institution</span>
+            <span className="font-bold text-brand-ink">Backed</span>
           </div>
         </div>
       )}
