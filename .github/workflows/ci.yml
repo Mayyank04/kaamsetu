@@ -1,4 +1,4 @@
-name: KAAMSETU CI & Pre-Vercel Build Check
+name: KAAMSETU Release Gate CI/CD
 
 on:
   push:
@@ -6,8 +6,33 @@ on:
   pull_request:
     branches: ["main"]
 
+concurrency:
+  group: kaamsetu-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_ENV: test
+  KAAMSETU_DEPLOYMENT_ENV: local
+  PHONE_OTP_MODE: sandbox
+  AUTH_VERIFICATION_MODE: sandbox
+  SANDBOX_OTP_CODE: "123456"
+  ENABLE_IN_MEMORY_RATE_LIMIT_MOCK: "true"
+  NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key-ci-isolated
+  SUPABASE_SERVICE_ROLE_KEY: placeholder-service-key-ci-isolated
+  RATE_LIMIT_HMAC_SECRET: "4f8c1d9e2a7b6c5d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d"
+  CREDENTIAL_SIGNING_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+  PAYMENT_GATEWAY_SECRET: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
+
 jobs:
-  verify:
+  # ---------------------------------------------------------------------------
+  # 1. Static Analysis, Architecture Boundaries, Secret & Dependency Gates
+  # ---------------------------------------------------------------------------
+  static-and-security-gates:
+    name: Static Analysis, Secrets & Dependency Audit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -22,36 +47,233 @@ jobs:
       - name: Install dependencies cleanly
         run: npm ci
 
+      - name: Enforce test environment production-data isolation
+        run: npm run check:test-env
+
+      - name: Scan git-tracked repository for leaked secrets
+        run: npm run check:secrets
+
+      - name: Audit production dependencies against vulnerability policy
+        run: npm run check:deps
+
       - name: TypeScript typecheck
         run: npm run typecheck
 
-      - name: Lint
+      - name: ESLint check
         run: npm run lint
 
-      - name: Verify architecture dependency boundaries & acyclic imports
+      - name: Architecture dependency boundaries & acyclic graph check
         run: npm run check:boundaries
 
-      - name: Verify SQL migrations ordering, PII guards & schema drift
+      - name: Static SQL migration ordering, PII guard & schema-drift check
         run: npm run check:migrations:static
 
-      - name: Run core isolated automated tests
-        env:
-          NODE_ENV: test
-          KAAMSETU_DEPLOYMENT_ENV: local
-          PHONE_OTP_MODE: sandbox
-          AUTH_VERIFICATION_MODE: sandbox
-          SANDBOX_OTP_CODE: "123456"
-          ENABLE_IN_MEMORY_RATE_LIMIT_MOCK: "true"
-          RATE_LIMIT_HMAC_SECRET: "4f8c1d9e2a7b6c5d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d"
-          CREDENTIAL_SIGNING_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
-          PAYMENT_GATEWAY_SECRET: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
-        run: npm run test:core
+      - name: Upload static & security scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-static-security-reports
+          path: reports/qa/
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: Verify production Next.js build
+  # ---------------------------------------------------------------------------
+  # 2. Unit, Security/API Contract & Critical Code Coverage Gates
+  # ---------------------------------------------------------------------------
+  unit-security-coverage:
+    name: Unit, Security Contracts & Coverage Thresholds
+    runs-on: ubuntu-latest
+    needs: [static-and-security-gates]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Enforce test environment isolation
+        run: npm run check:test-env
+
+      - name: Run canonical unit regression suite (JUnit XML)
+        run: npm run test:unit
+
+      - name: Run security, API contract, auth, RBAC, financial & crypto suites (JUnit XML)
+        run: npm run test:security
+
+      - name: Enforce V8 coverage thresholds on critical domain/security/financial modules
+        run: npm run test:coverage
+
+      - name: Upload unit, security & coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-unit-security-coverage
+          path: reports/qa/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 3. Disposable PostgreSQL Migrations, Concurrency, Transactions & Real RLS
+  # ---------------------------------------------------------------------------
+  postgres-integration-rls:
+    name: Disposable PostgreSQL RLS, Concurrency & Migrations
+    runs-on: ubuntu-latest
+    needs: [static-and-security-gates]
+    services:
+      postgres:
+        image: postgres:16-alpine
         env:
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key-ci-build-only
-          CREDENTIAL_SIGNING_KEY: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
-          RATE_LIMIT_HMAC_SECRET: "4f8c1d9e2a7b6c5d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d"
-          AUTH_VERIFICATION_MODE: sandbox
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: qa_disposable_password
+          POSTGRES_DB: kaamsetu_qa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d kaamsetu_qa_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install PostgreSQL client & server binaries for empty/upgrade DB harness
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client postgresql
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Verify all 60 migrations on fresh & upgrade disposable Postgres (T1-T20)
+        run: npm run check:migrations:live
+
+      - name: Run live PostgreSQL concurrency races, transactions, financial checks & real RLS suite
+        env:
+          KAAMSETU_TEST_POSTGRES_URL: postgres://postgres:qa_disposable_password@127.0.0.1:5432/kaamsetu_qa_test
+        run: npm run test:integration
+
+      - name: Upload PostgreSQL integration JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-postgres-integration
+          path: reports/qa/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 4. Production Next.js Build & Per-Route Performance Budgets
+  # ---------------------------------------------------------------------------
+  build-and-budgets:
+    name: Production Build & Per-Route JS Budgets
+    runs-on: ubuntu-latest
+    needs: [static-and-security-gates]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Build production Next.js bundle
+        env:
+          NODE_ENV: production
         run: npm run build
+
+      - name: Enforce 23-route gzipped First Load JS budgets
+        run: npm run check:budgets
+
+      - name: Upload compiled production build for Playwright E2E gate
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-production-build
+          path: .next/
+          retention-days: 1
+
+  # ---------------------------------------------------------------------------
+  # 5. Playwright Production Smoke, E2E Journeys, WCAG 2.2 AA & Visual Regression
+  # ---------------------------------------------------------------------------
+  playwright-e2e-a11y-visual-smoke:
+    name: Playwright Smoke, E2E, WCAG 2.2 AA & Visual Regression
+    runs-on: ubuntu-latest
+    needs: [build-and-budgets]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Download production Next.js build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: next-production-build
+          path: .next/
+
+      - name: Install Playwright Chromium browser & OS dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright production smoke, E2E journeys, WCAG 2.2 AA & visual regression suites
+        run: npm run test:playwright
+
+      - name: Upload Playwright reports, failure screenshots, traces & videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-playwright-reports-and-traces
+          path: |
+            reports/qa/playwright-junit.xml
+            reports/qa/playwright-results.json
+            reports/qa/playwright-html/
+            reports/qa/playwright-artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ---------------------------------------------------------------------------
+  # 6. Required Branch-Protection Aggregator Gate
+  # ---------------------------------------------------------------------------
+  release-gate:
+    name: KAAMSETU Release Gate
+    runs-on: ubuntu-latest
+    needs:
+      - static-and-security-gates
+      - unit-security-coverage
+      - postgres-integration-rls
+      - build-and-budgets
+      - playwright-e2e-a11y-visual-smoke
+    if: always()
+    steps:
+      - name: Verify all 5 required upstream gates succeeded
+        run: |
+          if [ "${{ needs.static-and-security-gates.result }}" != "success" ] || \
+             [ "${{ needs.unit-security-coverage.result }}" != "success" ] || \
+             [ "${{ needs.postgres-integration-rls.result }}" != "success" ] || \
+             [ "${{ needs.build-and-budgets.result }}" != "success" ] || \
+             [ "${{ needs.playwright-e2e-a11y-visual-smoke.result }}" != "success" ]; then
+            echo "✗ One or more KAAMSETU release gates failed."
+            exit 1
+          fi
+          echo "✓ All 5 KAAMSETU automated release gates passed."

@@ -256,7 +256,7 @@ export function InstitutionalHeader() {
               <button
                 type="button"
                 className="min-h-[44px] flex items-center gap-1.5 px-2.5 xl:px-3 rounded-sm border border-border bg-card hover:bg-surface-subtle text-xs text-brand-ink font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                aria-label="Select vernacular language"
+                aria-label={`${activeLocaleMeta?.nativeName || "English"} (${activeLocaleMeta?.code?.toUpperCase() || "EN"}) — Select language`}
               >
                 <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span className="font-bold uppercase xl:hidden">
