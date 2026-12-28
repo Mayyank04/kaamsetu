@@ -311,7 +311,7 @@ export function ContractorDashboardView({
       .then((json) => {
         if (Array.isArray(json.data)) setInvitations(json.data);
       })
-      .catch(() => {});
+      .catch(() => { });
     searchMarketplaceWorkers("", "");
   }, [data?.organization.id, searchMarketplaceWorkers]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -473,12 +473,12 @@ export function ContractorDashboardView({
           ? staffingList
           : staffingTrade.trim()
             ? [
-                {
-                  trade: staffingTrade.trim(),
-                  count: Math.max(1, parseInt(staffingCount || "1", 10) || 1),
-                  dailyWageEstimate: staffingWage ? Number(staffingWage) : null,
-                },
-              ]
+              {
+                trade: staffingTrade.trim(),
+                count: Math.max(1, parseInt(staffingCount || "1", 10) || 1),
+                dailyWageEstimate: staffingWage ? Number(staffingWage) : null,
+              },
+            ]
             : [];
 
       const res = await fetch("/api/contractor/projects", {
@@ -1056,11 +1056,10 @@ export function ContractorDashboardView({
                   type="button"
                   aria-selected={selected}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-sm px-3.5 min-h-[44px] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    selected
-                      ? "bg-card text-brand-ink shadow-sovereign-sm border border-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-sm px-3.5 min-h-[44px] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected
+                    ? "bg-card text-brand-ink shadow-sovereign-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                    }`}
                 >
                   {tab.icon}
                   <span>{tab.label}</span>
@@ -1321,11 +1320,10 @@ export function ContractorDashboardView({
                     return (
                       <div
                         key={w.id}
-                        className={`rounded-sm border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                          isSelected
-                            ? "border-primary bg-surface-subtle"
-                            : "border-border bg-surface-elevated"
-                        }`}
+                        className={`rounded-sm border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${isSelected
+                          ? "border-primary bg-surface-subtle"
+                          : "border-border bg-surface-elevated"
+                          }`}
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -2595,22 +2593,20 @@ export function ContractorDashboardView({
                   <button
                     type="button"
                     onClick={() => setCheckoutCycle("monthly")}
-                    className={`px-3 min-h-[38px] text-xs font-semibold rounded-xs ${
-                      checkoutCycle === "monthly"
-                        ? "bg-card text-brand-ink shadow-sovereign-sm"
-                        : "text-muted-foreground"
-                    }`}
+                    className={`px-3 min-h-[38px] text-xs font-semibold rounded-xs ${checkoutCycle === "monthly"
+                      ? "bg-card text-brand-ink shadow-sovereign-sm"
+                      : "text-muted-foreground"
+                      }`}
                   >
                     Monthly
                   </button>
                   <button
                     type="button"
                     onClick={() => setCheckoutCycle("annual")}
-                    className={`px-3 min-h-[38px] text-xs font-semibold rounded-xs ${
-                      checkoutCycle === "annual"
-                        ? "bg-card text-brand-ink shadow-sovereign-sm"
-                        : "text-muted-foreground"
-                    }`}
+                    className={`px-3 min-h-[38px] text-xs font-semibold rounded-xs ${checkoutCycle === "annual"
+                      ? "bg-card text-brand-ink shadow-sovereign-sm"
+                      : "text-muted-foreground"
+                      }`}
                   >
                     Annual (2 months free)
                   </button>
@@ -2627,11 +2623,10 @@ export function ContractorDashboardView({
                   return (
                     <div
                       key={tierKey}
-                      className={`rounded-md border p-4 flex flex-col justify-between gap-4 ${
-                        isSelected
-                          ? "border-primary bg-surface-subtle"
-                          : "border-border bg-surface-elevated"
-                      }`}
+                      className={`rounded-md border p-4 flex flex-col justify-between gap-4 ${isSelected
+                        ? "border-primary bg-surface-subtle"
+                        : "border-border bg-surface-elevated"
+                        }`}
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between gap-2">

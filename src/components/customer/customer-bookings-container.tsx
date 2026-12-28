@@ -70,8 +70,8 @@ export function CustomerBookingsContainer({
       if (!bkRes.ok || !bkJson.success) {
         throw new Error(
           bkJson.message ||
-            (typeof bkJson.error === "string" ? bkJson.error : bkJson.error?.message) ||
-            "Could not refresh your bookings right now."
+          (typeof bkJson.error === "string" ? bkJson.error : bkJson.error?.message) ||
+          "Could not refresh your bookings right now."
         );
       }
       setBookings(Array.isArray(bkJson.data) ? bkJson.data : []);
@@ -188,17 +188,17 @@ export function CustomerBookingsContainer({
       prev.map((b) =>
         b.id === dispute.booking_id
           ? {
-              ...b,
-              dispute_status: "open",
-              disputes: [dispute, ...(b.disputes || [])],
-              pricing: b.pricing
-                ? {
-                    ...b.pricing,
-                    paymentStatus: "disputed",
-                    paymentStatusLabel: "Under dispute review",
-                  }
-                : b.pricing,
-            }
+            ...b,
+            dispute_status: "open",
+            disputes: [dispute, ...(b.disputes || [])],
+            pricing: b.pricing
+              ? {
+                ...b.pricing,
+                paymentStatus: "disputed",
+                paymentStatusLabel: "Under dispute review",
+              }
+              : b.pricing,
+          }
           : b
       )
     );
@@ -364,9 +364,8 @@ export function CustomerBookingsContainer({
               {notifications.slice(0, 10).map((n) => (
                 <li
                   key={n.id}
-                  className={`py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                    n.is_read ? "opacity-75" : ""
-                  }`}
+                  className={`py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${n.is_read ? "opacity-75" : ""
+                    }`}
                 >
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-2">
@@ -431,11 +430,10 @@ export function CustomerBookingsContainer({
               type="button"
               onClick={() => setFilter(tab.id)}
               aria-pressed={filter === tab.id}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xs text-xs font-semibold transition-colors ${
-                filter === tab.id
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-brand-ink"
-              }`}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xs text-xs font-semibold transition-colors ${filter === tab.id
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-brand-ink"
+                }`}
             >
               {tab.label}
             </button>
@@ -504,13 +502,13 @@ export function CustomerBookingsContainer({
               prev.map((b) =>
                 b.id === reviewBooking.id
                   ? {
-                      ...b,
-                      review_state: {
-                        eligible: false,
-                        has_review: true,
-                        review: savedReview,
-                      },
-                    }
+                    ...b,
+                    review_state: {
+                      eligible: false,
+                      has_review: true,
+                      review: savedReview,
+                    },
+                  }
                   : b
               )
             );

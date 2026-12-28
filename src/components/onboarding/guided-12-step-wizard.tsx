@@ -445,9 +445,9 @@ export function Guided12StepWizard({
     <div className="max-w-2xl mx-auto space-y-6">
       {/* Draft Notification Banner */}
       {draftNotice && (
-        <div className="flex items-center justify-between p-3 rounded-md bg-surface-subtle border border-border-strong text-xs text-brand-ink">
+        <div className="flex items-center justify-between p-3 rounded-md bg-forest/10 border border-forest/20 text-xs text-forest">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-brand-ink" />
+            <CheckCircle2 className="w-4 h-4 text-forest" />
             <span>{draftNotice}</span>
           </div>
           <button
@@ -462,30 +462,30 @@ export function Guided12StepWizard({
 
       {/* Progress Header */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span className="font-bold uppercase tracking-wider text-brand-ink">
+        <div className="flex items-center justify-between text-xs text-charcoal-muted">
+          <span className="font-bold uppercase tracking-wider text-forest">
             Step {currentStep} of 12: {stepTitles[currentStep - 1]}
           </span>
           <span className="font-mono text-[11px]">{Math.round((currentStep / 12) * 100)}% Complete</span>
         </div>
-        <div className="w-full bg-surface-subtle h-2 rounded-full overflow-hidden">
+        <div className="w-full bg-forest/10 h-2 rounded-full overflow-hidden">
           <div
-            className="bg-primary h-full transition-all duration-300 rounded-full"
+            className="bg-forest h-full transition-all duration-300 rounded-full"
             style={{ width: `${(currentStep / 12) * 100}%` }}
           />
         </div>
       </div>
 
       {/* Main Step Container */}
-      <div className="bg-card border border-border rounded-md p-6 shadow-sovereign-sm space-y-6">
+      <div className="bg-card border border-forest/15 rounded-md p-6 shadow-sovereign-sm space-y-6">
         {/* Step 1: Language */}
         {currentStep === 1 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <Globe className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <Globe className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">1. {t.onboarding?.step1 || "Choose Your Language"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               KAAMSETU supports 39 Indian languages and dialects. Pick the language you feel most comfortable using.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
@@ -502,8 +502,8 @@ export function Guided12StepWizard({
                     className={cn(
                       "p-3 rounded-sm border text-left transition-all",
                       isSelected
-                        ? "bg-primary text-primary-foreground border-forest font-bold shadow-xs"
-                        : "bg-card text-foreground border-border hover:border-forest/40"
+                        ? "bg-forest text-ivory border-forest font-bold shadow-xs"
+                        : "bg-card text-charcoal border-forest/15 hover:border-forest/40"
                     )}
                   >
                     <div className="flex items-center justify-between">
@@ -521,16 +521,16 @@ export function Guided12StepWizard({
         {/* Step 2: Name */}
         {currentStep === 2 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <User className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <User className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">2. {t.onboarding?.step2 || "What is your name?"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Enter your full name as customers, neighbours, or fellow workers know you.
             </p>
             <div className="space-y-1.5 pt-2">
-              <label htmlFor="guided-name" className="text-xs font-bold text-brand-ink">
-                Full Name <span className="text-destructive">*</span>
+              <label htmlFor="guided-name" className="text-xs font-bold text-forest">
+                Full Name <span className="text-red-600">*</span>
               </label>
               <input
                 id="guided-name"
@@ -541,7 +541,7 @@ export function Guided12StepWizard({
                   setStepError(null);
                 }}
                 placeholder="e.g. Ramesh Chandra Das"
-                className="w-full px-3.5 py-2.5 rounded-sm border border-border-strong text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
+                className="w-full px-3.5 py-2.5 rounded-sm border border-forest/20 text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
                 autoFocus
               />
             </div>
@@ -551,16 +551,16 @@ export function Guided12StepWizard({
         {/* Step 3: State */}
         {currentStep === 3 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <MapPin className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <MapPin className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">3. {t.onboarding?.step3 || "Select Your State"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Select the State or Union Territory where you currently live and work.
             </p>
             <div className="space-y-1.5 pt-2">
-              <label htmlFor="guided-state" className="text-xs font-bold text-brand-ink">
-                State / Union Territory <span className="text-destructive">*</span>
+              <label htmlFor="guided-state" className="text-xs font-bold text-forest">
+                State / Union Territory <span className="text-red-600">*</span>
               </label>
               <select
                 id="guided-state"
@@ -570,7 +570,7 @@ export function Guided12StepWizard({
                   setDistrict("");
                   setStepError(null);
                 }}
-                className="w-full px-3.5 py-2.5 rounded-sm border border-border-strong text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
+                className="w-full px-3.5 py-2.5 rounded-sm border border-forest/20 text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
               >
                 <option value="">-- Choose State / UT --</option>
                 {allStates.map((st) => (
@@ -586,16 +586,16 @@ export function Guided12StepWizard({
         {/* Step 4: District */}
         {currentStep === 4 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <MapPin className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <MapPin className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">4. {t.onboarding?.step4 || "Select Your District"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Select your district in {state || "your selected state"}.
             </p>
             <div className="space-y-1.5 pt-2">
-              <label htmlFor="guided-district" className="text-xs font-bold text-brand-ink">
-                District in {state} <span className="text-destructive">*</span>
+              <label htmlFor="guided-district" className="text-xs font-bold text-forest">
+                District in {state} <span className="text-red-600">*</span>
               </label>
               <select
                 id="guided-district"
@@ -604,7 +604,7 @@ export function Guided12StepWizard({
                   setDistrict(e.target.value);
                   setStepError(null);
                 }}
-                className="w-full px-3.5 py-2.5 rounded-sm border border-border-strong text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
+                className="w-full px-3.5 py-2.5 rounded-sm border border-forest/20 text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
               >
                 <option value="">-- Choose District --</option>
                 {availableDistricts.map((d) => (
@@ -620,17 +620,17 @@ export function Guided12StepWizard({
         {/* Step 5: City, Town or Village */}
         {currentStep === 5 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <MapPin className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <MapPin className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">5. {t.onboarding?.step5 || "City, Town or Village"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Enter your neighborhood, market area, town, or rural village.
             </p>
             <div className="space-y-3 pt-2">
               <div>
-                <label htmlFor="guided-city" className="text-xs font-bold text-brand-ink">
-                  Town / Locality / Village <span className="text-destructive">*</span>
+                <label htmlFor="guided-city" className="text-xs font-bold text-forest">
+                  Town / Locality / Village <span className="text-red-600">*</span>
                 </label>
                 <input
                   id="guided-city"
@@ -641,7 +641,7 @@ export function Guided12StepWizard({
                     setStepError(null);
                   }}
                   placeholder="e.g. Beltola, Dispur, or Village Name"
-                  className="w-full px-3.5 py-2.5 rounded-sm border border-border-strong text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
+                  className="w-full px-3.5 py-2.5 rounded-sm border border-forest/20 text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
                 />
               </div>
 
@@ -670,9 +670,9 @@ export function Guided12StepWizard({
                   type="checkbox"
                   checked={isUnlistedVillage}
                   onChange={(e) => setIsUnlistedVillage(e.target.checked)}
-                  className="h-4 w-4 text-brand-ink rounded-xs border-border-strong"
+                  className="h-4 w-4 text-forest rounded-xs border-forest/30"
                 />
-                <label htmlFor="unlisted-village-check" className="text-xs text-foreground cursor-pointer">
+                <label htmlFor="unlisted-village-check" className="text-xs text-charcoal cursor-pointer">
                   This is a rural village or hamlet not found in standard postal directories
                 </label>
               </div>
@@ -683,11 +683,11 @@ export function Guided12StepWizard({
         {/* Step 6: Type of Work */}
         {currentStep === 6 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <Briefcase className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <Briefcase className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">6. {t.onboarding?.step6 || "Choose Your Work"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Choose your profile mode and primary trade category.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
@@ -697,13 +697,13 @@ export function Guided12StepWizard({
                 className={cn(
                   "p-3.5 rounded-sm border text-left transition-all space-y-1.5",
                   profileType === "service_professional"
-                    ? "border-forest bg-surface-subtle ring-1 ring-forest"
-                    : "border-border hover:border-forest/40"
+                    ? "border-forest bg-forest/5 ring-1 ring-forest"
+                    : "border-forest/15 hover:border-forest/40"
                 )}
               >
-                <Briefcase className="w-4 h-4 text-brand-ink" />
-                <div className="font-bold text-xs text-brand-ink">Service Professional</div>
-                <div className="text-[10px] text-muted-foreground">Electrician, Plumber, Carpenter, Mechanic, etc.</div>
+                <Briefcase className="w-4 h-4 text-forest" />
+                <div className="font-bold text-xs text-forest">Service Professional</div>
+                <div className="text-[10px] text-charcoal-muted">Electrician, Plumber, Carpenter, Mechanic, etc.</div>
               </button>
 
               <button
@@ -712,13 +712,13 @@ export function Guided12StepWizard({
                 className={cn(
                   "p-3.5 rounded-sm border text-left transition-all space-y-1.5",
                   profileType === "goods_vendor"
-                    ? "border-forest bg-surface-subtle ring-1 ring-forest"
-                    : "border-border hover:border-forest/40"
+                    ? "border-forest bg-forest/5 ring-1 ring-forest"
+                    : "border-forest/15 hover:border-forest/40"
                 )}
               >
-                <Store className="w-4 h-4 text-brand-ink" />
-                <div className="font-bold text-xs text-brand-ink">Local Vendor / Merchant</div>
-                <div className="text-[10px] text-muted-foreground">Stall, Cart, Produce, Tea, Street Food, Goods</div>
+                <Store className="w-4 h-4 text-forest" />
+                <div className="font-bold text-xs text-forest">Local Vendor / Merchant</div>
+                <div className="text-[10px] text-charcoal-muted">Stall, Cart, Produce, Tea, Street Food, Goods</div>
               </button>
 
               <button
@@ -727,20 +727,20 @@ export function Guided12StepWizard({
                 className={cn(
                   "p-3.5 rounded-sm border text-left transition-all space-y-1.5",
                   profileType === "hybrid_artisan"
-                    ? "border-forest bg-surface-subtle ring-1 ring-forest"
-                    : "border-border hover:border-forest/40"
+                    ? "border-forest bg-forest/5 ring-1 ring-forest"
+                    : "border-forest/15 hover:border-forest/40"
                 )}
               >
-                <ShieldCheck className="w-4 h-4 text-brand-ink" />
-                <div className="font-bold text-xs text-brand-ink">Hybrid Artisan</div>
-                <div className="text-[10px] text-muted-foreground">Handicrafts, Pottery, Tailor selling custom wares</div>
+                <ShieldCheck className="w-4 h-4 text-forest" />
+                <div className="font-bold text-xs text-forest">Hybrid Artisan</div>
+                <div className="text-[10px] text-charcoal-muted">Handicrafts, Pottery, Tailor selling custom wares</div>
               </button>
             </div>
 
             {/* Vendor specific stall type */}
             {(profileType === "goods_vendor" || profileType === "hybrid_artisan") && (
-              <div className="p-3.5 rounded-md bg-surface-subtle border border-divider space-y-2">
-                <label className="text-xs font-bold text-brand-ink">Stall or Shop Setup</label>
+              <div className="p-3.5 rounded-md bg-forest/5 border border-forest/10 space-y-2">
+                <label className="text-xs font-bold text-forest">Stall or Shop Setup</label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {[
                     { id: "fixed_stall", label: "Fixed Market Stall" },
@@ -755,7 +755,7 @@ export function Guided12StepWizard({
                       onClick={() => setStallType(s.id as any)}
                       className={cn(
                         "p-2 text-xs rounded-xs border text-center transition-all",
-                        stallType === s.id ? "bg-primary text-primary-foreground font-bold" : "bg-card text-foreground border-border"
+                        stallType === s.id ? "bg-forest text-ivory font-bold" : "bg-card text-charcoal border-forest/15"
                       )}
                     >
                       {s.label}
@@ -767,8 +767,8 @@ export function Guided12StepWizard({
 
             {/* Trade Category Dropdown */}
             <div className="space-y-1.5 pt-2">
-              <label htmlFor="guided-trade" className="text-xs font-bold text-brand-ink">
-                Primary Trade / Vocation <span className="text-destructive">*</span>
+              <label htmlFor="guided-trade" className="text-xs font-bold text-forest">
+                Primary Trade / Vocation <span className="text-red-600">*</span>
               </label>
               <select
                 id="guided-trade"
@@ -781,7 +781,7 @@ export function Guided12StepWizard({
                   }
                   setStepError(null);
                 }}
-                className="w-full px-3.5 py-2.5 rounded-sm border border-border-strong text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
+                className="w-full px-3.5 py-2.5 rounded-sm border border-forest/20 text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background"
               >
                 <option value="">-- Choose Vocation --</option>
                 {PROFESSIONS_DATA.map((p) => (
@@ -797,16 +797,16 @@ export function Guided12StepWizard({
         {/* Step 7: Skills */}
         {currentStep === 7 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <Wrench className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <Wrench className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">7. {t.onboarding?.step7 || "Your Skills"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Select the practical skills you perform, or add your custom specializations.
             </p>
 
             <div className="space-y-2 pt-2">
-              <span className="text-xs font-bold text-brand-ink">Suggested Skills:</span>
+              <span className="text-xs font-bold text-forest">Suggested Skills:</span>
               <div className="flex flex-wrap gap-2">
                 {suggestedSkills.map((sk: string) => {
                   const isChecked = skills.includes(sk);
@@ -818,8 +818,8 @@ export function Guided12StepWizard({
                       className={cn(
                         "px-2.5 py-1.5 rounded-xs border text-xs transition-colors flex items-center gap-1.5",
                         isChecked
-                          ? "bg-primary text-primary-foreground border-forest font-bold"
-                          : "bg-background text-foreground border-border-strong hover:border-forest/50"
+                          ? "bg-forest text-ivory border-forest font-bold"
+                          : "bg-background text-charcoal border-forest/20 hover:border-forest/50"
                       )}
                     >
                       {sk}
@@ -842,27 +842,27 @@ export function Guided12StepWizard({
                   }
                 }}
                 placeholder="Type another skill and click add..."
-                className="flex-1 px-3 py-2 rounded-sm border border-border-strong text-xs outline-none bg-background"
+                className="flex-1 px-3 py-2 rounded-sm border border-forest/20 text-xs outline-none bg-background"
               />
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleAddCustomSkill}
-                className="border-border-strong text-brand-ink text-xs"
+                className="border-forest/30 text-forest text-xs"
               >
                 Add Skill
               </Button>
             </div>
 
             {skills.length > 0 && (
-              <div className="p-3 bg-surface-subtle rounded-xs border border-divider space-y-1">
-                <span className="text-[10px] uppercase font-bold text-brand-ink">Your Selected Skills ({skills.length}):</span>
+              <div className="p-3 bg-forest/5 rounded-xs border border-forest/10 space-y-1">
+                <span className="text-[10px] uppercase font-bold text-forest">Your Selected Skills ({skills.length}):</span>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {skills.map((s) => (
                     <span
                       key={s}
-                      className="px-2 py-0.5 rounded-xs bg-card border border-border-strong text-xs font-semibold text-brand-ink flex items-center gap-1"
+                      className="px-2 py-0.5 rounded-xs bg-card border border-forest/20 text-xs font-semibold text-forest flex items-center gap-1"
                     >
                       {s}
                       <button
@@ -883,11 +883,11 @@ export function Guided12StepWizard({
         {/* Step 8: Experience */}
         {currentStep === 8 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <Clock className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <Clock className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">8. {t.onboarding?.step8 || "Years of Experience"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               How many years have you been working in this vocation?
             </p>
 
@@ -906,8 +906,8 @@ export function Guided12StepWizard({
                     className={cn(
                       "py-3 rounded-sm border text-center transition-all",
                       yearsExperience === item.val
-                        ? "bg-primary text-primary-foreground border-forest font-bold shadow-xs"
-                        : "bg-card text-foreground border-border hover:border-forest/40"
+                        ? "bg-forest text-ivory border-forest font-bold shadow-xs"
+                        : "bg-card text-charcoal border-forest/15 hover:border-forest/40"
                     )}
                   >
                     <span className="block text-sm font-bold">{item.val} yrs</span>
@@ -917,7 +917,7 @@ export function Guided12StepWizard({
               </div>
 
               <div className="pt-2">
-                <label className="text-xs font-bold text-brand-ink">
+                <label className="text-xs font-bold text-forest">
                   Tools, Materials, or Typical Work (Optional):
                 </label>
                 <textarea
@@ -925,7 +925,7 @@ export function Guided12StepWizard({
                   onChange={(e) => setToolsDescription(e.target.value)}
                   placeholder="e.g. Bosch power drill, digital multimeter, commercial conduit wiring..."
                   rows={3}
-                  className="w-full mt-1 px-3 py-2 rounded-sm border border-border-strong text-xs outline-none bg-background"
+                  className="w-full mt-1 px-3 py-2 rounded-sm border border-forest/20 text-xs outline-none bg-background"
                 />
               </div>
             </div>
@@ -935,21 +935,21 @@ export function Guided12StepWizard({
         {/* Step 9: Contact Details */}
         {currentStep === 9 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <Phone className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <Phone className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">9. {t.onboarding?.step9 || "Contact Information"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Provide your mobile phone number for direct inquiries.
             </p>
 
             <div className="space-y-3 pt-2">
               <div>
-                <label htmlFor="guided-phone" className="text-xs font-bold text-brand-ink">
-                  Mobile Phone Number <span className="text-destructive">*</span>
+                <label htmlFor="guided-phone" className="text-xs font-bold text-forest">
+                  Mobile Phone Number <span className="text-red-600">*</span>
                 </label>
                 <div className="flex items-center gap-2 mt-1">
-                  <span className="px-3 py-2.5 rounded-sm bg-muted border border-border-strong text-xs font-bold text-foreground">
+                  <span className="px-3 py-2.5 rounded-sm bg-muted border border-forest/20 text-xs font-bold text-charcoal">
                     +91
                   </span>
                   <input
@@ -961,24 +961,24 @@ export function Guided12StepWizard({
                       setStepError(null);
                     }}
                     placeholder="9876543210"
-                    className="flex-1 px-3.5 py-2.5 rounded-sm border border-border-strong text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background font-mono"
+                    className="flex-1 px-3.5 py-2.5 rounded-sm border border-forest/20 text-sm focus:border-forest focus:ring-1 focus:ring-forest outline-none bg-background font-mono"
                   />
                 </div>
               </div>
 
               {/* Truthful privacy disclosure */}
-              <div className="p-3 bg-surface-subtle rounded-xs border border-border space-y-1">
-                <span className="text-xs font-bold text-brand-ink flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-brand-ink" />
+              <div className="p-3 bg-forest/5 rounded-xs border border-forest/15 space-y-1">
+                <span className="text-xs font-bold text-forest flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-forest" />
                   Why we ask for your number:
                 </span>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                <p className="text-[11px] text-charcoal-muted leading-relaxed">
                   Your phone is used only for direct calls and SMS from customers requesting your work. KAAMSETU never sells your contact or shares it with advertisers.
                 </p>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-brand-ink">Preferred Way to Contact:</label>
+                <label className="text-xs font-bold text-forest">Preferred Way to Contact:</label>
                 <div className="grid grid-cols-3 gap-2 mt-1">
                   {[
                     { id: "phone", label: "Phone Call" },
@@ -992,8 +992,8 @@ export function Guided12StepWizard({
                       className={cn(
                         "py-2 px-1 text-xs rounded-xs border text-center transition-all",
                         contactPreference === cp.id
-                          ? "bg-primary text-primary-foreground font-bold"
-                          : "bg-card text-foreground border-border"
+                          ? "bg-forest text-ivory font-bold"
+                          : "bg-card text-charcoal border-forest/15"
                       )}
                     >
                       {cp.label}
@@ -1008,11 +1008,11 @@ export function Guided12StepWizard({
         {/* Step 10: Profile Photo (Optional) */}
         {currentStep === 10 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <Camera className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <Camera className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">10. {t.onboarding?.step10 || "Profile Photo (Optional)"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Adding a photo helps customers identify and trust you on site. You can also skip this step.
             </p>
 
@@ -1022,8 +1022,8 @@ export function Guided12StepWizard({
                   {fullName ? fullName.charAt(0).toUpperCase() : "K"}
                 </div>
                 <div className="space-y-1">
-                  <div className="text-xs font-bold text-brand-ink">Default Sovereign Avatar</div>
-                  <div className="text-[11px] text-muted-foreground">
+                  <div className="text-xs font-bold text-forest">Default Sovereign Avatar</div>
+                  <div className="text-[11px] text-charcoal-muted">
                     Your initial will be used on your digital card until you upload a photo.
                   </div>
                 </div>
@@ -1035,67 +1035,67 @@ export function Guided12StepWizard({
         {/* Step 11: Review Information */}
         {currentStep === 11 && (
           <div className="space-y-4">
-            <div className="flex items-center gap-2 text-brand-ink">
-              <CheckCircle2 className="w-5 h-5 text-brand-ink" />
+            <div className="flex items-center gap-2 text-forest">
+              <CheckCircle2 className="w-5 h-5 text-forest" />
               <h2 className="text-lg font-bold">11. {t.onboarding?.step11 || "Review Your Work Profile"}</h2>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-charcoal-muted">
               Verify your details before saving. You can edit any section at any time.
             </p>
 
-            <div className="p-4 bg-surface-subtle rounded-md border border-border space-y-3 text-xs">
-              <div className="flex items-center justify-between border-b border-divider pb-2">
+            <div className="p-4 bg-forest/5 rounded-md border border-forest/15 space-y-3 text-xs">
+              <div className="flex items-center justify-between border-b border-forest/10 pb-2">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">Name</span>
-                  <div className="font-bold text-sm text-brand-ink">{fullName || "Not specified"}</div>
+                  <span className="text-[10px] uppercase font-bold text-charcoal-muted">Name</span>
+                  <div className="font-bold text-sm text-forest">{fullName || "Not specified"}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCurrentStep(2)}
-                  className="text-xs text-brand-ink underline font-bold"
+                  className="text-xs text-forest underline font-bold"
                 >
                   Edit
                 </button>
               </div>
 
-              <div className="flex items-center justify-between border-b border-divider pb-2">
+              <div className="flex items-center justify-between border-b border-forest/10 pb-2">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">Location</span>
-                  <div className="font-semibold text-foreground">
+                  <span className="text-[10px] uppercase font-bold text-charcoal-muted">Location</span>
+                  <div className="font-semibold text-charcoal">
                     {cityVillage}, {district}, {state}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCurrentStep(3)}
-                  className="text-xs text-brand-ink underline font-bold"
+                  className="text-xs text-forest underline font-bold"
                 >
                   Edit
                 </button>
               </div>
 
-              <div className="flex items-center justify-between border-b border-divider pb-2">
+              <div className="flex items-center justify-between border-b border-forest/10 pb-2">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">Vocation & Role</span>
-                  <div className="font-semibold text-foreground">
+                  <span className="text-[10px] uppercase font-bold text-charcoal-muted">Vocation & Role</span>
+                  <div className="font-semibold text-charcoal">
                     {occupation || "Craftsperson"} ({profileType.replace("_", " ")})
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCurrentStep(6)}
-                  className="text-xs text-brand-ink underline font-bold"
+                  className="text-xs text-forest underline font-bold"
                 >
                   Edit
                 </button>
               </div>
 
-              <div className="flex items-center justify-between border-b border-divider pb-2">
+              <div className="flex items-center justify-between border-b border-forest/10 pb-2">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">Skills ({skills.length})</span>
+                  <span className="text-[10px] uppercase font-bold text-charcoal-muted">Skills ({skills.length})</span>
                   <div className="flex flex-wrap gap-1 pt-1">
                     {skills.map((s) => (
-                      <span key={s} className="px-1.5 py-0.5 rounded-xs bg-card border border-border-strong text-[10px] font-bold text-brand-ink">
+                      <span key={s} className="px-1.5 py-0.5 rounded-xs bg-card border border-forest/20 text-[10px] font-bold text-forest">
                         {s}
                       </span>
                     ))}
@@ -1104,21 +1104,21 @@ export function Guided12StepWizard({
                 <button
                   type="button"
                   onClick={() => setCurrentStep(7)}
-                  className="text-xs text-brand-ink underline font-bold"
+                  className="text-xs text-forest underline font-bold"
                 >
                   Edit
                 </button>
               </div>
 
-              <div className="flex items-center justify-between border-b border-divider pb-2">
+              <div className="flex items-center justify-between border-b border-forest/10 pb-2">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">Experience</span>
-                  <div className="font-semibold text-foreground">{yearsExperience} years</div>
+                  <span className="text-[10px] uppercase font-bold text-charcoal-muted">Experience</span>
+                  <div className="font-semibold text-charcoal">{yearsExperience} years</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCurrentStep(8)}
-                  className="text-xs text-brand-ink underline font-bold"
+                  className="text-xs text-forest underline font-bold"
                 >
                   Edit
                 </button>
@@ -1126,13 +1126,13 @@ export function Guided12StepWizard({
 
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] uppercase font-bold text-muted-foreground">Contact</span>
-                  <div className="font-mono text-foreground">+91 {phoneNumber}</div>
+                  <span className="text-[10px] uppercase font-bold text-charcoal-muted">Contact</span>
+                  <div className="font-mono text-charcoal">+91 {phoneNumber}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCurrentStep(9)}
-                  className="text-xs text-brand-ink underline font-bold"
+                  className="text-xs text-forest underline font-bold"
                 >
                   Edit
                 </button>
@@ -1197,14 +1197,14 @@ export function Guided12StepWizard({
 
         {/* Inline Error Alert */}
         {stepError && (
-          <div className="flex items-center gap-2 p-3 rounded-md bg-destructive/10 border border-destructive/30 text-xs text-destructive">
-            <AlertCircle className="w-4 h-4 shrink-0 text-destructive" />
+          <div className="flex items-center gap-2 p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-800">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
             <span>{stepError}</span>
           </div>
         )}
 
         {/* Navigation Buttons */}
-        <div className="flex items-center justify-between pt-4 border-t border-divider">
+        <div className="flex items-center justify-between pt-4 border-t border-forest/10">
           <div>
             {currentStep > 1 && (
               <Button
@@ -1212,7 +1212,7 @@ export function Guided12StepWizard({
                 variant="outline"
                 size="sm"
                 onClick={handleBack}
-                className="border-border-strong text-brand-ink text-xs flex items-center gap-1.5"
+                className="border-forest/30 text-forest text-xs flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 {t.onboarding?.backBtn || "Previous Step"}
@@ -1242,7 +1242,7 @@ export function Guided12StepWizard({
               size="sm"
               onClick={handleNext}
               disabled={isSubmitting}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold px-5 flex items-center gap-1.5"
+              className="bg-forest hover:bg-forest-500 text-ivory text-xs font-bold px-5 flex items-center gap-1.5"
             >
               {currentStep === 12 ? (
                 isSubmitting ? "Saving..." : t.onboarding?.saveProfileBtn || "Confirm & Save Profile"

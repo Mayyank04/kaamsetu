@@ -971,11 +971,10 @@ export function InstitutionDashboardView({
                 type="button"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-sm px-3.5 min-h-[44px] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  selected
-                    ? "bg-card text-brand-ink shadow-sovereign-sm border border-border"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                className={`inline-flex items-center gap-2 whitespace-nowrap rounded-sm px-3.5 min-h-[44px] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected
+                  ? "bg-card text-brand-ink shadow-sovereign-sm border border-border"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
               >
                 {tab.icon}
                 <span>{tab.label}</span>
@@ -1215,11 +1214,10 @@ export function InstitutionDashboardView({
                       key={cohort.id}
                       type="button"
                       onClick={() => setSelectedCohortId(cohort.id)}
-                      className={`w-full text-left rounded-md border p-4 space-y-2 transition-colors ${
-                        selected
-                          ? "border-primary bg-surface-subtle"
-                          : "border-border bg-card hover:bg-surface-elevated"
-                      }`}
+                      className={`w-full text-left rounded-md border p-4 space-y-2 transition-colors ${selected
+                        ? "border-primary bg-surface-subtle"
+                        : "border-border bg-card hover:bg-surface-elevated"
+                        }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -1859,11 +1857,10 @@ export function InstitutionDashboardView({
             {verifyResult && (
               <div
                 role="status"
-                className={`rounded-sm border p-4 space-y-2 text-sm ${
-                  verifyResult.isValid
-                    ? "border-status-success/40 bg-surface-elevated"
-                    : "border-destructive/40 bg-destructive/10"
-                }`}
+                className={`rounded-sm border p-4 space-y-2 text-sm ${verifyResult.isValid
+                  ? "border-status-success/40 bg-surface-elevated"
+                  : "border-destructive/40 bg-destructive/10"
+                  }`}
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={verifyResult.isValid ? "verified" : "destructive"} className="text-xs uppercase">
