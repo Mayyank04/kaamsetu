@@ -27,6 +27,7 @@ import {
 import {
   buildRedactedAlertPayload,
   dispatchOperationalAlert,
+  getAlertDeduplicationCacheSize,
   resetAlertDeduplicationCache,
   SERVICE_SLO_TARGETS,
 } from "../src/lib/observability/ops-monitor";
@@ -281,13 +282,13 @@ describe("Phase 22 — Production Infrastructure & Operational Resilience", () =
       const beaconRes = await postErrorBeaconApi(
         new NextRequest("http://localhost:3000/api/telemetry/errors", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.10" },
           body: JSON.stringify({
             component: "error-boundary",
             route: "/find-professionals",
             errorName: "ChunkLoadError",
             message: "Failed loading chunk for +919876543210",
-            severity: "error",
+            severity: "critical",
           }),
         })
       );
@@ -295,6 +296,64 @@ describe("Phase 22 — Production Infrastructure & Operational Resilience", () =
       const beaconJson = await beaconRes.json();
       assert.strictEqual(beaconJson.success, true);
       assert.ok(typeof beaconJson.data.correlationId === "string");
+      assert.strictEqual(
+        beaconJson.data.alertDispatched,
+        false,
+        "Untrusted client beacons must NEVER dispatch external paging webhooks even when severity='critical'"
+      );
+    });
+
+    test("4.3 Telemetry error beacon enforces IP rate limiting & ops-monitor deduplication map stays bounded", async () => {
+      resetAlertDeduplicationCache();
+
+      // Bounded deduplication cache prevents unbounded O(N) memory growth under unique-fingerprint floods
+      const okFetch: typeof fetch = async () => new Response("ok", { status: 200 });
+      for (let i = 0; i < 525; i += 1) {
+        await dispatchOperationalAlert(
+          {
+            fingerprint: `flood-fp-${i}`,
+            component: "server-worker",
+            severity: "error",
+            title: "Upstream blip",
+            message: "Transient error",
+          },
+          { webhookUrlOverride: "https://hooks.example.org/ops", fetchImpl: okFetch, cooldownMs: 60_000 }
+        );
+      }
+      assert.ok(
+        getAlertDeduplicationCacheSize() <= 500,
+        `Expected dedup cache <= 500 entries, got ${getAlertDeduplicationCacheSize()}`
+      );
+      resetAlertDeduplicationCache();
+
+      // IP rate limit enforcement on POST /api/telemetry/errors (cap 20 req / 60s)
+      const prevMock = process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK;
+      process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK = "true";
+      try {
+        let throttledStatus = 0;
+        for (let i = 0; i < 25; i += 1) {
+          const res = await postErrorBeaconApi(
+            new NextRequest("http://localhost:3000/api/telemetry/errors", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.42" },
+              body: JSON.stringify({
+                component: "abuse-probe",
+                errorName: "FloodError",
+                message: `Burst ${i}`,
+                severity: "critical",
+              }),
+            })
+          );
+          if (res.status === 429) {
+            throttledStatus = 429;
+            break;
+          }
+        }
+        assert.strictEqual(throttledStatus, 429, "POST /api/telemetry/errors must return 429 under burst flood");
+      } finally {
+        if (prevMock === undefined) delete process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK;
+        else process.env.ENABLE_IN_MEMORY_RATE_LIMIT_MOCK = prevMock;
+      }
     });
 
     test("4.2 vercel.json & .env.example preserve Mumbai bom1, /api/ready no-store, India DLT & alert config", () => {

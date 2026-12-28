@@ -38,6 +38,9 @@ This document explicitly registers every confirmed blocker, code defect, depende
 | **`AUD-P3-01`** | **P3** | `src/app/api/user/preferences/route.ts` (`L48–L95`) | `POST` accepts raw `req.json()` without Zod enum validation or `parseJsonBody()` byte cap and returns `{ success: true, saved: true }` even if Supabase upsert fails | Wrap with `parseJsonBody` + strict Zod schema and return accurate persistence status |
 | **`AUD-P3-02`** | **P3** | `src/components/onboarding/onboarding-wizard.tsx` (Step 1) | Initial `/onboarding` screen renders `<h2>1. Choose Language</h2>` with `0` visible `<h1>` elements (`<h1>` appears only on subsequent steps) | Render a visible `<h1>` heading above the Step 1 stepper |
 | **`AUD-P3-03`** | **P3** | `src/app/api/institution/sandbox/verify/route.ts` | Secondary credential lookup route does not call `validatePublicUtilityRateLimit` | Add IP-based `validatePublicUtilityRateLimit` guard matching `/api/verify/[registryId]` |
+| **`ACC-P3-01`** | **P3** | `src/components/auth/unified-auth-form.tsx` (`/signup` 360px mobile) | Country code `<select>` label `India (+91)` clips slightly to `India (+91` inside the compact native select dropdown at 360px width (verified in Chromium screenshot) | Shorten compact option display to `+91 (IN)` or widen mobile select slightly |
+
+*(Note: Blocking P1 security finding `ACC-P1-02` — unthrottled client telemetry beacon webhook amplification & unbounded dedup map in `src/app/api/telemetry/errors/route.ts` and `src/lib/observability/ops-monitor.ts` — and P2 doc link defect `ACC-P2-01` were caught and remediated with regression tests during the Phase 24 independent acceptance audit.)*
 
 ---
 

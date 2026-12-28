@@ -57,10 +57,28 @@ export const SERVICE_SLO_TARGETS = {
   rtoMinutes: 60, // Isolated backup restore + Vercel redeployment target
 } as const;
 
+const MAX_DEDUP_CACHE_ENTRIES = 500;
 const lastAlertTimestamps = new Map<string, number>();
 
 export function resetAlertDeduplicationCache() {
   lastAlertTimestamps.clear();
+}
+
+export function getAlertDeduplicationCacheSize(): number {
+  return lastAlertTimestamps.size;
+}
+
+function pruneAlertDeduplicationCache(now: number, cooldownMs: number) {
+  for (const [key, ts] of lastAlertTimestamps.entries()) {
+    if (now - ts >= cooldownMs) {
+      lastAlertTimestamps.delete(key);
+    }
+  }
+  while (lastAlertTimestamps.size >= MAX_DEDUP_CACHE_ENTRIES) {
+    const oldestKey = lastAlertTimestamps.keys().next().value;
+    if (oldestKey === undefined) break;
+    lastAlertTimestamps.delete(oldestKey);
+  }
 }
 
 export function buildRedactedAlertPayload(input: OperationalAlertInput): RedactedAlertPayload {
@@ -91,18 +109,30 @@ export async function dispatchOperationalAlert(
   input: OperationalAlertInput,
   options?: {
     cooldownMs?: number;
+    allowExternalWebhook?: boolean;
     webhookUrlOverride?: string;
     fetchImpl?: typeof fetch;
   }
 ): Promise<AlertDispatchResult> {
   const payload = buildRedactedAlertPayload(input);
   const cooldownMs = options?.cooldownMs ?? 5 * 60 * 1000;
+  const allowExternalWebhook = options?.allowExternalWebhook ?? true;
 
   // Always emit structured redacted log line for Vercel / log-drain ingestion
   if (input.severity === "error" || input.severity === "critical") {
     console.error(JSON.stringify({ type: "kaamsetu_ops_alert", ...payload }));
   } else {
     console.log(JSON.stringify({ type: "kaamsetu_ops_alert", ...payload }));
+  }
+
+  if (!allowExternalWebhook) {
+    return {
+      dispatched: false,
+      deduplicated: false,
+      configured: Boolean(options?.webhookUrlOverride || process.env.OPS_ALERT_WEBHOOK_URL),
+      reason: "EXTERNAL_WEBHOOK_DISABLED_FOR_UNTRUSTED_SOURCE",
+      payload,
+    };
   }
 
   const now = Date.now();
@@ -147,6 +177,7 @@ export async function dispatchOperationalAlert(
     });
 
     if (res.ok) {
+      pruneAlertDeduplicationCache(now, cooldownMs);
       lastAlertTimestamps.set(payload.fingerprint, now);
     }
 

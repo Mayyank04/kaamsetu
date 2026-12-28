@@ -2,7 +2,7 @@
 
 **Audit Phase:** Phase 24 — Independent Final Audit & Release Certification  
 **Audit Date:** 2026-12-28  
-**Design Governance Reference:** [DESIGN.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/DESIGN.md) (v3.0)
+**Design Governance Reference:** [DESIGN.md](../../../DESIGN.md) (v3.0)
 
 ---
 

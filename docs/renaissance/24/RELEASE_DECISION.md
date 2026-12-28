@@ -47,23 +47,23 @@ Using strictly the five permitted certification tiers (`NOT READY`, `DEMONSTRATI
 
 ## 3. Release Candidate Go / No-Go Gate Rule
 
-- **For Promotion to `CONTROLLED PRODUCTION READY` (Guwahati & Shillong):** **HOLD (`NO-GO`)** until the owner completes `BLK-P0-01`, `BLK-P0-02`, `BLK-P0-03`, and `BLK-P0-04` per [RELEASE_RUNBOOK.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/RELEASE_RUNBOOK.md) and an independent post-remediation run of `npm run ops:verify-release -- --url=https://www.kaamsetu.cv --expected-sha=<merged-sha> --profile=production` returns **`GO`** (`HTTP 200` on `/api/ready`, real handset SMS verified).
-- **For Tagging & Merging `v2.0.0-rc.1` as the Verified Staging / Codebase Release Candidate:** **APPROVED SUBJECT TO FINAL USER SIGN-OFF**, with all 4 non-P0 audit findings (`AUD-P2-01`, `AUD-P3-01`, `AUD-P3-02`, `AUD-P3-03`) and all external blockers transparently tracked in [KNOWN_LIMITATIONS.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/KNOWN_LIMITATIONS.md).
+- **For Promotion to `CONTROLLED PRODUCTION READY` (Guwahati & Shillong):** **HOLD (`NO-GO`)** until the owner completes `BLK-P0-01`, `BLK-P0-02`, `BLK-P0-03`, and `BLK-P0-04` per [RELEASE_RUNBOOK.md](./RELEASE_RUNBOOK.md) and an independent post-remediation run of `npm run ops:verify-release -- --url=https://www.kaamsetu.cv --expected-sha=<merged-sha> --profile=production` returns **`GO`** (`HTTP 200` on `/api/ready`, real handset SMS verified).
+- **For Tagging & Merging `v2.0.0-rc.1` as the Verified Staging / Codebase Release Candidate:** **APPROVED SUBJECT TO FINAL USER SIGN-OFF**, with all non-P0 audit findings (`AUD-P2-01`, `AUD-P3-01`, `AUD-P3-02`, `AUD-P3-03`, `ACC-P3-01`) and all external blockers transparently tracked in [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md).
 
 ---
 
 ## 4. Complete Phase 24 Certification Dossier Index
 
-1. [FINAL_PRODUCT_AUDIT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_PRODUCT_AUDIT.md)
-2. [FINAL_SECURITY_AUDIT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_SECURITY_AUDIT.md)
-3. [FINAL_DATABASE_AUDIT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_DATABASE_AUDIT.md)
-4. [FINAL_UI_UX_AUDIT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_UI_UX_AUDIT.md)
-5. [FINAL_TEST_EVIDENCE.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_TEST_EVIDENCE.md)
-6. [FINAL_ACCESSIBILITY_REPORT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_ACCESSIBILITY_REPORT.md)
-7. [FINAL_PERFORMANCE_REPORT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_PERFORMANCE_REPORT.md)
-8. [FINAL_DEPLOYMENT_REPORT.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/FINAL_DEPLOYMENT_REPORT.md)
-9. [KNOWN_LIMITATIONS.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/KNOWN_LIMITATIONS.md)
-10. [RELEASE_RUNBOOK.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/RELEASE_RUNBOOK.md)
-11. [RELEASE_DECISION.md](file:///Users/mayankgautam/Desktop/stitch_kaamsetu_digital_identity_platform/docs/renaissance/24/RELEASE_DECISION.md)
+1. [FINAL_PRODUCT_AUDIT.md](./FINAL_PRODUCT_AUDIT.md)
+2. [FINAL_SECURITY_AUDIT.md](./FINAL_SECURITY_AUDIT.md)
+3. [FINAL_DATABASE_AUDIT.md](./FINAL_DATABASE_AUDIT.md)
+4. [FINAL_UI_UX_AUDIT.md](./FINAL_UI_UX_AUDIT.md)
+5. [FINAL_TEST_EVIDENCE.md](./FINAL_TEST_EVIDENCE.md)
+6. [FINAL_ACCESSIBILITY_REPORT.md](./FINAL_ACCESSIBILITY_REPORT.md)
+7. [FINAL_PERFORMANCE_REPORT.md](./FINAL_PERFORMANCE_REPORT.md)
+8. [FINAL_DEPLOYMENT_REPORT.md](./FINAL_DEPLOYMENT_REPORT.md)
+9. [KNOWN_LIMITATIONS.md](./KNOWN_LIMITATIONS.md)
+10. [RELEASE_RUNBOOK.md](./RELEASE_RUNBOOK.md)
+11. [RELEASE_DECISION.md](./RELEASE_DECISION.md)
 
 **Awaiting explicit final user approval before merging to `main` or authorizing live production infrastructure cutover.**
