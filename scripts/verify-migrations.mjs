@@ -17,7 +17,53 @@ const MIGRATIONS_DIR = path.join(ROOT, "supabase/migrations");
 const TYPES_FILE = path.join(ROOT, "src/types/database.types.ts");
 
 export function findPgBin() {
-  for (const dir of ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]) {
+  const candidates = [];
+
+  // Dynamic scan for Linux Debian/Ubuntu versioned PostgreSQL installs (e.g., /usr/lib/postgresql/18/bin, 17, 16, 15)
+  const linuxPgRoot = "/usr/lib/postgresql";
+  if (fs.existsSync(linuxPgRoot)) {
+    try {
+      const versions = fs
+        .readdirSync(linuxPgRoot)
+        .filter((v) => /^\d+(\.\d+)?$/.test(v))
+        .sort((a, b) => Number.parseFloat(b) - Number.parseFloat(a));
+      for (const v of versions) {
+        candidates.push(path.join(linuxPgRoot, v, "bin"));
+      }
+    } catch {
+      // ignore unreadable directory
+    }
+  }
+
+  // Dynamic scan for Homebrew versioned PostgreSQL installs on macOS
+  const brewOpt = "/opt/homebrew/opt";
+  if (fs.existsSync(brewOpt)) {
+    try {
+      const pgDirs = fs
+        .readdirSync(brewOpt)
+        .filter((d) => /^postgresql(@\d+)?$/.test(d))
+        .sort()
+        .reverse();
+      for (const d of pgDirs) {
+        candidates.push(path.join(brewOpt, d, "bin"));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  candidates.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin");
+
+  if (process.env.PATH) {
+    for (const dir of process.env.PATH.split(path.delimiter)) {
+      if (dir) candidates.push(dir);
+    }
+  }
+
+  const seen = new Set();
+  for (const dir of candidates) {
+    if (seen.has(dir)) continue;
+    seen.add(dir);
     if (
       fs.existsSync(path.join(dir, "initdb")) &&
       fs.existsSync(path.join(dir, "pg_ctl")) &&
@@ -222,7 +268,15 @@ function withDisposablePostgres(port, fn) {
     const init = run("initdb", ["-D", dataDir, "--auth=trust", "--encoding=UTF8", "--no-locale"]);
     if (init.status !== 0) throw new Error("initdb failed: " + init.stderr);
 
-    const start = run("pg_ctl", ["-D", dataDir, "-l", logFile, "-o", `-p ${port} -k /tmp`, "start"]);
+    const start = run("pg_ctl", [
+      "-D",
+      dataDir,
+      "-l",
+      logFile,
+      "-o",
+      `-p ${port} -k ${dataDir} -h 127.0.0.1 -c listen_addresses=127.0.0.1`,
+      "start",
+    ]);
     if (start.status !== 0) throw new Error("pg_ctl start failed: " + start.stderr);
 
     const cdb = run("createdb", ["-h", "127.0.0.1", "-p", String(port), "kaamsetu_verify"]);
