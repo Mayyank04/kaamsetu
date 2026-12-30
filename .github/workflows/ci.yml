@@ -236,7 +236,9 @@ jobs:
           path: .next/
 
       - name: Verify compiled production build artifact integrity
-        run: test -f .next/BUILD_ID && echo "✓ Production .next/BUILD_ID verified: $(cat .next/BUILD_ID)"
+        run: |
+          test -f .next/BUILD_ID
+          echo "✓ Production .next/BUILD_ID verified ($(cat .next/BUILD_ID))"
 
       - name: Install Playwright Chromium browser & OS dependencies
         run: npx playwright install --with-deps chromium
