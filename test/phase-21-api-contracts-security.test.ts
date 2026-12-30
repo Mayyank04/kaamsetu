@@ -29,6 +29,13 @@ import {
   ZERO_WORKER_COMMISSION_PAISE,
 } from "../src/lib/billing/currency-math";
 import { evaluateTestEnvIsolation } from "../scripts/check-test-env-isolation.mjs";
+import { GeographicAuthorizationService } from "../src/lib/geo/geographic-authorization-service";
+import {
+  isInstitutionallyVerifiedSkill,
+  isPeerVerifiedSkill,
+  isSelfDeclaredSkill,
+  resolveHonestTrustTier,
+} from "../src/lib/worker/trust-tier";
 
 describe("Phase 21 — Behavioral API Contracts, Auth/RBAC, Financial Invariants & Env Isolation", () => {
   describe("1. Public API Response Contracts & Cache Headers", () => {
@@ -297,6 +304,135 @@ describe("Phase 21 — Behavioral API Contracts, Auth/RBAC, Financial Invariants
         KAAMSETU_DEPLOYMENT_ENV: "production",
       });
       assert.strictEqual(prodDeployFlag.passed, false);
+    });
+  });
+
+  describe("5. Controlled Rollout Geography & Honest Trust-Tier Resolution", () => {
+    test("5.1 GeographicAuthorizationService enforces Guwahati/Shillong dispatch, nationwide discovery, and heavy EPC freeze", () => {
+      const states = GeographicAuthorizationService.getAllStates();
+      assert.strictEqual(states.length, 36);
+
+      const assam = GeographicAuthorizationService.getState("AS");
+      assert.strictEqual(assam?.name, "Assam");
+      assert.ok(GeographicAuthorizationService.getDistrictsForState("Assam").length > 0);
+      assert.ok(GeographicAuthorizationService.getCitiesForDistrict("Assam", "Kamrup Metropolitan").length > 0);
+      assert.deepStrictEqual(GeographicAuthorizationService.getDistrictsForState("NonExistentState"), []);
+      assert.deepStrictEqual(GeographicAuthorizationService.getCitiesForDistrict("NonExistentState", "Any"), []);
+
+      assert.strictEqual(GeographicAuthorizationService.normalizeCity("gauhati"), "Guwahati");
+      assert.strictEqual(GeographicAuthorizationService.lookupCityAlias("gauhati")?.city, "Guwahati");
+      assert.strictEqual(GeographicAuthorizationService.lookupCityAlias("nonexistent_alias_xyz"), undefined);
+
+      // Pincode lookups: Guwahati pilot, national recognized, and invalid format
+      const ghyPin = GeographicAuthorizationService.lookupPincode("781001");
+      assert.strictEqual(ghyPin.found, true);
+      assert.strictEqual(ghyPin.state, "Assam");
+
+      const delhiPin = GeographicAuthorizationService.lookupPincode("110001");
+      assert.strictEqual(delhiPin.found, true);
+      assert.strictEqual(delhiPin.capabilities.dispatch_access, false);
+      assert.strictEqual(delhiPin.capabilities.booking_access, false);
+
+      const invalidPin = GeographicAuthorizationService.lookupPincode("000123");
+      assert.strictEqual(invalidPin.found, false);
+
+      // Location search across hubs and districts
+      const searchRes = GeographicAuthorizationService.searchLocations("Guwahati", 5);
+      assert.ok(searchRes.some((r) => r.city === "Guwahati" && r.isAuthorizedDispatch === true));
+      assert.deepStrictEqual(GeographicAuthorizationService.searchLocations("a", 5), []);
+
+      // Validate location across invalid PIN, heavy EPC governance block, Guwahati, Shillong, and non-dispatch city
+      const badPinVal = GeographicAuthorizationService.validateLocation({
+        city: "Guwahati",
+        state: "Assam",
+        pincode: "123",
+      });
+      assert.strictEqual(badPinVal.status, "OUT_OF_BOUNDS");
+      assert.strictEqual(badPinVal.allowed, false);
+
+      const epcBlock = GeographicAuthorizationService.validateLocation({
+        city: "Guwahati",
+        state: "Assam",
+        pincode: "781001",
+        dispatchCategory: "heavy_epc_infrastructure",
+      });
+      assert.strictEqual(epcBlock.status, "BLOCKED");
+      assert.strictEqual(epcBlock.isDispatchEligible, false);
+
+      const shillongOk = GeographicAuthorizationService.validateLocation({
+        city: "Shillong",
+        state: "Meghalaya",
+        pincode: "793001",
+      });
+      assert.strictEqual(shillongOk.isDispatchEligible, true);
+
+      const mumbaiDiscoveryOnly = GeographicAuthorizationService.validateLocation({
+        city: "Mumbai",
+        state: "Maharashtra",
+        pincode: "400001",
+      });
+      assert.strictEqual(mumbaiDiscoveryOnly.allowedForRegistration, true);
+      assert.strictEqual(mumbaiDiscoveryOnly.isDispatchEligible, false);
+    });
+
+    test("5.2 resolveHonestTrustTier separates institutional proof, peer endorsement, carrier SMS, sandbox, and self-declared profiles", () => {
+      assert.strictEqual(isInstitutionallyVerifiedSkill("digilocker_verified"), true);
+      assert.strictEqual(isPeerVerifiedSkill("peer_endorsed"), true);
+      assert.strictEqual(isSelfDeclaredSkill("self_declared"), true);
+
+      const sovereign = resolveHonestTrustTier({
+        totalScore: 860,
+        aadhaarVerified: true,
+        digiLockerLinked: false,
+      });
+      assert.strictEqual(sovereign.tier, "Sovereign Master");
+      assert.strictEqual(sovereign.isInstitutionallyVerified, true);
+
+      const institutional = resolveHonestTrustTier({
+        totalScore: 700,
+        aadhaarVerified: false,
+        digiLockerLinked: true,
+      });
+      assert.strictEqual(institutional.tier, "Institution Verified");
+      assert.strictEqual(institutional.isInstitutionallyVerified, true);
+
+      const peer = resolveHonestTrustTier({
+        totalScore: 650,
+        aadhaarVerified: false,
+        digiLockerLinked: false,
+        peerConfirmedSkillsCount: 2,
+        phoneVerificationStatus: "sandbox_verified",
+      });
+      assert.strictEqual(peer.tier, "Peer-Endorsed Artisan");
+      assert.strictEqual(peer.isInstitutionallyVerified, false);
+      assert.strictEqual(peer.isSandboxOnly, true);
+
+      const smsOnly = resolveHonestTrustTier({
+        totalScore: 600,
+        aadhaarVerified: false,
+        digiLockerLinked: false,
+        phoneVerificationStatus: "sms_verified",
+      });
+      assert.strictEqual(smsOnly.tier, "Phone-Verified Profile");
+      assert.strictEqual(smsOnly.isSandboxOnly, false);
+
+      const sandboxOnly = resolveHonestTrustTier({
+        totalScore: 500,
+        aadhaarVerified: false,
+        digiLockerLinked: false,
+        phoneVerificationStatus: "sandbox_verified",
+      });
+      assert.strictEqual(sandboxOnly.tier, "Sandbox Test Profile");
+      assert.strictEqual(sandboxOnly.isSandboxOnly, true);
+
+      const selfDeclared = resolveHonestTrustTier({
+        totalScore: 450,
+        aadhaarVerified: false,
+        digiLockerLinked: false,
+        phoneVerificationStatus: "unverified",
+      });
+      assert.strictEqual(selfDeclared.tier, "Self-Declared Profile");
+      assert.strictEqual(selfDeclared.isInstitutionallyVerified, false);
     });
   });
 });
