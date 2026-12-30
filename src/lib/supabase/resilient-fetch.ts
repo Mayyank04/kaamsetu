@@ -54,9 +54,6 @@ export async function resilientSupabaseFetch(
   const timeoutMs = demoOrLocal ? 2500 : 4500;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  if (typeof timer === "object" && "unref" in timer && typeof timer.unref === "function") {
-    timer.unref();
-  }
 
   const combinedSignal =
     init?.signal && typeof AbortSignal.any === "function"

@@ -21,20 +21,29 @@ const REPORT_DIR = path.join(ROOT, "reports", "qa");
 const SOURCE_PORT = 55441;
 const TARGET_PORT = 55442;
 
-const PG_BIN_CANDIDATES = [
-  "/opt/homebrew/bin",
-  "/opt/homebrew/opt/postgresql@17/bin",
-  "/opt/homebrew/opt/postgresql@16/bin",
-  "/opt/homebrew/opt/postgresql@15/bin",
-  "/usr/lib/postgresql/17/bin",
-  "/usr/lib/postgresql/16/bin",
-  "/usr/lib/postgresql/15/bin",
-  "/usr/local/bin",
-  "/usr/bin",
-];
-
 function findPgBin() {
-  for (const dir of PG_BIN_CANDIDATES) {
+  const candidates = [];
+  if (fs.existsSync("/usr/lib/postgresql")) {
+    try {
+      const versions = fs
+        .readdirSync("/usr/lib/postgresql")
+        .filter((v) => /^\d+(\.\d+)?$/.test(v))
+        .sort((a, b) => Number.parseFloat(b) - Number.parseFloat(a));
+      for (const v of versions) candidates.push(path.join("/usr/lib/postgresql", v, "bin"));
+    } catch {
+      // ignore
+    }
+  }
+  candidates.push(
+    "/opt/homebrew/bin",
+    "/opt/homebrew/opt/postgresql@18/bin",
+    "/opt/homebrew/opt/postgresql@17/bin",
+    "/opt/homebrew/opt/postgresql@16/bin",
+    "/opt/homebrew/opt/postgresql@15/bin",
+    "/usr/local/bin",
+    "/usr/bin"
+  );
+  for (const dir of candidates) {
     if (
       fs.existsSync(path.join(dir, "initdb")) &&
       fs.existsSync(path.join(dir, "pg_ctl")) &&

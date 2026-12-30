@@ -353,7 +353,6 @@ export async function executeWithBoundedRetry<T>(
         attemptController.abort();
         reject(new Error(`TIMEOUT: Operation exceeded ${options.timeoutMs}ms limit.`));
       }, options.timeoutMs);
-      timer.unref?.();
     });
 
     try {
@@ -377,12 +376,14 @@ export async function executeWithBoundedRetry<T>(
       const delay = backoffMs * (attempt + 1);
       await new Promise<void>((resolve, reject) => {
         if (options.signal?.aborted) return reject(abortError());
-        const waitTimer = setTimeout(resolve, delay);
-        waitTimer.unref?.();
         const onWaitAbort = () => {
           clearTimeout(waitTimer);
           reject(abortError());
         };
+        const waitTimer = setTimeout(() => {
+          options.signal?.removeEventListener("abort", onWaitAbort);
+          resolve();
+        }, delay);
         options.signal?.addEventListener("abort", onWaitAbort, { once: true });
       });
     } finally {

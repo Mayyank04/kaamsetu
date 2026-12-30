@@ -2,7 +2,7 @@ name: KAAMSETU Release Gate CI/CD
 
 on:
   push:
-    branches: ["main", "phase-*", "upgrade/*"]
+    branches: ["main", "phase-*", "upgrade/*", "hotfix/*"]
   pull_request:
     branches: ["main"]
 
@@ -205,6 +205,8 @@ jobs:
         with:
           name: next-production-build
           path: .next/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 1
 
   # ---------------------------------------------------------------------------
@@ -232,6 +234,11 @@ jobs:
         with:
           name: next-production-build
           path: .next/
+
+      - name: Verify compiled production build artifact integrity
+        run: |
+          test -f .next/BUILD_ID
+          echo "✓ Production .next/BUILD_ID verified ($(cat .next/BUILD_ID))"
 
       - name: Install Playwright Chromium browser & OS dependencies
         run: npx playwright install --with-deps chromium
