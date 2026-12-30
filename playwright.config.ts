@@ -17,8 +17,8 @@ export default defineConfig({
       maxDiffPixelRatio: 0.04,
     },
   },
-  // Platform-agnostic baseline filenames so Linux CI and macOS workstations share visual regression baselines safely
-  snapshotPathTemplate: "{testDir}/__screenshots__/{arg}{ext}",
+  // Platform-scoped baselines so macOS (CoreText/Georgia) and Linux CI (FreeType/DejaVu) each maintain exact verified snapshots without relaxing pixel-diff thresholds
+  snapshotPathTemplate: "{testDir}/__screenshots__/{platform}/{arg}{ext}",
   reporter: [
     ["list"],
     ["junit", { outputFile: "reports/qa/playwright-junit.xml" }],
